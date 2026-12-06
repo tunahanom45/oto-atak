@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.7"
+SURUM = "1.1.8"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -115,6 +115,7 @@ VARSAYILAN = {
     "rota_ileri_geri": True,       # rotayı yürü, sonra aynı yoldan geri dön (kayma olmaz)
     "arka_plan": False, "sekme_ara": "",
     "ibre_aktif": True,            # "İbre yeşildeyken bas" çubuğu çıkınca doğru anda bas (+hasar)
+    "ibre_beceri": "4",            # ibreli çubuğu açan beceri
     "ibre_tus": "",                # boş = çubuğu açan beceri (son basılan beceri tuşu)
     "tus_arasi": 0.12,
     "beceri_tekrar": 3,            # beceriye bastıktan sonra kaç kez daha bassın (oyun ilk basışı kaçırırsa)
@@ -226,9 +227,13 @@ HUD_JS = r"""(() => {
   }
   // ibreli hasar çubuğu açık mı ("İbre yeşildeyken bas")
   let ibre = false;
+  // oyunda çubuk açıkken beceri yuvası "qte-slot" sınıfını alır
+  let qte = '';
+  const qs = document.querySelector('.qte-slot');
+  if (qs) { const k = qs.querySelector('.key'); qte = k ? (k.textContent || '').trim() : '?'; }
   let ibre_yazi = false;
   if (window.__oaIbreBul) { const b = window.__oaIbreBul(); ibre = !!(b && b.ok); ibre_yazi = !!window.__oaIbreYazi(); }
-  return JSON.stringify({can: can || null, hedef: hedef || null, uyari: !!c.uyari, cd, ibre, ibre_yazi});
+  return JSON.stringify({can: can || null, hedef: hedef || null, uyari: !!c.uyari, cd, ibre, ibre_yazi, qte});
 })()"""
 
 
@@ -295,6 +300,48 @@ if (!window.__oaIbreBul) {
       ornekler.push({t: Math.round(performance.now()), bul: window.__oaIbreBul(), liste});
     };
     let n = 0; const z = setInterval(() => { al(); if (++n >= 8) { clearInterval(z); res({html: panel.outerHTML.slice(0, 6000), ornekler}); } }, 120);
+  });
+  // Çubuk sayfa öğesi değilse (çizim katmanı): beceri çubuğunun üstündeki şeridin ekran görüntüsünden oku
+  window.__oaCubukBolge = () => {
+    let ust = 1e9, sol = 1e9, sag = -1e9;
+    for (const k of document.querySelectorAll('span.key')) { const r = k.getBoundingClientRect();
+      if (r.width && r.top > innerHeight * 0.6) { ust = Math.min(ust, r.top); sol = Math.min(sol, r.left); sag = Math.max(sag, r.right); } }
+    if (ust > 1e8) ust = innerHeight * 0.92;
+    const orta = sag > sol ? (sol + sag) / 2 : innerWidth / 2, gen = Math.min(700, innerWidth * 0.4);
+    return {x: Math.max(0, orta - gen / 2), y: Math.max(0, ust - 190), width: gen, height: 170};
+  };
+  window.__oaPiksel = (url) => new Promise(res => {
+    const im = new Image();
+    im.onload = () => {
+      const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+      const x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(im, 0, 0);
+      const W = im.width, H = im.height, d = x.getImageData(0, 0, W, H).data;
+      // yeşil bölge: en çok parlak yeşil piksel içeren satır
+      let enSatir = -1, enSay = 0;
+      const yesil = i => d[i + 1] > 150 && d[i + 1] - d[i] > 50 && d[i + 1] - d[i + 2] > 40;
+      for (let y = 0; y < H; y++) { let n = 0; for (let xx = 0; xx < W; xx++) if (yesil(4 * (y * W + xx))) n++;
+        if (n > enSay) { enSay = n; enSatir = y; } }
+      if (enSay < 6) return res({ok: false});
+      let yl = W, yr = -1;
+      for (let xx = 0; xx < W; xx++) if (yesil(4 * (enSatir * W + xx))) { yl = Math.min(yl, xx); yr = Math.max(yr, xx); }
+      if (yr - yl > W * 0.5) return res({ok: false});
+      // yeşilin dikey sınırları
+      let yu = enSatir, ya = enSatir;
+      const ortaX = (yl + yr) >> 1;
+      while (yu > 0 && yesil(4 * ((yu - 1) * W + ortaX))) yu--;
+      while (ya < H - 1 && yesil(4 * ((ya + 1) * W + ortaX))) ya++;
+      const boy = Math.max(4, ya - yu + 1);
+      // ibre: yeşil şerit hizasında, açık renkli (beyazımsı) piksellerin çoğunlukta olduğu dar sütun
+      let ibre = -1, enB = 0;
+      for (let xx = 0; xx < W; xx++) { let n = 0;
+        for (let y = Math.max(0, yu - 4); y <= Math.min(H - 1, ya + 4); y++) { const i = 4 * (y * W + xx);
+          if (d[i] > 200 && d[i + 1] > 195 && d[i + 2] > 170) n++; }
+        if (n > enB) { enB = n; ibre = xx; } }
+      if (enB < boy * 0.6) return res({ok: false, yl, yr});
+      res({ok: true, yl, yr, x: ibre});
+    };
+    im.onerror = () => res({ok: false});
+    im.src = url;
   });
   // ibre yeşilin ortasına girince (hızına göre biraz önceden) döner
   window.__oaIbreBekle = (gecikme) => new Promise(res => {
@@ -428,6 +475,57 @@ class ArkaPlanGonderici:
         except Exception:
             pass
         return ad
+
+    def ibre_piksel_bas(self, tus: str, bekle: float = 1.5) -> dict:
+        """Çubuğu ekran görüntüsünden izler: önce `bekle` sn içinde çubuğun çıkmasını bekler,
+        sonra ibre yeşile girerken (hızına göre önceden) tuşa basar. Bağlantı tutulur."""
+        with self._kilit:
+            b = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";JSON.stringify(window.__oaCubukBolge())",
+                                                 "returnByValue": True})
+            bolge = json.loads(b["result"]["value"])
+            bolge["scale"] = 1
+            bas = time.monotonic()
+            son = None
+            gorundu = False
+            while True:
+                simdi = time.monotonic()
+                if (not gorundu and simdi - bas > bekle) or simdi - bas > bekle + 5.0:
+                    return {"ok": False, "gorundu": gorundu}
+                g = self.istek("Page.captureScreenshot", {"format": "png", "clip": bolge})
+                t_cekim = time.monotonic()
+                u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaPiksel('data:image/png;base64," + g.get("data", "") + "')",
+                                                     "awaitPromise": True, "returnByValue": True})
+                o = (u.get("result") or {}).get("value") or {}
+                if not o.get("ok"):
+                    if gorundu and son and time.monotonic() - son[1] > 0.6:
+                        return {"ok": False, "gorundu": True}      # çubuk kapandı
+                    continue
+                gorundu = True
+                x, yl, yr = o["x"], o["yl"], o["yr"]
+                v = 0.0
+                if son and t_cekim > son[1]:
+                    v = (x - son[0]) / (t_cekim - son[1])
+                son = (x, t_cekim)
+                # bir sonraki görüntüye kadar geçecek süre + tuş gecikmesi kadar ileriyi tahmin et
+                gecikme = (time.monotonic() - t_cekim) + 0.035
+                tahmin = x + v * gecikme
+                pay = (yr - yl) * 0.15
+                if yl + pay <= tahmin <= yr - pay:
+                    self.tus(tus, True)
+                    time.sleep(0.03)
+                    self.tus(tus, False)
+                    return {"ok": True, "gorundu": True}
+                # ibre yeşile yaklaşıyorsa bir sonraki görüntüyü beklemeden zamanla
+                if v and son:
+                    hedef = (yl + yr) / 2
+                    kalan = (hedef - x) / v
+                    adim = time.monotonic() - t_cekim + 0.05
+                    if 0 < kalan < adim:
+                        time.sleep(max(0.0, kalan - (time.monotonic() - t_cekim) - 0.035))
+                        self.tus(tus, True)
+                        time.sleep(0.03)
+                        self.tus(tus, False)
+                        return {"ok": True, "gorundu": True, "zamanli": True}
 
     def ibre_bas(self, tus: str, gecikme_ms: float = 30.0) -> dict:
         """İbre yeşile girene kadar bekler ve hemen tuşa basar. Bağlantı baştan sona tutulur:
@@ -691,6 +789,8 @@ class OtoAtak:
         self._tekrar = {}                # beceri → (tuş, [tekrar zamanları])
         self.yuruyor = False             # yürüme tuşları basılıyken True
         self._son_beceri = ""            # en son basılan beceri tuşu (ibreli çubuğu o açar)
+        self._ibre_izle = 0.0            # bu zamana kadar çubuğu ekran görüntüsünden izle
+        self._ibre_isabet = 0
         self._ibre_tani_sayi = 0         # çubuk yazısı görülüp ibre bulunamazsa kendiliğinden tanı (en çok 2)
         self.kaydediyor = False          # rota kaydı (F6)
         self._kayit = []
@@ -1217,6 +1317,26 @@ class OtoAtak:
                 self._sonraki["iksir"] = time.monotonic() + float(a["iksir_bekleme"])
                 continue
 
+            # 2-piksel) çubuk açık (yuva "qte-slot") ya da ibreli beceriye az önce basıldı:
+            #           çubuğu ekran görüntüsünden izle, ibre yeşile girerken bas
+            qte = self._hud.get("qte") if self.arka is not None else ""
+            if (a.get("ibre_aktif", True) and self.arka is not None and not self._hud.get("ibre")
+                    and (qte or (self._ibre_izle and time.monotonic() < self._ibre_izle))):
+                tus = tus_adi(a.get("ibre_tus") or (qte if qte and qte != "?" else "") or self._son_beceri or "4")
+                self._ibre_izle = 0.0
+                try:
+                    o = self.arka.ibre_piksel_bas(tus, 1.5)
+                    if o.get("ok"):
+                        self.son_tuslar = (self.son_tuslar + [tus + "!"])[-8:]
+                        self.basis_sayisi += 1
+                        self._ibre_isabet += 1
+                    elif o.get("gorundu"):
+                        self.son_tuslar = (self.son_tuslar + ["(ibre kaçtı)"])[-8:]
+                except Exception:
+                    pass
+                self._hud_zaman = 0.0
+                continue
+
             # 2a) çubuk yazısı var ama yeşil/ibre bulunamıyor: tanı kaydı al (oturum başına en çok 2)
             if (self.arka is not None and self._hud.get("ibre_yazi") and not self._hud.get("ibre")
                     and self._ibre_tani_sayi < 2):
@@ -1311,6 +1431,8 @@ class OtoAtak:
                     if cd[tus_b.upper()] == 0 and simdi >= self._sonraki.get(k + "_cd", 0):
                         self._bas(tus_b)
                         self._son_beceri = tus_b
+                        if tus_b == tus_adi(a.get("ibre_beceri", "4")):
+                            self._ibre_izle = time.monotonic() + 1.5
                         self._sonraki[k + "_cd"] = time.monotonic() + 0.45   # çubuk güncellensin
                         self._tekrar.pop(k, None)
                         self._hud_zaman = 0.0
@@ -1321,6 +1443,8 @@ class OtoAtak:
                     tus = tus_adi(b["tus"])
                     self._bas(tus)
                     self._son_beceri = tus
+                    if tus == tus_adi(a.get("ibre_beceri", "4")):
+                        self._ibre_izle = time.monotonic() + 1.5
                     self._sonraki[k] = simdi + float(b["bekleme"]) + random.uniform(0.02, 0.08)
                     n = int(a.get("beceri_tekrar", 3))
                     if n > 0:
@@ -1386,6 +1510,7 @@ class Pencere:
         self._alan(s2, r, "  İki iksir arası en az (sn)", a, "iksir_bekleme", "sayi"); r += 1
         self._onay(s2, r, "Akıllı hedef (hedef ölünce hemen yenisi)", a, "akilli_hedef"); r += 1
         self._onay(s2, r, "İbreli hasar çubuğu: yeşilde bas", a, "ibre_aktif"); r += 1
+        self._alan(s2, r, "  Çubuğu açan beceri", a, "ibre_beceri", "tus"); r += 1
         self._alan(s2, r, "  İkinci basış tuşu (boş = çubuğu açan beceri)", a, "ibre_tus", "yazi"); r += 1
         self._onay(s2, r, "Ölünce / uyarı çıkınca dur ve ses çal", a, "uyari_aktif"); r += 1
         ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1

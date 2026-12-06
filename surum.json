@@ -1,7 +1,7 @@
 {
- "surum": "1.1.7",
+ "surum": "1.1.8",
  "dosyalar": {
-  "oto_atak.py": "8ade7fab3bea500a37e68c6eec4ecffba5afc6447efd4b3af3fa66b34639ffc1",
+  "oto_atak.py": "63c9735432678efe4c8b0480c707608e304c814471632dd51b8e7fa12e8dfb80",
   "OtoAtak_Baslat.bat": "9bb9e76b7c53daed84dba584c93295ad2a9fe0c6de47a739ea61f7b59bf6fb6d",
   "OtoAtak_Tarayici.bat": "63ba6fab8dde021b4622954e9e2a4399cc13ecae71938da065f758f49d638186"
  }
