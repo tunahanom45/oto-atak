@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.14"
+SURUM = "1.1.15"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -315,7 +315,33 @@ if (!window.__oaIbreBul) {
     im.onload = () => {
       const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
       const x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(im, 0, 0);
-      const W = im.width, H = im.height, d = x.getImageData(0, 0, W, H).data;
+      res(window.__oaAnaliz(x.getImageData(0, 0, im.width, im.height).data, im.width, im.height));
+    };
+    im.onerror = () => res({ok: false});
+    im.src = url;
+  });
+  // Ekran görüntüsü almadan: oyunun çizim katmanlarını (tuval) doğrudan oku. Okunamazsa null.
+  window.__oaTuvalOku = (b) => {
+    const W = Math.round(b.width), H = Math.round(b.height);
+    if (!window.__oaTuvalC) { window.__oaTuvalC = document.createElement('canvas'); }
+    const c = window.__oaTuvalC; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const x = c.getContext('2d', {willReadFrequently: true}); x.clearRect(0, 0, W, H);
+    let cizildi = false;
+    for (const t of document.querySelectorAll('canvas')) {
+      if (t === c) continue;
+      const r = t.getBoundingClientRect();
+      if (r.width < innerWidth * 0.5 || r.height < innerHeight * 0.5) continue;      // yalnızca ekranı kaplayan katmanlar
+      const sx = t.width / r.width, sy = t.height / r.height;
+      try { x.drawImage(t, (b.x - r.left) * sx, (b.y - r.top) * sy, b.width * sx, b.height * sy, 0, 0, W, H); cizildi = true; }
+      catch (e) { }
+    }
+    if (!cizildi) return null;
+    try { return window.__oaAnaliz(x.getImageData(0, 0, W, H).data, W, H); }
+    catch (e) { window.__oaTuvalC = null; return null; }        // kilitli tuval
+  };
+  window.__oaAnaliz = (d, W, H) => {
+    const res = v => v;
+    {
       // yeşil bölge: en çok parlak yeşil piksel içeren satır
       let enSatir = -1, enSay = 0;
       const yesil = i => d[i + 1] > 150 && d[i + 1] - d[i] > 50 && d[i + 1] - d[i + 2] > 40;
@@ -338,11 +364,9 @@ if (!window.__oaIbreBul) {
           if (d[i] > 200 && d[i + 1] > 195 && d[i + 2] > 170) n++; }
         if (n > enB) { enB = n; ibre = xx; } }
       if (enB < boy * 0.6) return res({ok: false, yl, yr});
-      res({ok: true, yl, yr, x: ibre, yu, ya});
-    };
-    im.onerror = () => res({ok: false});
-    im.src = url;
-  });
+      return res({ok: true, yl, yr, x: ibre, yu, ya});
+    }
+  };
   // ibre yeşilin ortasına girince (hızına göre biraz önceden) döner
   window.__oaIbreBekle = (gecikme) => new Promise(res => {
     const t0 = performance.now(); let son = null;
@@ -370,6 +394,7 @@ class ArkaPlanGonderici:
         self.ws = None
         self._id = 0
         self._kilit = threading.RLock()    # saldırı ve yürüme aynı anda tuş gönderir
+        self._ibre_kanal = None
 
     def baglan(self, ara: str) -> str:
         import urllib.request
@@ -486,6 +511,9 @@ class ArkaPlanGonderici:
             os.makedirs(tani_klasor, exist_ok=True)
 
         def kaydet(sonuc):
+            if sonuc.get("gorundu") and kanal:
+                self._ibre_kanal = kanal
+            sonuc["kanal"] = kanal
             if tani_klasor:
                 try:
                     with open(os.path.join(tani_klasor, "gunluk.json"), "w", encoding="utf-8") as f:
@@ -503,28 +531,49 @@ class ArkaPlanGonderici:
             son = None
             ornek = []
             gorundu = False
+
+            def x_esit(o_, s_):
+                return abs(o_.get("x", -1) - s_[0]) < 0.5
+            kanal = self._ibre_kanal       # "tuval" | "ekran" | None (henüz bilinmiyor)
             while True:
                 simdi = time.monotonic()
                 if (not gorundu and simdi - bas > bekle) or simdi - bas > bekle + 5.0:
                     return kaydet({"ok": False, "gorundu": gorundu})
                 t0c = time.monotonic()
-                # captureBeyondViewport kapalı olmalı: açıkken Chrome sayfayı geçici olarak bu bölge boyutuna
-                # küçültüyor ve oyun penceresi bir anlığına sol üstte küçük bir kutu gibi görünüyor
-                g = self.istek("Page.captureScreenshot", {"format": "png", "clip": bolge,
-                                                          "captureBeyondViewport": False, "fromSurface": True})
-                t_cekim = time.monotonic()
-                u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaPiksel('data:image/png;base64," + g.get("data", "") + "')",
-                                                     "awaitPromise": True, "returnByValue": True})
-                o = (u.get("result") or {}).get("value") or {}
+                o, g = None, {}
+                # 1) ekran görüntüsü almadan çizim katmanını oku (pencere hiç etkilenmez, çok hızlı)
+                if kanal != "ekran":
+                    u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaTuvalOku(" + json.dumps(bolge) + ")",
+                                                         "returnByValue": True})
+                    o = (u.get("result") or {}).get("value")
+                    t_cekim = time.monotonic()
+                    if o and o.get("ok"):
+                        kanal = "tuval"
+                    elif kanal == "tuval":
+                        o = o or {}
+                    else:
+                        o = None
+                # 2) olmazsa ekran görüntüsü (captureBeyondViewport kapalı: açıkken Chrome sayfayı geçici
+                #    olarak bu bölge boyutuna küçültüyor, oyun penceresi sol üstte küçük bir kutu gibi görünüyordu)
+                if o is None:
+                    g = self.istek("Page.captureScreenshot", {"format": "png", "clip": bolge,
+                                                              "captureBeyondViewport": False, "fromSurface": True})
+                    t_cekim = time.monotonic()
+                    u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaPiksel('data:image/png;base64," + g.get("data", "") + "')",
+                                                         "awaitPromise": True, "returnByValue": True})
+                    o = (u.get("result") or {}).get("value") or {}
+                    if o.get("ok") and kanal is None:
+                        kanal = "ekran"
                 if tani_klasor and len(gunluk) < 60:
                     sira = len(gunluk)
-                    try:
-                        with open(os.path.join(tani_klasor, "kare_%02d.png" % sira), "wb") as f:
-                            f.write(base64.b64decode(g.get("data", "")))
-                    except Exception:
-                        pass
+                    if g.get("data"):
+                        try:
+                            with open(os.path.join(tani_klasor, "kare_%02d.png" % sira), "wb") as f:
+                                f.write(base64.b64decode(g.get("data", "")))
+                        except Exception:
+                            pass
                     gunluk.append({"sira": sira, "t": round(t_cekim - bas, 3), "cekim_sn": round(t_cekim - t0c, 3),
-                                   "analiz_sn": round(time.monotonic() - t_cekim, 3), "bulunan": o})
+                                   "analiz_sn": round(time.monotonic() - t_cekim, 3), "kanal": kanal, "bulunan": o})
                 if not o.get("ok"):
                     if gorundu and son and time.monotonic() - son[1] > 0.6:
                         return kaydet({"ok": False, "gorundu": True})      # çubuk kapandı
@@ -536,8 +585,12 @@ class ArkaPlanGonderici:
                     ornek = []
                 gorundu = True
                 x, yl, yr = o["x"], o["yl"], o["yr"]
-                # görüntü, çekim isteği dönerken çizilen kareye ait (ölçümle bulundu)
+                # görüntünün ait olduğu an (ölçümle bulundu):
+                #  ekran görüntüsü → isteğin döndüğü an; katman okuma → isteğin başı (son çizilen kare)
                 t_img = t_cekim
+                if kanal == "tuval" and ornek and x_esit(o, ornek[-1]):
+                    time.sleep(0.008)          # oyun henüz yeni kare çizmedi: aynı kareyi ikinci kez sayma
+                    continue
                 ornek.append((x, t_img))
                 ornek = ornek[-4:]
                 # ibre uçta geri döndüyse eski örnekleri at
@@ -556,6 +609,8 @@ class ArkaPlanGonderici:
                 son = (x, t_cekim)
                 orta, yari = (yl + yr) / 2, (yr - yl) / 2
                 GEC = 0.01                           # tuşun oyuna ulaşması (bir sonraki kare)
+                if kanal == "tuval":
+                    GEC = -0.02                      # katmandaki kare tuştan bir kare önce çizilmiş oluyor (ölçümle)
                 simdi_x = x + v * (time.monotonic() - t_img)
                 if abs(simdi_x + v * GEC - orta) <= yari * 0.7:
                     self.tus(tus, True)
