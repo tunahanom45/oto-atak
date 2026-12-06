@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.12"
+SURUM = "1.1.13"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -338,7 +338,7 @@ if (!window.__oaIbreBul) {
           if (d[i] > 200 && d[i + 1] > 195 && d[i + 2] > 170) n++; }
         if (n > enB) { enB = n; ibre = xx; } }
       if (enB < boy * 0.6) return res({ok: false, yl, yr});
-      res({ok: true, yl, yr, x: ibre});
+      res({ok: true, yl, yr, x: ibre, yu, ya});
     };
     im.onerror = () => res({ok: false});
     im.src = url;
@@ -501,6 +501,7 @@ class ArkaPlanGonderici:
             bolge["scale"] = 1
             bas = time.monotonic()
             son = None
+            ornek = []
             gorundu = False
             while True:
                 simdi = time.monotonic()
@@ -525,32 +526,50 @@ class ArkaPlanGonderici:
                     if gorundu and son and time.monotonic() - son[1] > 0.6:
                         return kaydet({"ok": False, "gorundu": True})      # çubuk kapandı
                     continue
+                if not gorundu and "yu" in o:
+                    # çubuk bulundu: bundan sonra yalnızca çubuğun kendi şeridini çek (çok daha hızlı)
+                    ust = bolge["y"] + o["yu"] - 12
+                    bolge = dict(bolge, y=ust, height=(o["ya"] - o["yu"]) + 24)
+                    ornek = []
                 gorundu = True
                 x, yl, yr = o["x"], o["yl"], o["yr"]
+                # görüntü, çekim isteği dönerken çizilen kareye ait (ölçümle bulundu)
+                t_img = t_cekim
+                ornek.append((x, t_img))
+                ornek = ornek[-4:]
+                # ibre uçta geri döndüyse eski örnekleri at
+                if len(ornek) >= 3:
+                    d1 = ornek[-2][0] - ornek[-3][0]
+                    d2 = ornek[-1][0] - ornek[-2][0]
+                    if d1 * d2 < 0:
+                        ornek = ornek[-2:]
                 v = 0.0
-                if son and t_cekim > son[1]:
-                    v = (x - son[0]) / (t_cekim - son[1])
+                if len(ornek) >= 2:                  # en küçük kareler ile hız (px/sn)
+                    mt = sum(t for _, t in ornek) / len(ornek)
+                    mx = sum(xx for xx, _ in ornek) / len(ornek)
+                    pay_ = sum((t - mt) ** 2 for _, t in ornek)
+                    if pay_ > 0:
+                        v = sum((t - mt) * (xx - mx) for xx, t in ornek) / pay_
                 son = (x, t_cekim)
-                # bir sonraki görüntüye kadar geçecek süre + tuş gecikmesi kadar ileriyi tahmin et
-                gecikme = (time.monotonic() - t_cekim) + 0.035
-                tahmin = x + v * gecikme
-                pay = (yr - yl) * 0.15
-                if yl + pay <= tahmin <= yr - pay:
+                orta, yari = (yl + yr) / 2, (yr - yl) / 2
+                GEC = 0.01                           # tuşun oyuna ulaşması (bir sonraki kare)
+                simdi_x = x + v * (time.monotonic() - t_img)
+                if abs(simdi_x + v * GEC - orta) <= yari * 0.7:
                     self.tus(tus, True)
                     time.sleep(0.03)
                     self.tus(tus, False)
-                    return kaydet({"ok": True, "gorundu": True, "x": x, "v": v, "tahmin": tahmin})
-                # ibre yeşile yaklaşıyorsa bir sonraki görüntüyü beklemeden zamanla
-                if v and son:
-                    hedef = (yl + yr) / 2
-                    kalan = (hedef - x) / v
-                    adim = time.monotonic() - t_cekim + 0.05
-                    if 0 < kalan < adim:
-                        time.sleep(max(0.0, kalan - (time.monotonic() - t_cekim) - 0.035))
+                    return kaydet({"ok": True, "gorundu": True, "x": x, "v": v, "simdi_x": simdi_x})
+                # ibre yeşile doğru gidiyorsa varış anını hesapla, 0,35 sn içindeyse beklemeden zamanla
+                # (en az 3 aynı yönde görüntü: iki görüntü arasında uçta geri dönüş olduysa hız yanlış çıkar)
+                tutarli = len(ornek) >= 3 and (ornek[-1][0] - ornek[-2][0]) * (ornek[-2][0] - ornek[-3][0]) > 0
+                if tutarli and abs(v) > 1 and (orta - simdi_x) / v > 0:
+                    varis = (orta - simdi_x) / v - GEC
+                    if varis < 0.35:
+                        time.sleep(max(0.0, varis))
                         self.tus(tus, True)
                         time.sleep(0.03)
                         self.tus(tus, False)
-                        return kaydet({"ok": True, "gorundu": True, "zamanli": True, "x": x, "v": v})
+                        return kaydet({"ok": True, "gorundu": True, "zamanli": True, "x": x, "v": v, "varis": varis})
 
     def ibre_bas(self, tus: str, gecikme_ms: float = 30.0) -> dict:
         """İbre yeşile girene kadar bekler ve hemen tuşa basar. Bağlantı baştan sona tutulur:
