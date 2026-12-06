@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.16"
+SURUM = "1.1.17"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -320,6 +320,16 @@ if (!window.__oaIbreBul) {
     im.onerror = () => res({ok: false});
     im.src = url;
   });
+  // Ekran yayını karesinden bölge kırp → PNG data adresi (tanı kayıtları için)
+  window.__oaKirp = (url, b, gen) => new Promise(res => {
+    const im = new Image();
+    im.onload = () => { const f = im.width / gen, c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(b.width * f)); c.height = Math.max(1, Math.round(b.height * f));
+      c.getContext('2d').drawImage(im, b.x * f, b.y * f, b.width * f, b.height * f, 0, 0, c.width, c.height);
+      res(c.toDataURL('image/png')); };
+    im.onerror = () => res('');
+    im.src = url;
+  });
   // Ekran yayını karesinden bölgeyi kırpıp analiz et (sonuç sayfa pikseli cinsinden)
   window.__oaKareAnaliz = (url, b, gen) => new Promise(res => {
     const im = new Image();
@@ -413,6 +423,8 @@ class ArkaPlanGonderici:
         self._ibre_kanal = None
         self._kare = None          # ekran yayınının son karesi
         self._kare_no = 0
+        self._yayin = 0            # açık yayın isteği sayısı
+        self._yayin_boyut = [0, 0]
 
     def baglan(self, ara: str) -> str:
         import urllib.request
@@ -448,6 +460,42 @@ class ArkaPlanGonderici:
             self._id += 1
             self.ws.send(json.dumps({"id": self._id, "method": "Page.screencastFrameAck",
                                      "params": {"sessionId": p.get("sessionId")}}))
+
+    def yayin_ac(self) -> None:
+        """Ekran yayınını aç (iç içe çağrılabilir). Bölge ekran görüntüsü yerine bu kullanılır:
+        bölge görüntüsü Chrome'da sayfayı geçici olarak küçültüp beyaz ekran yapıyordu."""
+        with self._kilit:
+            if self._yayin == 0:
+                gb = self.istek("Runtime.evaluate", {"expression": "JSON.stringify([innerWidth, innerHeight])", "returnByValue": True})
+                self._yayin_boyut = json.loads(gb["result"]["value"])
+                self.istek("Page.startScreencast", {"format": "jpeg", "quality": 85, "everyNthFrame": 1,
+                                                    "maxWidth": int(self._yayin_boyut[0]), "maxHeight": int(self._yayin_boyut[1])})
+            self._yayin += 1
+
+    def yayin_kapat(self) -> None:
+        with self._kilit:
+            self._yayin = max(0, self._yayin - 1)
+            if self._yayin == 0:
+                try:
+                    self.istek("Page.stopScreencast", {})
+                except Exception:
+                    pass
+
+    def tek_kare(self, sure: float = 1.5):
+        """Ekran yayınından tek bir tam ekran karesi: (jpeg base64, sayfa genişliği) ya da None."""
+        self.yayin_ac()
+        try:
+            k = self.yeni_kare(self._kare_no, sure)
+            return (k[0], self._yayin_boyut[0]) if k else None
+        finally:
+            self.yayin_kapat()
+
+    def kirp_png(self, veri: str, bolge: dict, gen: float) -> bytes:
+        import base64
+        u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaKirp('data:image/jpeg;base64," + veri + "',"
+                                             + json.dumps(bolge) + "," + str(gen) + ")", "awaitPromise": True, "returnByValue": True})
+        url = (u.get("result") or {}).get("value") or ""
+        return base64.b64decode(url.split(",", 1)[1]) if "," in url else b""
 
     def yeni_kare(self, onceki_no: int, sure: float):
         """Ekran yayınından onceki_no'dan sonra gelen bir kare bekler: (veri, üstbilgi, alınma anı, no) ya da None."""
@@ -519,12 +567,17 @@ class ArkaPlanGonderici:
         except Exception as e:
             veri["nav_hata"] = repr(e)
         W, H = veri["W"], veri["H"]
-        for adi, kirp in (("mini", {"x": W * 0.90, "y": 0, "width": W * 0.10, "height": H * 0.14, "scale": 1}),
-                          ("cubuk", {"x": W * 0.35, "y": H * 0.88, "width": W * 0.30, "height": H * 0.12, "scale": 1}),
-                          ("ekran", {"x": 0, "y": 0, "width": W, "height": H, "scale": 1})):
-            g = self.istek("Page.captureScreenshot", {"format": "png", "clip": kirp, "captureBeyondViewport": False})
-            with open(os.path.join(klasor, f"tani_{ad}_{adi}.png"), "wb") as f:
-                f.write(base64.b64decode(g["data"]))
+        kare = self.tek_kare(2.0)
+        if kare:
+            jpg, gen = kare
+            with open(os.path.join(klasor, f"tani_{ad}_ekran.jpg"), "wb") as f:
+                f.write(base64.b64decode(jpg))
+            for adi, kirp in (("mini", {"x": W * 0.90, "y": 0, "width": W * 0.10, "height": H * 0.14}),
+                              ("cubuk", {"x": W * 0.35, "y": H * 0.88, "width": W * 0.30, "height": H * 0.12})):
+                png = self.kirp_png(jpg, kirp, gen)
+                if png:
+                    with open(os.path.join(klasor, f"tani_{ad}_{adi}.png"), "wb") as f:
+                        f.write(png)
         return ad
 
     def ibre_tani_kaydet(self, klasor: str) -> str:
@@ -538,10 +591,12 @@ class ArkaPlanGonderici:
             json.dump(veri, f, ensure_ascii=False, indent=1)
         try:
             ilk = (veri or {}).get("ornekler", [{}])[0].get("liste", [{}])[0]
-            kirp = {"x": max(0, ilk["x"] - 20), "y": max(0, ilk["y"] - 20), "width": ilk["w"] + 40, "height": ilk["h"] + 40, "scale": 1}
-            g = self.istek("Page.captureScreenshot", {"format": "png", "clip": kirp, "captureBeyondViewport": False, "fromSurface": True})
-            with open(os.path.join(klasor, f"ibre_{ad}.png"), "wb") as f:
-                f.write(base64.b64decode(g["data"]))
+            kirp = {"x": max(0, ilk["x"] - 20), "y": max(0, ilk["y"] - 20), "width": ilk["w"] + 40, "height": ilk["h"] + 40}
+            kare = self.tek_kare(1.0)
+            if kare:
+                png = self.kirp_png(kare[0], kirp, kare[1])
+                with open(os.path.join(klasor, f"ibre_{ad}.png"), "wb") as f:
+                    f.write(png)
         except Exception:
             pass
         return ad
@@ -557,10 +612,7 @@ class ArkaPlanGonderici:
 
         def kaydet(sonuc):
             if yayin:
-                try:
-                    self.istek("Page.stopScreencast", {})
-                except Exception:
-                    pass
+                self.yayin_kapat()
             if sonuc.get("gorundu") and kanal:
                 self._ibre_kanal = kanal
             sonuc["kanal"] = kanal
@@ -613,8 +665,8 @@ class ArkaPlanGonderici:
                     # ekran yayını: Chrome'un çizdiği kareler sayfaya dokunmadan gelir
                     # (bölge ekran görüntüsü sayfayı geçici olarak yeniden boyutlandırıp beyaz ekran yapıyordu)
                     if not yayin:
-                        self.istek("Page.startScreencast", {"format": "jpeg", "quality": 85,
-                                                            "maxWidth": int(gen_), "maxHeight": int(boy_), "everyNthFrame": 1})
+                        self.yayin_ac()
+                        gen_ = self._yayin_boyut[0] or gen_
                         yayin = True
                     k = self.yeni_kare(kare_no, 0.3)
                     if not k:
@@ -879,13 +931,22 @@ class Navigasyon:
             self.resimle = bool(d.get("kilitli"))
             self.rect = d.get("rect")
         if self.resimle and self.rect:
+            # ekran yayını açık kalır; her seferinde en son kareden mini harita kırpılır
+            if not getattr(self, "_yayin_acik", False):
+                self.g.yayin_ac()
+                self._yayin_acik = True
+                self._son_no = 0
+            k = self.g.yeni_kare(self._son_no, 0.3)
+            if not k:
+                return
+            self._son_no = k[3]
             x, y, w, h = self.rect
-            g = self.g.istek("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": False,
-                                                         "fromSurface": True,
-                                                         "clip": {"x": x, "y": y, "width": w, "height": h, "scale": 1}})
-            url = "data:image/png;base64," + g.get("data", "")
-            self.g.istek("Runtime.evaluate", {"expression": NAV_JS + ";window.__oaNav.resimYukle(" + json.dumps(url) + ")",
-                                              "awaitPromise": True, "returnByValue": True})
+            png = self.g.kirp_png(k[0], {"x": x, "y": y, "width": w, "height": h}, self.g._yayin_boyut[0])
+            if png:
+                import base64
+                url = "data:image/png;base64," + base64.b64encode(png).decode()
+                self.g.istek("Runtime.evaluate", {"expression": NAV_JS + ";window.__oaNav.resimYukle(" + json.dumps(url) + ")",
+                                                  "awaitPromise": True, "returnByValue": True})
 
     def _cagir(self, ifade: str):
         r = self.g.istek("Runtime.evaluate", {"expression": NAV_JS + ";JSON.stringify(" + ifade + ")",
