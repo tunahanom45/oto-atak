@@ -1,6 +1,20 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-where python >nul 2>nul || (echo Python bulunamadi. https://www.python.org/downloads/ adresinden kur, kurarken "Add python.exe to PATH" kutusunu isaretle. & pause & exit /b)
+rem Python gercekten kurulu mu? (Windows'un Store kisayolu "python" calismaz, hata verir)
+python -c "import sys" >nul 2>nul
+if errorlevel 1 (
+  echo Python kurulu degil.
+  echo Acilan sayfadan Python'u indir, kurarken ilk ekrandaki "Add python.exe to PATH" kutusunu isaretle.
+  echo Kurulum bitince bu dosyayi yeniden ac.
+  start "" https://www.python.org/downloads/
+  pause
+  exit /b
+)
 python -m pip install --quiet --disable-pip-version-check pynput websocket-client
-start "" pythonw oto_atak.py
+where pythonw >nul 2>nul
+if errorlevel 1 (
+  start "" python oto_atak.py
+) else (
+  start "" pythonw oto_atak.py
+)
