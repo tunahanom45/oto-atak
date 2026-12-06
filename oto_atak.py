@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.6"
+SURUM = "1.1.7"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -226,8 +226,9 @@ HUD_JS = r"""(() => {
   }
   // ibreli hasar çubuğu açık mı ("İbre yeşildeyken bas")
   let ibre = false;
-  if (window.__oaIbreBul) { const b = window.__oaIbreBul(); ibre = !!(b && b.ok); }
-  return JSON.stringify({can: can || null, hedef: hedef || null, uyari: !!c.uyari, cd, ibre});
+  let ibre_yazi = false;
+  if (window.__oaIbreBul) { const b = window.__oaIbreBul(); ibre = !!(b && b.ok); ibre_yazi = !!window.__oaIbreYazi(); }
+  return JSON.stringify({can: can || null, hedef: hedef || null, uyari: !!c.uyari, cd, ibre, ibre_yazi});
 })()"""
 
 
@@ -265,6 +266,36 @@ if (!window.__oaIbreBul) {
     for (const e of yazi.querySelectorAll('*')) { const t = (e.textContent || '').trim(); if (t.length === 1 && !e.childElementCount) { tus = t; break; } }
     return {ok: true, x: (ir.left + ir.right) / 2, yl: yr.left, yr: yr.right, tus};
   };
+  // çubuk yazısı var mı (yeşil/ibre bulunamasa da)
+  window.__oaIbreYazi = () => {
+    for (const el of document.querySelectorAll('div,span,p')) {
+      if (el.childElementCount > 3) continue;
+      const t = el.textContent || '';
+      if (/yeşilde/i.test(t) && t.length < 80) { const r = el.getBoundingClientRect(); if (r.width) return el; }
+    }
+    return null;
+  };
+  // tanı: çubuk panelindeki her öğenin yeri ve görünüşü, ~1 sn boyunca 8 kez
+  window.__oaIbreTani = () => new Promise(res => {
+    const yazi = window.__oaIbreYazi(); if (!yazi) return res(null);
+    let panel = yazi; for (let k = 0; k < 4 && panel.parentElement; k++) panel = panel.parentElement;
+    const ornekler = [];
+    const al = () => {
+      const liste = [];
+      for (const e of [panel, ...panel.querySelectorAll('*')].slice(0, 80)) {
+        const r = e.getBoundingClientRect(), st = getComputedStyle(e);
+        const sb = getComputedStyle(e, '::before'), sa = getComputedStyle(e, '::after');
+        liste.push({tag: e.tagName, sinif: String(e.className || '').slice(0, 60), x: Math.round(r.left), y: Math.round(r.top),
+          w: Math.round(r.width), h: Math.round(r.height), bg: st.backgroundColor, bgi: st.backgroundImage.slice(0, 120),
+          sol: st.left, gen: st.width, tr: st.transform, yazi: e.childElementCount ? '' : (e.textContent || '').trim().slice(0, 30),
+          once: sb.content !== 'none' ? {bg: sb.backgroundColor, bgi: sb.backgroundImage.slice(0, 80), sol: sb.left, gen: sb.width, tr: sb.transform} : null,
+          sonra: sa.content !== 'none' ? {bg: sa.backgroundColor, bgi: sa.backgroundImage.slice(0, 80), sol: sa.left, gen: sa.width, tr: sa.transform} : null,
+          stil: (e.getAttribute('style') || '').slice(0, 160)});
+      }
+      ornekler.push({t: Math.round(performance.now()), bul: window.__oaIbreBul(), liste});
+    };
+    let n = 0; const z = setInterval(() => { al(); if (++n >= 8) { clearInterval(z); res({html: panel.outerHTML.slice(0, 6000), ornekler}); } }, 120);
+  });
   // ibre yeşilin ortasına girince (hızına göre biraz önceden) döner
   window.__oaIbreBekle = (gecikme) => new Promise(res => {
     const t0 = performance.now(); let son = null;
@@ -377,6 +408,25 @@ class ArkaPlanGonderici:
             g = self.istek("Page.captureScreenshot", {"format": "png", "clip": kirp, "captureBeyondViewport": False})
             with open(os.path.join(klasor, f"tani_{ad}_{adi}.png"), "wb") as f:
                 f.write(base64.b64decode(g["data"]))
+        return ad
+
+    def ibre_tani_kaydet(self, klasor: str) -> str:
+        import base64
+        os.makedirs(klasor, exist_ok=True)
+        ad = time.strftime("%H%M%S")
+        r = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaIbreTani()", "awaitPromise": True,
+                                             "returnByValue": True})
+        veri = (r.get("result") or {}).get("value")
+        with open(os.path.join(klasor, f"ibre_{ad}.json"), "w", encoding="utf-8") as f:
+            json.dump(veri, f, ensure_ascii=False, indent=1)
+        try:
+            ilk = (veri or {}).get("ornekler", [{}])[0].get("liste", [{}])[0]
+            kirp = {"x": max(0, ilk["x"] - 20), "y": max(0, ilk["y"] - 20), "width": ilk["w"] + 40, "height": ilk["h"] + 40, "scale": 1}
+            g = self.istek("Page.captureScreenshot", {"format": "png", "clip": kirp})
+            with open(os.path.join(klasor, f"ibre_{ad}.png"), "wb") as f:
+                f.write(base64.b64decode(g["data"]))
+        except Exception:
+            pass
         return ad
 
     def ibre_bas(self, tus: str, gecikme_ms: float = 30.0) -> dict:
@@ -641,6 +691,7 @@ class OtoAtak:
         self._tekrar = {}                # beceri → (tuş, [tekrar zamanları])
         self.yuruyor = False             # yürüme tuşları basılıyken True
         self._son_beceri = ""            # en son basılan beceri tuşu (ibreli çubuğu o açar)
+        self._ibre_tani_sayi = 0         # çubuk yazısı görülüp ibre bulunamazsa kendiliğinden tanı (en çok 2)
         self.kaydediyor = False          # rota kaydı (F6)
         self._kayit = []
         self._kayit_durum = ""
@@ -1166,6 +1217,18 @@ class OtoAtak:
                 self._sonraki["iksir"] = time.monotonic() + float(a["iksir_bekleme"])
                 continue
 
+            # 2a) çubuk yazısı var ama yeşil/ibre bulunamıyor: tanı kaydı al (oturum başına en çok 2)
+            if (self.arka is not None and self._hud.get("ibre_yazi") and not self._hud.get("ibre")
+                    and self._ibre_tani_sayi < 2):
+                self._ibre_tani_sayi += 1
+                try:
+                    ad = self.arka.ibre_tani_kaydet(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tani"))
+                    self.son_tuslar = (self.son_tuslar + ["[çubuk tanısı: tani/ibre_" + ad + "]"])[-8:]
+                except Exception:
+                    pass
+                self._hud = {}
+                self._hud_zaman = 0.0
+
             # 2b) ibreli hasar çubuğu açıksa: ibre yeşile girince bas
             if a.get("ibre_aktif", True) and self.arka is not None and self._hud.get("ibre"):
                 try:
@@ -1248,8 +1311,7 @@ class OtoAtak:
                     if cd[tus_b.upper()] == 0 and simdi >= self._sonraki.get(k + "_cd", 0):
                         self._bas(tus_b)
                         self._son_beceri = tus_b
-                        # 1 sn aynı tuşa basma: ibreli çubuk açılıyorsa rastgele ikinci basış boşa gitmesin
-                        self._sonraki[k + "_cd"] = time.monotonic() + 1.0
+                        self._sonraki[k + "_cd"] = time.monotonic() + 0.45   # çubuk güncellensin
                         self._tekrar.pop(k, None)
                         self._hud_zaman = 0.0
                         basildi = True
