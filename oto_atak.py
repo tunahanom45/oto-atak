@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.0"
+SURUM = "1.1.1"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 
 
@@ -328,6 +328,17 @@ class ArkaPlanGonderici:
         veri = json.loads(r["result"]["value"])
         with open(os.path.join(klasor, f"tani_{ad}.json"), "w", encoding="utf-8") as f:
             json.dump(veri, f, ensure_ascii=False, indent=1)
+        try:
+            nt = Navigasyon(self)._cagir("window.__oaNav.tani()") or {}
+            cizim = nt.pop("cizim", "")
+            veri["nav"] = nt
+            if cizim.startswith("data:image/png;base64,"):
+                with open(os.path.join(klasor, f"tani_{ad}_harita_okunan.png"), "wb") as f:
+                    f.write(base64.b64decode(cizim.split(",", 1)[1]))
+            with open(os.path.join(klasor, f"tani_{ad}.json"), "w", encoding="utf-8") as f:
+                json.dump(veri, f, ensure_ascii=False, indent=1)
+        except Exception as e:
+            veri["nav_hata"] = repr(e)
         W, H = veri["W"], veri["H"]
         for adi, kirp in (("mini", {"x": W * 0.90, "y": 0, "width": W * 0.10, "height": H * 0.14, "scale": 3}),
                           ("cubuk", {"x": W * 0.35, "y": H * 0.88, "width": W * 0.30, "height": H * 0.12, "scale": 2}),
@@ -433,7 +444,8 @@ if (!window.__oaNav) window.__oaNav = (() => {
       const K = kare(); if (!K) return {ok: false};
       if (!S.ref) { S.ref = K; S.rx = S.x; S.ry = S.y; return {ok: true, x: S.x, y: S.y}; }
       const e = eslestir(S.ref, K, 0, 0, 9);
-      if (e.hata > 60) return {ok: true, x: S.x, y: S.y, zayif: true};
+      S.sonhata = e.hata;
+      if (e.hata > 60) return {ok: true, x: S.x, y: S.y, zayif: true, hata: e.hata};
       S.x = S.rx - e.x; S.y = S.ry - e.y;
       let duz = false;
       if (S.kareler.length && performance.now() - S.son > 400) {
@@ -446,9 +458,20 @@ if (!window.__oaNav) window.__oaNav = (() => {
         }
       }
       if (!duz && Math.hypot(e.x, e.y) > 5) { S.ref = K; S.rx = S.x; S.ry = S.y; }
-      return {ok: true, x: S.x, y: S.y, duz};
+      return {ok: true, x: S.x, y: S.y, duz, hata: e.hata};
     },
     kare_al() { const K = kare(); return K ? {x: S.x, y: S.y, g: b64(K.g), m: b64(K.m)} : null; },
+    // tanı: mini haritadan okunan görüntü ve istatistik
+    tani() {
+      const c = bul(); if (!c) return {bulundu: false};
+      const K = kare(); const r = c.getBoundingClientRect();
+      let gorunur = 0, toplam = 0, enk = 255, enb = 0;
+      if (K) for (let i = 0; i < N * N; i++) { gorunur += K.m[i]; toplam += K.g[i]; enk = Math.min(enk, K.g[i]); enb = Math.max(enb, K.g[i]); }
+      let tur = '?'; try { tur = c.getContext('2d') ? '2d' : 'diğer'; } catch (e) { tur = 'hata'; }
+      return {bulundu: true, w: c.width, h: c.height, ekran: [r.left, r.top, r.width, r.height], tur,
+              okundu: !!K, gorunur_oran: K ? gorunur / (N * N) : 0, ort: K ? toplam / (N * N) : 0, enk, enb,
+              cizim: off.toDataURL('image/png'), konum: [S.x, S.y], parca: S.kareler.length};
+    },
     yukle(liste) { S.kareler = liste.map(k => ({x: k.x, y: k.y, A: {g: ac(k.g), m: ac(k.m)}})); return S.kareler.length; },
     // kayıtlı parçalar arasında en iyi eşleşmeyi bulup konumu oradan başlat
     konumla() {
@@ -485,6 +508,7 @@ class Navigasyon:
 
     def konum(self):
         k = self._cagir("window.__oaNav.guncelle()")
+        self.son = k or {}
         return (k["x"], k["y"]) if k and k.get("ok") else None
 
     def kare_al(self):
@@ -755,6 +779,13 @@ class OtoAtak:
             for t, ters in (("s", "w"), ("a", "d")):
                 vektor.setdefault(t, [-vektor[ters][0], -vektor[ters][1]])
         noktalar = rota["noktalar"]
+        gunluk_yol = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_rota_gunluk.txt")
+        try:
+            gunluk = open(gunluk_yol, "w", encoding="utf-8")
+            gunluk.write("vektor=%s nokta=%d parca=%d baslangic=%s\n" % (json.dumps(vektor), len(noktalar), len(rota.get("kareler", [])), p))
+        except OSError:
+            gunluk = None
+        t_bas = time.monotonic()
         # en yakın noktadan başla
         p = nav.konum() or p
         i = min(range(len(noktalar)), key=lambda j: math.dist(p, noktalar[j]))
@@ -773,6 +804,12 @@ class OtoAtak:
                     i = (i + adim) % len(noktalar)
                     continue
                 tuslar = yon_sec(vektor, hedef[0] - p[0], hedef[1] - p[1])
+                if gunluk and time.monotonic() - t_bas < 600:
+                    sn = getattr(nav, "son", {}) or {}
+                    gunluk.write("%.1f konum=(%.1f,%.1f) hedef#%d=(%.1f,%.1f) tus=%s hata=%s duz=%s zayif=%s\n" % (
+                        time.monotonic() - t_bas, p[0], p[1], i, hedef[0], hedef[1], "".join(tuslar or ()),
+                        round(sn.get("hata", -1), 1) if isinstance(sn.get("hata"), (int, float)) else "-",
+                        sn.get("duz"), sn.get("zayif")))
                 # takılma: 2,5 sn'de 1 px'ten az ilerleme → kısa süre yana kaç
                 if math.dist(p, takili_p) > 1.0:
                     takili_t, takili_p = time.monotonic(), p
@@ -801,6 +838,8 @@ class OtoAtak:
                 except Exception:
                     pass
             self.yuruyor = False
+            if gunluk:
+                gunluk.close()
         return True
 
     def _rota_sirasi(self) -> list:
