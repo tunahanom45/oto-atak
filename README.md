@@ -3,6 +3,7 @@
 Tarayıcı oyunları için tuş otomasyonu (Windows, Python).
 
 - `OtoAtak_Baslat.bat` — gerekli eklentileri kurar ve programı açar.
+- `OtoAtak_Uygulama.bat` — oyunu sekmesiz uygulama penceresinde açar (arka plan modu için).
 - `OtoAtak_Tarayici.bat` — oyunu arka planda da tuş alabilen ayrı bir Chrome/Edge penceresinde açar.
 - Program her açılışta bu depodaki `surum.json`'a bakar; yeni sürüm varsa dosyaları indirir, SHA-256 ile doğrular ve kendini günceller.
 
