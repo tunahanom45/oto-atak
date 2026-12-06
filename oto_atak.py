@@ -1,0 +1,1351 @@
+"""Oto Atak — tarayıcı oyunu için tuş otomasyonu.
+
+Saldırı: hedef seç (Tab) · 1 saldırı · 2-6 beceriler (her biri kendi bekleme süresiyle).
+Ek (arka plan modunda): otomatik iksir, akıllı hedef seçme, ölünce/uyarı çıkınca durup sesli uyarı.
+Ayrıca: güçlendirme (buff) tuşları, "X dakika sonra dur" zamanlayıcısı.
+F6: rota kaydı başlat / bitir   ·   F7: başlat / durdur   ·   F9: programı kapat
+Ayarlar bu dosyanın yanındaki oto_atak_ayar.json dosyasına kaydedilir.
+"""
+import json
+import os
+import random
+import sys
+import threading
+import time
+import tkinter as tk
+from tkinter import ttk
+
+from pynput import keyboard
+
+SURUM = "1.1.0"
+GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
+
+
+def _surum_sayi(v: str) -> tuple:
+    try:
+        return tuple(int(x) for x in v.strip().split("."))
+    except ValueError:
+        return (0,)
+
+
+def kendini_guncelle() -> bool:
+    """Açılışta yeni sürüm var mı bakar; varsa dosyaları indirir, SHA-256 ile doğrular ve değiştirir.
+    True dönerse program yeniden başlatılmalı. İnternet yoksa sessizce devam eder."""
+    import hashlib
+    import urllib.request
+    klasor = os.path.dirname(os.path.abspath(__file__))
+    try:
+        with urllib.request.urlopen(GUNCELLEME_ADRES + "surum.json?t=%d" % time.time(), timeout=5) as y:
+            bilgi = json.loads(y.read().decode("utf-8"))
+        if _surum_sayi(bilgi.get("surum", "0")) <= _surum_sayi(SURUM):
+            return False
+        yeni = {}
+        for ad, ozet in bilgi.get("dosyalar", {}).items():
+            if "/" in ad or "\\" in ad or ad.startswith("."):
+                continue                      # yalnızca bu klasördeki dosyalar
+            with urllib.request.urlopen(GUNCELLEME_ADRES + ad + "?t=%d" % time.time(), timeout=15) as y:
+                veri = y.read()
+            if hashlib.sha256(veri).hexdigest() != ozet:
+                return False                  # bozuk indirme: hiçbir şeyi değiştirme
+            yeni[ad] = veri
+        for ad, veri in yeni.items():
+            gecici = os.path.join(klasor, ad + ".yeni")
+            with open(gecici, "wb") as f:
+                f.write(veri)
+            os.replace(gecici, os.path.join(klasor, ad))
+        return bool(yeni)
+    except Exception:
+        return False
+
+
+AYAR_DOSYA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_ayar.json")
+ROTA_DOSYA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_rota.json")   # mini harita rotası
+
+VARSAYILAN = {
+    "hedef_aktif": True, "hedef_aralik": 4.0, "hedef_tus": "Tab",
+    "atak_aktif": True, "atak_aralik": 0.4,
+    "beceriler": [
+        {"tus": "2", "aktif": True, "bekleme": 8.0},
+        {"tus": "3", "aktif": True, "bekleme": 12.0},
+        {"tus": "4", "aktif": True, "bekleme": 20.0},
+        {"tus": "5", "aktif": False, "bekleme": 30.0},
+        {"tus": "6", "aktif": False, "bekleme": 45.0},
+    ],
+    "guclendirmeler": [            # uzun süreli beceriler: dakikada bir
+        {"tus": "7", "aktif": False, "aralik_dk": 5.0},
+        {"tus": "8", "aktif": False, "aralik_dk": 10.0},
+    ],
+    "iksir_aktif": False, "iksir_tus": "0", "iksir_yuzde": 50.0, "iksir_bekleme": 3.0,
+    "akilli_hedef": True,          # hedefin canına bakarak seç (arka plan modu)
+    "uyari_aktif": True,           # ölünce / bot kontrolü çıkınca dur + ses
+    "dur_dk": 0.0,                 # 0 = zamanlayıcı kapalı
+    "toplama_aktif": False,        # etraftaki canavarları sırayla çekip üstüne topla
+    "toplama_sayi": 4,             # kaç canavar çekilsin
+    "toplama_tus": "1",            # çekmek için basılacak tuş (saldırı ya da uzak beceri)
+    "toplama_aralik": 20.0,        # kaç saniyede bir toplasın
+    "hareket_aktif": False,        # WASD ile başlangıç noktası etrafında gez (çemberden çıkmadan)
+    "hareket_sure": 1.2,           # bir yöne en çok kaç saniye yürüsün (= çemberin yarıçapı)
+    "hareket_bekle": 2.0,          # iki gezinti arasında kaç saniye dursun
+    "hareket_tur": "cember",       # "cember": rastgele çember içinde · "rota": kaydedilen rotayı tekrarla
+    "rota": [],                    # [[basılı tuşlar ("w", "wd", "" = dur), süre sn], ...]
+    "rota_ileri_geri": True,       # rotayı yürü, sonra aynı yoldan geri dön (kayma olmaz)
+    "arka_plan": False, "sekme_ara": "",
+    "ibre_aktif": True,            # "İbre yeşildeyken bas" çubuğu çıkınca doğru anda bas (+hasar)
+    "ibre_tus": "",                # boş = çubukta yazan tuş
+    "tus_arasi": 0.12,
+    "beceri_tekrar": 3,            # beceriye bastıktan sonra kaç kez daha bassın (oyun ilk basışı kaçırırsa)
+    "rastgele": 0.15,
+}
+
+
+def ayar_yukle() -> dict:
+    try:
+        with open(AYAR_DOSYA, encoding="utf-8") as f:
+            a = json.load(f)
+    except (OSError, ValueError):
+        a = {}
+    v = json.loads(json.dumps(VARSAYILAN))
+    for k, d in v.items():
+        a.setdefault(k, d)
+    var_olan = {b["tus"] for b in a["beceriler"]}
+    for b in v["beceriler"]:
+        if b["tus"] not in var_olan:
+            a["beceriler"].append(b)
+    if float(a.get("tus_arasi", 0)) == 0.35:
+        a["tus_arasi"] = 0.12
+    return a
+
+
+def ayar_kaydet(a: dict) -> None:
+    try:
+        with open(AYAR_DOSYA, "w", encoding="utf-8") as f:
+            json.dump(a, f, ensure_ascii=False, indent=2)
+    except OSError:
+        pass
+
+
+def bip(kez: int = 3) -> None:
+    """Sesli uyarı (Windows'ta hoparlörden, başka yerde terminal zili)."""
+    def cal():
+        for _ in range(kez):
+            try:
+                import winsound
+                winsound.Beep(1200, 350)
+            except Exception:
+                print("\a", end="", flush=True)
+            time.sleep(0.15)
+    threading.Thread(target=cal, daemon=True).start()
+
+
+def tus_adi(t: str) -> str:
+    """Kullanıcının yazdığı tuşu düzgün ada çevirir: tab, f1, space, a, 1 ..."""
+    t = str(t).strip()
+    if t.lower() in ("", "tab"):
+        return "Tab"
+    if t.lower() in ("space", "boşluk", "bosluk"):
+        return "Space"
+    if len(t) >= 2 and t[0] in "fF" and t[1:].isdigit():
+        return "F" + t[1:]
+    return t[0].lower()
+
+
+# Oyun ekranından can ve hedef bilgisini okuyan sayfa betiği.
+# "2.040 / 2.780" gibi yazıları bulur: sol üstteki = karakterin canı, üst ortadaki = hedefin canı.
+HUD_JS = r"""(() => {
+  const c = window.__otoatak || (window.__otoatak = {t: 0});
+  const re = /^\s*([\d.,]+)\s*\/\s*([\d.,]+)\s*$/;
+  const n = s => parseInt(s.replace(/[.,\s]/g, ''), 10);
+  const W = innerWidth, H = innerHeight;
+  const oku = el => {
+    if (!el || !el.isConnected) return undefined;              // yeniden aranmalı
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return null;                     // gizli (ör. hedef yok)
+    const m = (el.textContent || '').match(re);
+    return m ? [n(m[1]), n(m[2])] : undefined;
+  };
+  let can = oku(c.can), hedef = oku(c.hedef);
+  const simdi = performance.now();
+  if ((can === undefined || hedef === undefined || hedef === null) && simdi - c.t > 250) {
+    c.t = simdi;   // tam tarama en çok çeyrek saniyede bir
+    for (const el of document.querySelectorAll('body *')) {
+      if (el.childElementCount) continue;
+      const t = el.textContent; if (!t || t.length > 30 || !re.test(t)) continue;
+      const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue;
+      const cx = (r.left + r.right) / 2 / W, cy = (r.top + r.bottom) / 2 / H;
+      if (cx < 0.3 && cy < 0.2 && can === undefined) { c.can = el; can = oku(el); }
+      else if (cx > 0.3 && cx < 0.7 && cy < 0.2 && !hedef) { c.hedef = el; hedef = oku(el); }
+    }
+  }
+  if (!c.yt || simdi - c.yt > 2000) {   // uyarı yazısı: 2 saniyede bir
+    c.yt = simdi;
+    const yazi = (document.body.innerText || '').slice(0, 30000);
+    c.uyari = /(bot\s*kontrol|doğrulama|captcha|robot musun|insan olduğunu)/i.test(yazi);
+  }
+  // beceri çubuğu: her tuşun yuvasında kalan bekleme süresi yazıyorsa o, yoksa 0 (hazır)
+  const cd = {};
+  for (const k of document.querySelectorAll('span.key')) {
+    let yuva = k.parentElement;
+    while (yuva && !yuva.querySelector('img')) yuva = yuva.parentElement;
+    if (!yuva || yuva.getBoundingClientRect().width > 160) continue;
+    let v = 0;
+    for (const e of yuva.querySelectorAll('span,div,b,i')) {
+      if (e === k || e.childElementCount || e.classList.contains('key') || e.classList.contains('cnt')) continue;
+      const t = (e.textContent || '').trim();
+      if (/^\d+(\.\d+)?$/.test(t)) { v = parseFloat(t); break; }
+    }
+    if (yuva.querySelector('img[src*="locked"]')) v = -1;     // kilitli beceri
+    cd[(k.textContent || '').trim().toUpperCase()] = v;
+  }
+  // ibreli hasar çubuğu açık mı ("İbre yeşildeyken bas")
+  let ibre = false;
+  if (window.__oaIbreBul) { const b = window.__oaIbreBul(); ibre = !!(b && b.ok); }
+  return JSON.stringify({can: can || null, hedef: hedef || null, uyari: !!c.uyari, cd, ibre});
+})()"""
+
+
+# İbreli hasar çubuğu: panel "İbre yeşildeyken bas" yazısının olduğu kutu; içinde yeşil bölge ve ince ibre var.
+IBRE_JS = r"""
+if (!window.__oaIbreBul) {
+  const yesilMi = el => { const m = getComputedStyle(el).backgroundColor.match(/\d+(\.\d+)?/g);
+    if (!m) return false; const [r, g, b, a] = m.map(Number);
+    return (a === undefined || a > 0.3) && g > 120 && g > r + 40 && g > b + 30; };
+  window.__oaIbreBul = () => {
+    let yazi = null;
+    for (const el of document.querySelectorAll('div,span,p')) {
+      if (el.childElementCount > 3) continue;
+      const t = el.textContent || '';
+      if (/yeşilde/i.test(t) && /bas/i.test(t) && t.length < 80) { const r = el.getBoundingClientRect(); if (r.width) { yazi = el; break; } }
+    }
+    if (!yazi) return null;
+    let panel = yazi.parentElement, yesil = null;
+    for (let k = 0; k < 4 && panel; k++, panel = panel.parentElement) {
+      for (const e of panel.querySelectorAll('*')) { if (yesilMi(e)) { const r = e.getBoundingClientRect(); if (r.width > 4 && r.height > 4) { yesil = e; break; } } }
+      if (yesil) break;
+    }
+    if (!yesil) return null;
+    const yr = yesil.getBoundingClientRect();
+    // ibre: panel içindeki ince, uzun, yeşil olmayan öğe (yeşil bölgeyle aynı yükseklikte)
+    let ibre = null;
+    for (const e of panel.querySelectorAll('*')) {
+      if (e === yesil || e.contains(yesil) || yesilMi(e)) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width > 0 && r.width <= 14 && r.height >= yr.height * 0.6 && Math.abs((r.top + r.bottom) / 2 - (yr.top + yr.bottom) / 2) < yr.height) { ibre = e; break; }
+    }
+    if (!ibre) return null;
+    const ir = ibre.getBoundingClientRect();
+    let tus = '';
+    for (const e of yazi.querySelectorAll('*')) { const t = (e.textContent || '').trim(); if (t.length === 1 && !e.childElementCount) { tus = t; break; } }
+    return {ok: true, x: (ir.left + ir.right) / 2, yl: yr.left, yr: yr.right, tus};
+  };
+  // ibre yeşilin ortasına girince (hızına göre biraz önceden) döner
+  window.__oaIbreBekle = (gecikme) => new Promise(res => {
+    const t0 = performance.now(); let son = null;
+    const adim = () => {
+      const s = window.__oaIbreBul(), n = performance.now();
+      if (!s) return res({ok: false, neden: 'kapandı'});
+      let v = 0; if (son && n > son.t) v = (s.x - son.x) / (n - son.t); son = {x: s.x, t: n};
+      const tahmin = s.x + v * gecikme, pay = (s.yr - s.yl) * 0.2;
+      if (tahmin > s.yl + pay && tahmin < s.yr - pay && s.x > s.yl && s.x < s.yr) return res({ok: true, tus: s.tus});
+      if (n - t0 > 4000) return res({ok: false, neden: 'süre'});
+      requestAnimationFrame(adim);
+    };
+    adim();
+  });
+}
+"""
+
+
+class ArkaPlanGonderici:
+    """Tuşları Chrome/Edge'in uzaktan hata ayıklama bağlantısıyla (CDP) doğrudan oyun sekmesine gönderir.
+    Tarayıcı OtoAtak_Tarayici.bat ile (port 9222) açılmış olmalı. Pencere arkadayken de çalışır."""
+    PORT = 9222
+
+    def __init__(self):
+        self.ws = None
+        self._id = 0
+        self._kilit = threading.Lock()     # saldırı ve yürüme aynı anda tuş gönderir
+
+    def baglan(self, ara: str) -> str:
+        import urllib.request
+        import websocket   # websocket-client
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.PORT}/json", timeout=3) as y:
+            sekmeler = [t for t in json.loads(y.read().decode("utf-8")) if t.get("type") == "page"]
+        if ara:
+            sekmeler = [t for t in sekmeler if ara.lower() in (t.get("url", "") + t.get("title", "")).lower()]
+        if not sekmeler:
+            raise RuntimeError("oyun sekmesi bulunamadı")
+        hedef = sekmeler[0]
+        self.ws = websocket.create_connection(hedef["webSocketDebuggerUrl"], timeout=5, suppress_origin=True)
+        self.istek("Emulation.setFocusEmulationEnabled", {"enabled": True})
+        return hedef.get("title") or hedef.get("url", "")
+
+    def istek(self, yontem: str, param: dict) -> dict:
+        with self._kilit:
+            self._id += 1
+            no = self._id
+            self.ws.send(json.dumps({"id": no, "method": yontem, "params": param}))
+            while True:
+                m = json.loads(self.ws.recv())
+                if m.get("id") == no:
+                    return m.get("result", {})
+
+    def tani_kaydet(self, klasor: str) -> str:
+        """Oyun sayfasının mini harita ve beceri çubuğu yapısını kaydeder (geliştirme için)."""
+        import base64
+        os.makedirs(klasor, exist_ok=True)
+        ad = time.strftime("%H%M%S")
+        js = r"""(() => {
+          const W = innerWidth, H = innerHeight, out = {W, H, mini: [], cubuk: [], tuval: []};
+          const tarif = el => { const r = el.getBoundingClientRect();
+            return {tag: el.tagName, id: el.id, sinif: String(el.className || '').slice(0, 80),
+                    x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height),
+                    yazi: (el.childElementCount ? '' : (el.textContent || '').trim().slice(0, 20)),
+                    src: (el.src || '').slice(0, 120)}; };
+          // mini harita bölgesi (sağ üst köşe): o noktadaki öğeler
+          for (const [fx, fy] of [[0.96, 0.06], [0.95, 0.08], [0.97, 0.05]])
+            for (const el of document.elementsFromPoint(fx * W, fy * H).slice(0, 6)) out.mini.push(tarif(el));
+          // beceri çubuğu (alt orta): kısa yazılı öğeler
+          for (const el of document.querySelectorAll('body *')) {
+            const r = el.getBoundingClientRect();
+            if (!r.width || r.top < H * 0.85 || r.left < W * 0.3 || r.right > W * 0.7) continue;
+            if (el.childElementCount && !['IMG', 'CANVAS'].includes(el.tagName)) {
+              if (out.cubuk.length < 400) out.cubuk.push(Object.assign(tarif(el), {kap: 1}));
+              continue; }
+            if (out.cubuk.length < 400) out.cubuk.push(tarif(el));
+          }
+          for (const c of document.querySelectorAll('canvas')) out.tuval.push(tarif(c));
+          // ibreli hasar çubuğu (açıksa)
+          out.ibre = window.__oaIbreBul ? window.__oaIbreBul() : null;
+          for (const el of document.querySelectorAll('div,span,p')) {
+            const t = el.textContent || '';
+            if (/yeşilde/i.test(t) && t.length < 80) {
+              let p = el; for (let k = 0; k < 3 && p.parentElement; k++) p = p.parentElement;
+              out.ibre_html = p.outerHTML.slice(0, 4000); break; }
+          }
+          return JSON.stringify(out);
+        })()"""
+        r = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";" + js, "returnByValue": True})
+        veri = json.loads(r["result"]["value"])
+        with open(os.path.join(klasor, f"tani_{ad}.json"), "w", encoding="utf-8") as f:
+            json.dump(veri, f, ensure_ascii=False, indent=1)
+        W, H = veri["W"], veri["H"]
+        for adi, kirp in (("mini", {"x": W * 0.90, "y": 0, "width": W * 0.10, "height": H * 0.14, "scale": 3}),
+                          ("cubuk", {"x": W * 0.35, "y": H * 0.88, "width": W * 0.30, "height": H * 0.12, "scale": 2}),
+                          ("ekran", {"x": 0, "y": 0, "width": W, "height": H, "scale": 0.5})):
+            g = self.istek("Page.captureScreenshot", {"format": "png", "clip": kirp, "captureBeyondViewport": False})
+            with open(os.path.join(klasor, f"tani_{ad}_{adi}.png"), "wb") as f:
+                f.write(base64.b64decode(g["data"]))
+        return ad
+
+    def ibre_bekle(self, gecikme_ms: float = 30.0) -> dict:
+        """İbre yeşile girene kadar sayfada bekler (en çok 5 sn)."""
+        r = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaIbreBekle(%f)" % gecikme_ms,
+                                             "awaitPromise": True, "returnByValue": True})
+        try:
+            return r["result"]["value"] or {}
+        except (KeyError, TypeError):
+            return {}
+
+    def hud_oku(self) -> dict:
+        r = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";" + HUD_JS, "returnByValue": True})
+        try:
+            return json.loads(r["result"]["value"])
+        except (KeyError, TypeError, ValueError):
+            return {}
+
+    def tus(self, ad: str, bas: bool) -> None:
+        if ad == "Tab":
+            p = {"key": "Tab", "code": "Tab", "windowsVirtualKeyCode": 9}
+        elif ad == "Space":
+            p = {"key": " ", "code": "Space", "windowsVirtualKeyCode": 32, "text": " "}
+        elif ad.startswith("F") and ad[1:].isdigit():
+            p = {"key": ad, "code": ad, "windowsVirtualKeyCode": 111 + int(ad[1:])}
+        elif ad.isdigit():
+            p = {"key": ad, "code": "Digit" + ad, "windowsVirtualKeyCode": ord(ad), "text": ad}
+        else:
+            p = {"key": ad, "code": "Key" + ad.upper(), "windowsVirtualKeyCode": ord(ad.upper()), "text": ad}
+        p["type"] = "keyDown" if bas else "keyUp"
+        if not bas:
+            p.pop("text", None)
+        self.istek("Input.dispatchKeyEvent", p)
+
+    def kapat(self) -> None:
+        try:
+            if self.ws:
+                self.ws.close()
+        except Exception:
+            pass
+        self.ws = None
+
+
+# Mini haritadan konum takibi. Sayfaya bir kez yüklenir (window.__oaNav), sonra her çağrıda konumu verir.
+# Mini harita karakterle birlikte kayar (ok ortada sabit, harita yönü dönmez). İki görüntü arasındaki kayma
+# ölçülerek konum bulunur; kayıtta saklanan harita parçalarıyla karşılaştırılarak kayma (sapma) düzeltilir.
+NAV_JS = r"""
+if (!window.__oaNav) window.__oaNav = (() => {
+  const N = 75, off = document.createElement('canvas'); off.width = N; off.height = N;
+  const cx = off.getContext('2d', {willReadFrequently: true});
+  const bul = () => {
+    for (const c of document.querySelectorAll('canvas')) {
+      const r = c.getBoundingClientRect();
+      if (r.width > 80 && r.width < 400 && Math.abs(r.width - r.height) < 4 && r.top < innerHeight * 0.3 && r.left > innerWidth * 0.6) return c;
+    }
+    return null;
+  };
+  const kare = () => {
+    const c = bul(); if (!c) return null;
+    cx.clearRect(0, 0, N, N);
+    try { cx.drawImage(c, 0, 0, N, N); } catch (e) { return null; }
+    const d = cx.getImageData(0, 0, N, N).data, g = new Uint8Array(N * N), m = new Uint8Array(N * N);
+    for (let i = 0; i < N * N; i++) {
+      const r = d[4 * i], gg = d[4 * i + 1], b = d[4 * i + 2], x = i % N, y = (i / N) | 0, dx = x - N / 2, dy = y - N / 2;
+      g[i] = Math.min(255, 0.3 * r + 0.59 * gg + 0.11 * b);
+      const turuncu = r > 160 && r - gg > 50 && r - b > 50;     // canavar noktaları, menzil çemberi
+      const beyaz = r > 190 && gg > 190 && b > 190;              // ok
+      m[i] = (dx * dx + dy * dy < 49 || turuncu || beyaz || d[4 * i + 3] < 200) ? 0 : 1;
+    }
+    return {g, m};
+  };
+  const sad = (A, B, sx, sy) => {        // A(x,y) ile B(x+sx, y+sy) farkı
+    let s = 0, n = 0;
+    for (let y = 3; y < N - 3; y++) { const y2 = y + sy; if (y2 < 3 || y2 >= N - 3) continue;
+      for (let x = 3; x < N - 3; x++) { const x2 = x + sx; if (x2 < 3 || x2 >= N - 3) continue;
+        const i = y * N + x, j = y2 * N + x2; if (!A.m[i] || !B.m[j]) continue; s += Math.abs(A.g[i] - B.g[j]); n++; } }
+    return n > 500 ? s / n : 1e9;
+  };
+  const eslestir = (A, B, mx, my, R) => {
+    let en = 1e9, bx = mx, by = my; const t = {};
+    for (let sy = my - R; sy <= my + R; sy++) for (let sx = mx - R; sx <= mx + R; sx++) {
+      const v = sad(A, B, sx, sy); t[sx + ',' + sy] = v; if (v < en) { en = v; bx = sx; by = sy; } }
+    const f = (x, y) => t[x + ',' + y]; let ox = 0, oy = 0;
+    const l = f(bx - 1, by), r = f(bx + 1, by), u = f(bx, by - 1), a = f(bx, by + 1);
+    if (l !== undefined && r !== undefined && l < 1e8 && r < 1e8) { const k = l - 2 * en + r; if (k > 0) ox = Math.max(-0.5, Math.min(0.5, 0.5 * (l - r) / k)); }
+    if (u !== undefined && a !== undefined && u < 1e8 && a < 1e8) { const k = u - 2 * en + a; if (k > 0) oy = Math.max(-0.5, Math.min(0.5, 0.5 * (u - a) / k)); }
+    return {x: bx + ox, y: by + oy, hata: en};
+  };
+  const b64 = a => { let s = ''; for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); };
+  const ac = s => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
+  const S = {ref: null, rx: 0, ry: 0, x: 0, y: 0, kareler: [], son: 0};
+  return {
+    sifirla() { S.ref = kare(); S.rx = S.ry = S.x = S.y = 0; return !!S.ref; },
+    // kayma ölç → konum; kayıtlı harita parçası varsa ona göre düzelt
+    guncelle() {
+      const K = kare(); if (!K) return {ok: false};
+      if (!S.ref) { S.ref = K; S.rx = S.x; S.ry = S.y; return {ok: true, x: S.x, y: S.y}; }
+      const e = eslestir(S.ref, K, 0, 0, 9);
+      if (e.hata > 60) return {ok: true, x: S.x, y: S.y, zayif: true};
+      S.x = S.rx - e.x; S.y = S.ry - e.y;
+      let duz = false;
+      if (S.kareler.length && performance.now() - S.son > 400) {
+        S.son = performance.now();
+        let en = null, ed = 1e9;
+        for (const k of S.kareler) { const d = Math.hypot(k.x - S.x, k.y - S.y); if (d < ed) { ed = d; en = k; } }
+        if (en && ed < 12) {
+          const b = eslestir(en.A, K, Math.round(en.x - S.x), Math.round(en.y - S.y), 3);
+          if (b.hata < 35) { S.x = en.x - b.x; S.y = en.y - b.y; duz = true; S.ref = K; S.rx = S.x; S.ry = S.y; }
+        }
+      }
+      if (!duz && Math.hypot(e.x, e.y) > 5) { S.ref = K; S.rx = S.x; S.ry = S.y; }
+      return {ok: true, x: S.x, y: S.y, duz};
+    },
+    kare_al() { const K = kare(); return K ? {x: S.x, y: S.y, g: b64(K.g), m: b64(K.m)} : null; },
+    yukle(liste) { S.kareler = liste.map(k => ({x: k.x, y: k.y, A: {g: ac(k.g), m: ac(k.m)}})); return S.kareler.length; },
+    // kayıtlı parçalar arasında en iyi eşleşmeyi bulup konumu oradan başlat
+    konumla() {
+      const K = kare(); if (!K || !S.kareler.length) return {ok: false};
+      let en = null;
+      for (const k of S.kareler) { const b = eslestir(k.A, K, 0, 0, 10); if (!en || b.hata < en.b.hata) en = {k, b}; }
+      if (!en || en.b.hata > 40) return {ok: false, hata: en ? en.b.hata : -1};
+      S.x = en.k.x - en.b.x; S.y = en.k.y - en.b.y; S.ref = K; S.rx = S.x; S.ry = S.y;
+      return {ok: true, x: S.x, y: S.y, hata: en.b.hata};
+    },
+  };
+})();
+"""
+
+
+class Navigasyon:
+    """Mini harita ile konum, rota kaydı (nokta nokta) ve rotaya göre yön tuşu seçimi."""
+    YONLER = {("w",): None, ("s",): None, ("a",): None, ("d",): None,
+              ("w", "a"): None, ("w", "d"): None, ("s", "a"): None, ("s", "d"): None}
+
+    def __init__(self, gonderici):
+        self.g = gonderici
+
+    def _cagir(self, ifade: str):
+        r = self.g.istek("Runtime.evaluate", {"expression": NAV_JS + ";JSON.stringify(" + ifade + ")",
+                                               "returnByValue": True})
+        try:
+            return json.loads(r["result"]["value"])
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    def sifirla(self) -> bool:
+        return bool(self._cagir("window.__oaNav.sifirla()"))
+
+    def konum(self):
+        k = self._cagir("window.__oaNav.guncelle()")
+        return (k["x"], k["y"]) if k and k.get("ok") else None
+
+    def kare_al(self):
+        return self._cagir("window.__oaNav.kare_al()")
+
+    def yukle(self, kareler: list) -> int:
+        return self._cagir("window.__oaNav.yukle(" + json.dumps(kareler) + ")") or 0
+
+    def konumla(self):
+        k = self._cagir("window.__oaNav.konumla()")
+        return (k["x"], k["y"]) if k and k.get("ok") else None
+
+
+def yon_sec(vektor: dict, dx: float, dy: float):
+    """İstenen harita yönüne (dx, dy) en iyi giden tuş birleşimi. vektor: {"w": [x, y], ...} (sn başına px)."""
+    import math
+    boy = math.hypot(dx, dy)
+    if boy < 1e-6:
+        return None
+    en, ed = None, -2.0
+    for tuslar in Navigasyon.YONLER:
+        vx = sum(vektor[t][0] for t in tuslar)
+        vy = sum(vektor[t][1] for t in tuslar)
+        vb = math.hypot(vx, vy)
+        if vb < 1e-6:
+            continue
+        cos = (vx * dx + vy * dy) / (vb * boy)
+        if cos > ed:
+            ed, en = cos, tuslar
+    return en
+
+
+class OtoAtak:
+    def __init__(self):
+        self.ayar = ayar_yukle()
+        self.klavye = keyboard.Controller()
+        self.calisiyor = False
+        self.kapat = False
+        self._kilit = threading.Lock()
+        self._sonraki = {}
+        self.son_tuslar = []
+        self.basis_sayisi = 0
+        self.arka = None
+        self.hata = ""
+        self.bilgi = ""           # can / hedef özeti (pencerede gösterilir)
+        self._bitis = 0.0
+        self._hud = {}
+        self._hud_zaman = 0.0
+        self._hud_ok = False
+        self._hareket_sifirla = True
+        self._tekrar = {}                # beceri → (tuş, [tekrar zamanları])
+        self.yuruyor = False             # yürüme tuşları basılıyken True
+        self.kaydediyor = False          # rota kaydı (F6)
+        self._kayit = []
+        self._kayit_durum = ""
+        self._kayit_t = 0.0
+
+    def _oynat(self, s: float) -> float:
+        r = float(self.ayar["rastgele"])
+        return s * random.uniform(1 - r, 1 + r)
+
+    def _pynput_tusu(self, ad: str):
+        if ad == "Tab":
+            return keyboard.Key.tab
+        if ad == "Space":
+            return keyboard.Key.space
+        if ad.startswith("F") and ad[1:].isdigit():
+            return getattr(keyboard.Key, ad.lower())
+        return ad
+
+    def _bas(self, ad: str) -> None:
+        self.son_tuslar = (self.son_tuslar + [ad])[-8:]
+        self.basis_sayisi += 1
+        sure = random.uniform(0.06, 0.09)   # en az 2 kare basılı (oyun 30 FPS bile olsa görsün)
+        if self.arka is not None:
+            try:
+                self.arka.tus(ad, True)
+                time.sleep(sure)
+                self.arka.tus(ad, False)
+            except Exception:
+                self.durdur("Tarayıcı bağlantısı koptu", ses=True)
+                return
+        else:
+            t = self._pynput_tusu(ad)
+            self.klavye.press(t)
+            time.sleep(sure)
+            self.klavye.release(t)
+        time.sleep(self._oynat(float(self.ayar["tus_arasi"])))
+
+    def _tus_durum(self, ad: str, bas: bool) -> None:
+        """Bir tuşu basılı tut / bırak (yürüme için)."""
+        if self.arka is not None:
+            self.arka.tus(ad, bas)
+        else:
+            t = self._pynput_tusu(ad)
+            (self.klavye.press if bas else self.klavye.release)(t)
+
+
+    def _yuru(self, tuslar, sn: float) -> float:
+        """Tuşları sn kadar basılı tutar; gerçekten yürünen süreyi döndürür (durdurulursa daha az)."""
+        bas = time.monotonic()
+        self.yuruyor = True
+        for t in tuslar:
+            self._tus_durum(t, True)
+        try:
+            while time.monotonic() - bas < sn:
+                if not self.calisiyor or self.kapat or not self.ayar.get("hareket_aktif"):
+                    break
+                time.sleep(0.03)
+        finally:
+            for t in tuslar:
+                try:
+                    self._tus_durum(t, False)
+                except Exception:
+                    pass
+            self.yuruyor = False
+        return time.monotonic() - bas
+
+    # yön → (x, y) birim vektörü (çapraz yürüyüşte de hız aynı kabul edilir)
+    VEKTOR = {("w",): (0, 1), ("s",): (0, -1), ("a",): (-1, 0), ("d",): (1, 0),
+              ("w", "a"): (-0.7071, 0.7071), ("w", "d"): (0.7071, 0.7071),
+              ("s", "a"): (-0.7071, -0.7071), ("s", "d"): (0.7071, -0.7071)}
+
+    # ---- rota kaydı (F6) ----
+    def kayit_degistir(self) -> None:
+        if self.kaydediyor:
+            self.kayit_bitir()
+        else:
+            if self.calisiyor:
+                self.durdur()
+            self._kayit = []
+            self._kayit_durum = ""
+            self._kayit_t = time.monotonic()
+            self._nrota = None
+            self.kaydediyor = True
+            self.hata = ""
+            if self.ayar.get("arka_plan"):
+                threading.Thread(target=self._nav_kayit, daemon=True).start()
+
+    def _nav_kayit(self) -> None:
+        """Kayıt sırasında mini haritadan konumu izler: rota noktaları, harita parçaları, tuş→yön öğrenme."""
+        import math
+        g = ArkaPlanGonderici()
+        try:
+            g.baglan(str(self.ayar.get("sekme_ara", "")).strip())
+            nav = Navigasyon(g)
+            if not nav.sifirla():
+                self.hata = "Mini harita bulunamadı: rota tuş süreleriyle kaydediliyor."
+                return
+            noktalar, kareler = [[0.0, 0.0]], []
+            k0 = nav.kare_al()
+            if k0:
+                kareler.append(k0)
+            topla = {t: [0.0, 0.0, 0.0] for t in "wasd"}     # tek tuşlu anlarda: dx, dy, süre
+            onceki, ot = (0.0, 0.0), time.monotonic()
+            while self.kaydediyor and not self.kapat:
+                time.sleep(0.2)
+                p = nav.konum()
+                if p is None:
+                    continue
+                simdi = time.monotonic()
+                tus = self._kayit_durum
+                if len(tus) == 1 and simdi - ot < 0.5:
+                    v = topla[tus]
+                    v[0] += p[0] - onceki[0]; v[1] += p[1] - onceki[1]; v[2] += simdi - ot
+                onceki, ot = p, simdi
+                if math.dist(p, noktalar[-1]) >= 1.5:
+                    noktalar.append([round(p[0], 2), round(p[1], 2)])
+                if not kareler or min(math.dist(p, (k["x"], k["y"])) for k in kareler) > 4:
+                    k = nav.kare_al()
+                    if k:
+                        kareler.append(k)
+            vektor = {}
+            for t, (dx, dy, sn) in topla.items():
+                if sn > 0.3:
+                    vektor[t] = [dx / sn, dy / sn]
+            # eksik tuş: tersinden tahmin et (W ↔ S, A ↔ D)
+            for t, ters in (("w", "s"), ("s", "w"), ("a", "d"), ("d", "a")):
+                if t not in vektor and ters in vektor:
+                    vektor[t] = [-vektor[ters][0], -vektor[ters][1]]
+            self._nrota = {"noktalar": noktalar, "kareler": kareler, "vektor": vektor}
+        except Exception as e:
+            self.hata = "Mini harita kaydı yapılamadı (%s): rota tuş süreleriyle kaydedildi." % e.__class__.__name__
+        finally:
+            g.kapat()
+
+    def kayit_tus(self, harf: str, bas: bool) -> None:
+        """Oyuncunun gerçek W/A/S/D basışları (tuş tekrarları yok sayılır)."""
+        if not self.kaydediyor:
+            return
+        yeni = set(self._kayit_durum)
+        (yeni.add if bas else yeni.discard)(harf)
+        yeni = "".join(sorted(yeni))
+        if yeni == self._kayit_durum:
+            return
+        simdi = time.monotonic()
+        self._kayit.append([self._kayit_durum, round(simdi - self._kayit_t, 3)])
+        self._kayit_durum = yeni
+        self._kayit_t = simdi
+
+    def kayit_bitir(self) -> None:
+        self.kaydediyor = False
+        if self._kayit_durum:
+            self._kayit.append([self._kayit_durum, round(time.monotonic() - self._kayit_t, 3)])
+        k = [list(x) for x in self._kayit if x[1] > 0.02]
+        while k and k[0][0] == "":        # baştaki ve sondaki bekleme atılır
+            k.pop(0)
+        while k and k[-1][0] == "":
+            k.pop()
+        if k:
+            self.ayar["rota"] = k
+            self.ayar["hareket_tur"] = "rota"
+            ayar_kaydet(self.ayar)
+            # mini harita rotası (kayıt iş parçacığı bitince yazılır)
+            def yaz():
+                for _ in range(30):
+                    if self._nrota is not None:
+                        break
+                    time.sleep(0.1)
+                try:
+                    if self._nrota and len(self._nrota["noktalar"]) >= 2:
+                        with open(ROTA_DOSYA, "w", encoding="utf-8") as f:
+                            json.dump(self._nrota, f)
+                    elif os.path.exists(ROTA_DOSYA):
+                        os.remove(ROTA_DOSYA)          # eski haritalı rota yeni kayda uymaz
+                except OSError:
+                    pass
+            threading.Thread(target=yaz, daemon=True).start()
+        else:
+            self.hata = "Rota boş: kayıt sırasında W/A/S/D ile yürümedin."
+
+    def rota_ozet(self) -> str:
+        k = self.ayar.get("rota") or []
+        if not k:
+            return "Kayıtlı rota yok"
+        ek = " · haritalı" if os.path.exists(ROTA_DOSYA) else ""
+        return "Rota: %d adım, %.1f sn%s" % (len(k), sum(x[1] for x in k), ek)
+
+    def _nokta_rota_yuru(self) -> bool:
+        """Mini harita konumuyla rotayı izler: her an sıradaki noktaya hangi tuş götürüyorsa ona basar.
+        Karakter saparsa (beceri, saldırı, itilme) rotaya geri döner. False: kullanılamadı (eski yönteme geç)."""
+        import math
+        try:
+            with open(ROTA_DOSYA, encoding="utf-8") as f:
+                rota = json.load(f)
+        except (OSError, ValueError):
+            return False
+        if self.arka is None or len(rota.get("noktalar", [])) < 2:
+            return False
+        nav = Navigasyon(self.arka)
+        nav.yukle(rota.get("kareler", []))
+        p = nav.konumla()
+        if p is None:
+            self.bilgi = "Rotanın başına yakın değilsin ya da harita tanınmadı: başlangıç noktası kabul edildi."
+            nav.sifirla()                     # kayıt (0, 0) noktasından başlamıştı
+            p = tuple(rota["noktalar"][0])
+        vektor = dict(rota.get("vektor") or {})
+        if len(vektor) < 4:
+            # öğrenilmemiş tuşlar: kısa deneme yürüyüşüyle ölç
+            for t, ters in (("w", "s"), ("d", "a")):
+                if t in vektor:
+                    continue
+                a = nav.konum() or p
+                sure = self._yuru((t,), 0.6)
+                b = nav.konum() or a
+                vektor[t] = [(b[0] - a[0]) / max(sure, 0.1), (b[1] - a[1]) / max(sure, 0.1)]
+                vektor.setdefault(ters, [-vektor[t][0], -vektor[t][1]])
+            for t, ters in (("s", "w"), ("a", "d")):
+                vektor.setdefault(t, [-vektor[ters][0], -vektor[ters][1]])
+        noktalar = rota["noktalar"]
+        # en yakın noktadan başla
+        p = nav.konum() or p
+        i = min(range(len(noktalar)), key=lambda j: math.dist(p, noktalar[j]))
+        adim = 1
+        basili = ()
+        takili_t, takili_p = time.monotonic(), p
+        try:
+            while self.calisiyor and self.ayar.get("hareket_aktif") and not self.kapat:
+                p = nav.konum() or p
+                hedef = noktalar[i]
+                if math.dist(p, hedef) < 1.6:
+                    # sıradaki nokta: ileri-geri ya da halka
+                    if self.ayar.get("rota_ileri_geri", True):
+                        if not 0 <= i + adim < len(noktalar):
+                            adim = -adim
+                    i = (i + adim) % len(noktalar)
+                    continue
+                tuslar = yon_sec(vektor, hedef[0] - p[0], hedef[1] - p[1])
+                # takılma: 2,5 sn'de 1 px'ten az ilerleme → kısa süre yana kaç
+                if math.dist(p, takili_p) > 1.0:
+                    takili_t, takili_p = time.monotonic(), p
+                elif time.monotonic() - takili_t > 2.5:
+                    yan = {"w": ("a",), "s": ("d",), "a": ("s",), "d": ("w",)}[tuslar[0]] if tuslar else ("w",)
+                    for t in basili:
+                        self._tus_durum(t, False)
+                    basili = ()
+                    self._yuru(yan, 0.6)
+                    takili_t, takili_p = time.monotonic(), nav.konum() or p
+                    continue
+                if tuslar != basili:
+                    for t in basili:
+                        if t not in (tuslar or ()):
+                            self._tus_durum(t, False)
+                    for t in (tuslar or ()):
+                        if t not in basili:
+                            self._tus_durum(t, True)
+                    basili = tuslar or ()
+                    self.yuruyor = bool(basili)
+                time.sleep(0.12)
+        finally:
+            for t in basili:
+                try:
+                    self._tus_durum(t, False)
+                except Exception:
+                    pass
+            self.yuruyor = False
+        return True
+
+    def _rota_sirasi(self) -> list:
+        k = self.ayar.get("rota") or []
+        if not self.ayar.get("rota_ileri_geri", True):
+            return k
+        ayna = str.maketrans("wsad", "swda")
+        geri = [["".join(sorted(t.translate(ayna))), d] for t, d in reversed(k)]
+        return k + [["", 0.4]] + geri
+
+    def _rota_yuru(self) -> None:
+        for tuslar, sure in self._rota_sirasi():
+            if not (self.calisiyor and self.ayar.get("hareket_aktif")) or self.kapat:
+                return
+            if tuslar:
+                self._yuru(tuple(tuslar), float(sure))
+            else:
+                son = time.monotonic() + float(sure)
+                while time.monotonic() < son and self.calisiyor and not self.kapat:
+                    time.sleep(0.03)
+        son = time.monotonic() + self._oynat(float(self.ayar["hareket_bekle"]))
+        while time.monotonic() < son and self.calisiyor and not self.kapat:
+            time.sleep(0.05)
+
+    def hareket_dongu(self) -> None:
+        """Çember içinde gezinme. Konum, yürünen süreden tahmin edilir (birim: yürüme saniyesi).
+        Her adımda bir öncekinden farklı bir yön seçilir; yalnızca çemberin içinde kalan yönler seçilebilir,
+        kenara gelince merkeze doğru yürür. F7 ile durdurup başlatınca merkez sıfırlanmaz (karakter yerinde)."""
+        x = y = 0.0
+        onceki = None
+        calisti = False
+        while not self.kapat:
+            if not (self.calisiyor and self.ayar.get("hareket_aktif")):
+                calisti = False
+                time.sleep(0.1)
+                continue
+            if not calisti and self._hareket_sifirla:
+                x = y = 0.0          # yeni başlatma: bulunduğu yer yeni merkez
+                onceki = None
+                self._hareket_sifirla = False
+            calisti = True
+            if self.ayar.get("hareket_tur") == "rota":
+                if self.ayar.get("rota"):
+                    try:
+                        if not self._nokta_rota_yuru():
+                            self._rota_yuru()
+                    except Exception:
+                        time.sleep(0.5)
+                else:
+                    time.sleep(0.2)
+                continue
+            try:
+                R = max(0.3, float(self.ayar["hareket_sure"]))
+                adaylar = []
+                for yon, (vx, vy) in self.VEKTOR.items():
+                    if yon == onceki:
+                        continue
+                    t = random.uniform(0.35, 0.8) * R
+                    nx, ny = x + vx * t, y + vy * t
+                    if (nx * nx + ny * ny) ** 0.5 <= R:
+                        adaylar.append((yon, t))
+                if adaylar:
+                    yon, t = random.choice(adaylar)
+                else:
+                    # kenardayız: merkeze en çok yaklaştıran yön
+                    yon = min(self.VEKTOR, key=lambda k: (x + self.VEKTOR[k][0]) ** 2 + (y + self.VEKTOR[k][1]) ** 2)
+                    t = max(0.2, min((x * x + y * y) ** 0.5, R * 0.6))
+                yurunen = self._yuru(yon, t)
+                vx, vy = self.VEKTOR[yon]
+                x += vx * yurunen
+                y += vy * yurunen
+                onceki = yon
+                son = time.monotonic() + self._oynat(float(self.ayar["hareket_bekle"]))
+                while time.monotonic() < son and self.calisiyor and not self.kapat:
+                    time.sleep(0.05)
+            except Exception:
+                time.sleep(0.5)
+
+    def baslat(self) -> bool:
+        self.hata = ""
+        self.bilgi = ""
+        if self.arka is not None:
+            self.arka.kapat()
+            self.arka = None
+        if self.ayar.get("arka_plan"):
+            g = ArkaPlanGonderici()
+            try:
+                ad = g.baglan(str(self.ayar.get("sekme_ara", "")).strip())
+            except Exception as e:
+                self.hata = "Tarayıcıya bağlanılamadı: önce OtoAtak_Tarayici.bat ile aç (%s)" % e.__class__.__name__
+                return False
+            self.arka = g
+            self.son_tuslar = ["[" + ad[:30] + "]"]
+        simdi = time.monotonic()
+        with self._kilit:
+            self._sonraki = {"hedef": simdi, "atak": simdi, "iksir": 0.0, "hedef_akilli": 0.0, "toplama": simdi}
+            self._tekrar = {}
+            for i, _ in enumerate(self.ayar["beceriler"]):
+                self._sonraki[f"b{i}"] = simdi + 0.5 * i
+            for i, _ in enumerate(self.ayar["guclendirmeler"]):
+                self._sonraki[f"g{i}"] = simdi + 1.0 + i     # başta bir kez basılır
+            dk = float(self.ayar.get("dur_dk", 0) or 0)
+            self._bitis = simdi + dk * 60 if dk > 0 else 0.0
+            self._hareket_sifirla = True     # F7'ye basılan yer çemberin merkezi
+            self.calisiyor = True
+        return True
+
+    def durdur(self, neden: str = "", ses: bool = False) -> None:
+        with self._kilit:
+            self.calisiyor = False
+        if neden:
+            self.hata = neden
+        if ses:
+            bip()
+
+    # ---- ekran bilgisi (arka plan modu) ----
+    def _hud_guncelle(self) -> None:
+        if self.arka is None or time.monotonic() - self._hud_zaman < 0.3:
+            return
+        self._hud_zaman = time.monotonic()
+        try:
+            self._hud = self.arka.hud_oku()
+        except Exception:
+            self._hud = {}
+        can, hedef = self._hud.get("can"), self._hud.get("hedef")
+        self._hud_ok = can is not None
+        if self._hud_ok:
+            yuzde = 100.0 * can[0] / max(1, can[1])
+            h = ("hedef %d%%" % (100 * hedef[0] / max(1, hedef[1]))) if hedef else "hedef yok"
+            self.bilgi = "Can %d%% · %s" % (yuzde, h)
+        else:
+            self.bilgi = "Ekrandaki can yazısı okunamadı (iksir/akıllı hedef kapalı)"
+
+    def _can_yuzde(self):
+        c = self._hud.get("can")
+        return None if not c else 100.0 * c[0] / max(1, c[1])
+
+    def _hedef_var(self):
+        h = self._hud.get("hedef")
+        return bool(h) and h[0] > 0
+
+    def dongu(self) -> None:
+        while not self.kapat:
+            if not self.calisiyor:
+                time.sleep(0.05)
+                continue
+            a = self.ayar
+            simdi = time.monotonic()
+            if self._bitis and simdi >= self._bitis:
+                self.durdur("Süre doldu, durduruldu.", ses=True)
+                continue
+            self._hud_guncelle()
+            can = self._can_yuzde() if self._hud_ok else None
+
+            # 1) uyarılar: ölüm ya da bot kontrolü → dur, sesle haber ver
+            if a["uyari_aktif"] and self.arka is not None:
+                if can is not None and can <= 0:
+                    self.durdur("Karakter öldü — durduruldu.", ses=True)
+                    continue
+                if self._hud.get("uyari"):
+                    self.durdur("Ekranda kontrol/uyarı penceresi var — durduruldu. Cevapla, sonra F7.", ses=True)
+                    continue
+
+            # 2) iksir
+            if a["iksir_aktif"] and can is not None and can < float(a["iksir_yuzde"]) and simdi >= self._sonraki["iksir"]:
+                self._bas(tus_adi(a["iksir_tus"]))
+                self._sonraki["iksir"] = time.monotonic() + float(a["iksir_bekleme"])
+                continue
+
+            # 2b) ibreli hasar çubuğu açıksa: ibre yeşile girince bas
+            if a.get("ibre_aktif", True) and self.arka is not None and self._hud.get("ibre"):
+                try:
+                    sonuc = self.arka.ibre_bekle(30.0)
+                    if sonuc.get("ok"):
+                        tus = tus_adi(a.get("ibre_tus") or sonuc.get("tus") or "4")
+                        self.arka.tus(tus, True)
+                        time.sleep(0.03)
+                        self.arka.tus(tus, False)
+                        self.son_tuslar = (self.son_tuslar + [tus + "!"])[-8:]
+                        self.basis_sayisi += 1
+                except Exception:
+                    pass
+                self._hud = {}
+                self._hud_zaman = 0.0
+                continue
+
+            # 3) toplama: sırayla birkaç hedef seç, her birine bir kez vurup üstüne çek
+            if a["toplama_aktif"] and simdi >= self._sonraki["toplama"]:
+                for _ in range(max(1, int(a["toplama_sayi"]))):
+                    if not self.calisiyor:
+                        break
+                    self._bas(tus_adi(a["hedef_tus"]))
+                    time.sleep(random.uniform(0.15, 0.25))      # hedef değişsin
+                    self._bas(tus_adi(a["toplama_tus"]))
+                    time.sleep(random.uniform(0.25, 0.4))       # vuruş çıksın
+                self._sonraki["toplama"] = time.monotonic() + self._oynat(float(a["toplama_aralik"]))
+                self._sonraki["hedef"] = time.monotonic() + self._oynat(float(a["hedef_aralik"]))
+                self._hud_zaman = 0.0
+                continue
+
+            # 4) hedef seçme
+            if a["hedef_aktif"]:
+                if a["akilli_hedef"] and self._hud_ok:
+                    # hedef yoksa ya da öldüyse hemen yeni hedef (en çok 0,6 sn'de bir)
+                    if not self._hedef_var() and simdi >= self._sonraki["hedef_akilli"]:
+                        self._bas(tus_adi(a["hedef_tus"]))
+                        self._sonraki["hedef_akilli"] = time.monotonic() + 0.6
+                        self._hud_zaman = 0.0       # bir sonraki turda ekranı hemen yeniden oku
+                        continue
+                elif simdi >= self._sonraki["hedef"]:
+                    self._bas(tus_adi(a["hedef_tus"]))
+                    self._sonraki["hedef"] = time.monotonic() + self._oynat(float(a["hedef_aralik"]))
+                    continue
+
+            # 4) güçlendirmeler (buff)
+            basildi = False
+            for i, g in enumerate(a["guclendirmeler"]):
+                k = f"g{i}"
+                if g["aktif"] and simdi >= self._sonraki.get(k, 0):
+                    self._bas(tus_adi(g["tus"]))
+                    self._sonraki[k] = time.monotonic() + float(g["aralik_dk"]) * 60 + random.uniform(1, 3)
+                    basildi = True
+                    break
+            if basildi:
+                continue
+
+            # akıllı hedefte hedef yokken boşuna saldırma
+            if a["hedef_aktif"] and a["akilli_hedef"] and self._hud_ok and not self._hedef_var():
+                time.sleep(0.05)
+                continue
+
+            # 5a) beceri tekrarları: oyun ilk basışı (karakter başka hareketteyken) kaçırmış olabilir
+            for k, (tus, zamanlar) in list(self._tekrar.items()):
+                if zamanlar and simdi >= zamanlar[0]:
+                    zamanlar.pop(0)
+                    if not zamanlar:
+                        del self._tekrar[k]
+                    self._bas(tus)
+                    basildi = True
+                    break
+            if basildi:
+                continue
+
+            # 5b) beceriler. Oyunun beceri çubuğu okunabiliyorsa: hazır olduğu an bas (süre tahmini yok).
+            #     Okunamıyorsa: bekleme süresi ilk basıştan sayılır (tekrarlar süreyi uzatmaz).
+            cd = (self._hud.get("cd") or {}) if self.arka is not None else {}
+            for i, b in enumerate(a["beceriler"]):
+                k = f"b{i}"
+                tus_b = tus_adi(b["tus"])
+                if b["aktif"] and tus_b.upper() in cd:
+                    if cd[tus_b.upper()] == 0 and simdi >= self._sonraki.get(k + "_cd", 0):
+                        self._bas(tus_b)
+                        self._sonraki[k + "_cd"] = time.monotonic() + 0.45   # çubuk güncellensin
+                        self._tekrar.pop(k, None)
+                        self._hud_zaman = 0.0
+                        basildi = True
+                        break
+                    continue
+                if b["aktif"] and simdi >= self._sonraki.get(k, 0):
+                    tus = tus_adi(b["tus"])
+                    self._bas(tus)
+                    self._sonraki[k] = simdi + float(b["bekleme"]) + random.uniform(0.02, 0.08)
+                    n = int(a.get("beceri_tekrar", 3))
+                    if n > 0:
+                        t0 = time.monotonic()
+                        self._tekrar[k] = (tus, [t0 + 0.4 * (j + 1) for j in range(n)])
+                    basildi = True
+                    break
+            if basildi or not self.calisiyor:
+                continue
+
+            # 6) normal saldırı
+            if a["atak_aktif"] and simdi >= self._sonraki["atak"]:
+                self._bas("1")
+                self._sonraki["atak"] = time.monotonic() + self._oynat(float(a["atak_aralik"]))
+                continue
+            time.sleep(0.02)
+
+
+class Pencere:
+    def __init__(self, bot: OtoAtak):
+        self.bot = bot
+        self.kok = tk.Tk()
+        self.kok.title("Oto Atak  v" + SURUM)
+        self.kok.attributes("-topmost", True)
+        self.kok.resizable(False, False)
+        self.alanlar = []          # (sözlük, anahtar, değişken, tür)
+        a = bot.ayar
+        dis = ttk.Frame(self.kok, padding=10)
+        dis.grid()
+
+        self.durum = tk.Label(dis, text="DURDU  (F7: başlat)", fg="white", bg="#a33", font=("Segoe UI", 12, "bold"), width=30)
+        self.durum.grid(row=0, column=0, pady=(0, 8))
+
+        defter = ttk.Notebook(dis)
+        defter.grid(row=1, column=0, sticky="ew")
+        s1 = ttk.Frame(defter, padding=8)
+        s2 = ttk.Frame(defter, padding=8)
+        defter.add(s1, text="Saldırı")
+        defter.add(s2, text="Ek özellikler")
+
+        # ---- Saldırı sekmesi
+        ttk.Label(s1, text="Tuş").grid(row=0, column=0, sticky="w")
+        ttk.Label(s1, text="Açık").grid(row=0, column=1)
+        ttk.Label(s1, text="Süre (sn)").grid(row=0, column=2)
+        r = 1
+        self._satir(s1, r, "Hedef seç (aralık)", a, "hedef_aktif", "hedef_aralik"); r += 1
+        self._satir(s1, r, "1 — saldırı", a, "atak_aktif", "atak_aralik"); r += 1
+        for b in a["beceriler"]:
+            self._satir(s1, r, f"{b['tus']} — beceri (bekleme)", b, "aktif", "bekleme"); r += 1
+        self._alan(s1, r, "Hedef seçme tuşu", a, "hedef_tus", "tus"); r += 1
+        self._alan(s1, r, "Tuşlar arası gecikme (sn)", a, "tus_arasi", "sayi"); r += 1
+        self._alan(s1, r, "Beceriye fazladan basma sayısı", a, "beceri_tekrar", "sayi"); r += 1
+
+        # ---- Ek özellikler sekmesi
+        r = 0
+        ttk.Label(s2, text="Bunlar arka plan modunda çalışır (ekrandaki can yazısını okur).", foreground="#666").grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
+        self._onay(s2, r, "Arka planda çalış (tarayıcı)", a, "arka_plan"); r += 1
+        self._alan(s2, r, "Oyun sekmesi (adresten bir kelime)", a, "sekme_ara", "yazi"); r += 1
+        ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
+        self._onay(s2, r, "Otomatik iksir", a, "iksir_aktif"); r += 1
+        self._alan(s2, r, "  İksir tuşu", a, "iksir_tus", "tus"); r += 1
+        self._alan(s2, r, "  Can şu yüzdenin altına inince", a, "iksir_yuzde", "sayi"); r += 1
+        self._alan(s2, r, "  İki iksir arası en az (sn)", a, "iksir_bekleme", "sayi"); r += 1
+        self._onay(s2, r, "Akıllı hedef (hedef ölünce hemen yenisi)", a, "akilli_hedef"); r += 1
+        self._onay(s2, r, "İbreli hasar çubuğu: yeşilde bas", a, "ibre_aktif"); r += 1
+        self._alan(s2, r, "  Basılacak tuş (boş = çubukta yazan)", a, "ibre_tus", "yazi"); r += 1
+        self._onay(s2, r, "Ölünce / uyarı çıkınca dur ve ses çal", a, "uyari_aktif"); r += 1
+        ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
+        ttk.Label(s2, text="Güçlendirme (buff)").grid(row=r, column=0, sticky="w")
+        ttk.Label(s2, text="Açık").grid(row=r, column=1)
+        ttk.Label(s2, text="Dakika").grid(row=r, column=2); r += 1
+        for g in a["guclendirmeler"]:
+            v_t = tk.StringVar(value=g["tus"])
+            f = ttk.Frame(s2)
+            f.grid(row=r, column=0, sticky="w")
+            ttk.Label(f, text="Tuş").pack(side="left")
+            e = ttk.Entry(f, textvariable=v_t, width=4)
+            e.pack(side="left", padx=4)
+            e.bind("<FocusOut>", lambda _e: self.uygula())
+            self.alanlar.append((g, "tus", v_t, "tus"))
+            v_a = tk.BooleanVar(value=bool(g["aktif"]))
+            ttk.Checkbutton(s2, variable=v_a, command=self.uygula).grid(row=r, column=1)
+            self.alanlar.append((g, "aktif", v_a, "onay"))
+            v_d = tk.StringVar(value=str(g["aralik_dk"]))
+            e = ttk.Entry(s2, textvariable=v_d, width=7)
+            e.grid(row=r, column=2)
+            e.bind("<FocusOut>", lambda _e: self.uygula())
+            self.alanlar.append((g, "aralik_dk", v_d, "sayi"))
+            r += 1
+        ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
+        self._alan(s2, r, "Şu kadar dakika sonra dur (0 = kapalı)", a, "dur_dk", "sayi"); r += 1
+        ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
+        self._onay(s2, r, "Gezin: WASD ile yürü", a, "hareket_aktif"); r += 1
+        self._v_tur = tk.StringVar(value=a.get("hareket_tur", "cember"))
+        ttk.Radiobutton(s2, text="Çember içinde rastgele", value="cember", variable=self._v_tur, command=self.uygula).grid(row=r, column=0, columnspan=3, sticky="w", padx=(14, 0)); r += 1
+        self._alan(s2, r, "    Çember büyüklüğü (sn yürüme)", a, "hareket_sure", "sayi"); r += 1
+        ttk.Radiobutton(s2, text="Kayıtlı rotayı tekrarla", value="rota", variable=self._v_tur, command=self.uygula).grid(row=r, column=0, columnspan=3, sticky="w", padx=(14, 0)); r += 1
+        f = ttk.Frame(s2)
+        f.grid(row=r, column=0, columnspan=3, sticky="w", padx=(28, 0)); r += 1
+        ttk.Button(f, text="Rota kaydet / bitir (F6)", command=self.rota_degistir).pack(side="left")
+        self.rota_etiket = ttk.Label(f, text=bot.rota_ozet(), foreground="#264")
+        self.rota_etiket.pack(side="left", padx=6)
+        v = tk.BooleanVar(value=bool(a.get("rota_ileri_geri", True)))
+        ttk.Checkbutton(s2, text="İleri-geri: sonunda aynı yoldan başa dön", variable=v, command=self.uygula).grid(row=r, column=0, columnspan=3, sticky="w", padx=(28, 0)); r += 1
+        self.alanlar.append((a, "rota_ileri_geri", v, "onay"))
+        self._alan(s2, r, "  Turlar arası bekleme (sn)", a, "hareket_bekle", "sayi"); r += 1
+        ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
+        self._onay(s2, r, "Toplama: etraftaki canavarları üstüne çek", a, "toplama_aktif"); r += 1
+        self._alan(s2, r, "  Kaç canavar", a, "toplama_sayi", "sayi"); r += 1
+        self._alan(s2, r, "  Çekme tuşu", a, "toplama_tus", "tus"); r += 1
+        self._alan(s2, r, "  Kaç saniyede bir (sn)", a, "toplama_aralik", "sayi"); r += 1
+
+        ttk.Button(dis, text="Başlat / Durdur (F7)", command=self.degistir).grid(row=2, column=0, pady=(10, 2), sticky="ew")
+        ttk.Label(dis, text="F6: rota kaydı · F9: kapat · Oyuna tıklayıp F7'ye bas", foreground="#666").grid(row=3, column=0)
+        self.bilgi = ttk.Label(dis, text="", foreground="#264", wraplength=300)
+        self.bilgi.grid(row=4, column=0, pady=(6, 0))
+        self.gunluk = ttk.Label(dis, text="Basılan: —", foreground="#246", wraplength=300)
+        self.gunluk.grid(row=5, column=0)
+        self._gunluk_yenile()
+        self.kok.protocol("WM_DELETE_WINDOW", self.cikis)
+
+    # --- alan yardımcıları
+    def _bagla(self, e) -> None:
+        e.bind("<FocusOut>", lambda _e: self.uygula())
+        e.bind("<Return>", lambda _e: self.uygula())
+
+    def _satir(self, ust, r, ad, kaynak, ak, sk) -> None:
+        ttk.Label(ust, text=ad).grid(row=r, column=0, sticky="w", pady=2)
+        v_a = tk.BooleanVar(value=bool(kaynak[ak]))
+        ttk.Checkbutton(ust, variable=v_a, command=self.uygula).grid(row=r, column=1)
+        v_s = tk.StringVar(value=str(kaynak[sk]))
+        e = ttk.Entry(ust, textvariable=v_s, width=7)
+        e.grid(row=r, column=2)
+        self._bagla(e)
+        self.alanlar += [(kaynak, ak, v_a, "onay"), (kaynak, sk, v_s, "sayi")]
+
+    def _alan(self, ust, r, ad, kaynak, k, tur) -> None:
+        ttk.Label(ust, text=ad).grid(row=r, column=0, columnspan=2, sticky="w", pady=2)
+        v = tk.StringVar(value=str(kaynak[k]))
+        e = ttk.Entry(ust, textvariable=v, width=7)
+        e.grid(row=r, column=2)
+        self._bagla(e)
+        self.alanlar.append((kaynak, k, v, tur))
+
+    def _onay(self, ust, r, ad, kaynak, k) -> None:
+        v = tk.BooleanVar(value=bool(kaynak[k]))
+        ttk.Checkbutton(ust, text=ad, variable=v, command=self.uygula).grid(row=r, column=0, columnspan=3, sticky="w", pady=2)
+        self.alanlar.append((kaynak, k, v, "onay"))
+
+    def tani(self) -> None:
+        """F5: oyun sayfasından tanı bilgisi kaydet (tani klasörü)."""
+        b = self.bot
+        g = b.arka
+        yeni = g is None
+        try:
+            if yeni:
+                g = ArkaPlanGonderici()
+                g.baglan(str(b.ayar.get("sekme_ara", "")).strip())
+            klasor = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tani")
+            ad = g.tani_kaydet(klasor)
+            b.hata = ""
+            b.son_tuslar = ["[tanı kaydedildi: tani/" + ad + "]"]
+        except Exception as e:
+            b.hata = "Tanı kaydedilemedi (%s). Tarayıcı OtoAtak_Tarayici.bat ile açık mı?" % e.__class__.__name__
+        finally:
+            if yeni and g is not None:
+                g.kapat()
+
+    def rota_degistir(self) -> None:
+        self.bot.kayit_degistir()
+        if not self.bot.kaydediyor:
+            self._v_tur.set(self.bot.ayar.get("hareket_tur", "cember"))
+        self.rota_etiket.config(text=self.bot.rota_ozet())
+
+    def uygula(self) -> None:
+        if hasattr(self, "_v_tur"):
+            self.bot.ayar["hareket_tur"] = self._v_tur.get()
+        for kaynak, k, v, tur in self.alanlar:
+            if tur == "onay":
+                kaynak[k] = v.get()
+            elif tur == "sayi":
+                try:
+                    alt = 0.03 if k == "tus_arasi" else 0.0 if k in ("dur_dk", "iksir_yuzde", "beceri_tekrar") else 0.1
+                    kaynak[k] = max(alt, float(v.get().replace(",", ".")))
+                except ValueError:
+                    v.set(str(kaynak[k]))
+            elif tur == "tus":
+                kaynak[k] = v.get().strip() or kaynak[k]
+            else:
+                kaynak[k] = v.get().strip()
+        ayar_kaydet(self.bot.ayar)
+
+    def _gunluk_yenile(self) -> None:
+        b = self.bot
+        if b.kaydediyor:
+            self.durum.config(text="ROTA KAYDI  %.0f sn (F6: bitir)" % sum(x[1] for x in b._kayit), bg="#36c")
+        elif b.calisiyor:
+            self.durum.config(text="ÇALIŞIYOR  (F7: durdur)", bg="#2a7")
+            if b._bitis:
+                kalan = max(0, int(b._bitis - time.monotonic()))
+                self.durum.config(text="ÇALIŞIYOR  %d:%02d kaldı" % (kalan // 60, kalan % 60))
+        else:
+            self.durum.config(text="DURDU  (F7: başlat)", bg="#a33")
+        self.bilgi.config(text=b.bilgi if b.arka is not None else "")
+        if b.hata:
+            self.gunluk.config(text=b.hata, foreground="#a33")
+        else:
+            self.gunluk.config(text="Basılan (%d): %s" % (b.basis_sayisi, " ".join(b.son_tuslar) or "—"), foreground="#246")
+        self.kok.after(200, self._gunluk_yenile)
+
+    def degistir(self) -> None:
+        if self.bot.kaydediyor:
+            self.rota_degistir()      # kayıt sürerken F7: önce kaydı bitir
+        if self.bot.calisiyor:
+            self.bot.durdur()
+        else:
+            self.uygula()
+            if not self.bot.baslat():
+                self.durum.config(text="BAĞLANAMADI", bg="#a63")
+
+    def cikis(self) -> None:
+        self.uygula()
+        self.bot.kapat = True
+        self.kok.destroy()
+
+
+def main() -> None:
+    if "--guncelleme-yok" not in sys.argv and kendini_guncelle():
+        import subprocess
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--guncelleme-yok"])
+        return
+    bot = OtoAtak()
+    pencere = Pencere(bot)
+    threading.Thread(target=bot.dongu, daemon=True).start()
+    threading.Thread(target=bot.hareket_dongu, daemon=True).start()
+
+    VK_F5, VK_F6, VK_F7, VK_F9 = 0x74, 0x75, 0x76, 0x78
+    WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP = 0x0100, 0x0104, 0x0101, 0x0105
+    WASD = {0x57: "w", 0x41: "a", 0x53: "s", 0x44: "d"}
+    LLKHF_INJECTED = 0x10
+    dinleyici = None
+
+    def windows_suzgec(msg, data):
+        # F7 / F9 tarayıcıya gitmesin (Chrome/Edge'de F7 "imleç ile gezinme" penceresini açar)
+        if data.vkCode in (VK_F5, VK_F6, VK_F7, VK_F9):
+            if msg in (WM_KEYDOWN, WM_SYSKEYDOWN):
+                is_ = {VK_F5: pencere.tani, VK_F6: pencere.rota_degistir, VK_F7: pencere.degistir, VK_F9: pencere.cikis}[data.vkCode]
+                pencere.kok.after(0, is_)
+            dinleyici.suppress_event()
+        # rota kaydı: yalnızca oyuncunun gerçek basışları (programın kendi bastıkları değil)
+        if data.vkCode in WASD and not (data.flags & LLKHF_INJECTED):
+            if msg in (WM_KEYDOWN, WM_SYSKEYDOWN):
+                bot.kayit_tus(WASD[data.vkCode], True)
+            elif msg in (WM_KEYUP, WM_SYSKEYUP):
+                bot.kayit_tus(WASD[data.vkCode], False)
+        return True
+
+    def tus_birakildi(tus):
+        c = getattr(tus, "char", None)
+        if c and c.lower() in "wasd":
+            bot.kayit_tus(c.lower(), False)
+
+    def tus_basildi(tus):   # Windows dışı sistemler için
+        c = getattr(tus, "char", None)
+        if c and c.lower() in "wasd":
+            bot.kayit_tus(c.lower(), True)
+        if tus == keyboard.Key.f6:
+            pencere.kok.after(0, pencere.rota_degistir)
+        elif tus == keyboard.Key.f5:
+            pencere.kok.after(0, pencere.tani)
+        elif tus == keyboard.Key.f7:
+            pencere.kok.after(0, pencere.degistir)
+        elif tus == keyboard.Key.f9:
+            pencere.kok.after(0, pencere.cikis)
+            return False
+
+    if sys.platform == "win32":
+        dinleyici = keyboard.Listener(win32_event_filter=windows_suzgec)
+    else:
+        dinleyici = keyboard.Listener(on_press=tus_basildi, on_release=tus_birakildi)
+    dinleyici.daemon = True
+    dinleyici.start()
+    pencere.kok.mainloop()
+
+
+if __name__ == "__main__":
+    main()
