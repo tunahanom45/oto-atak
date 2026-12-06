@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.1"
+SURUM = "1.1.2"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 
 
@@ -34,10 +34,18 @@ def kendini_guncelle() -> bool:
     import hashlib
     import urllib.request
     klasor = os.path.dirname(os.path.abspath(__file__))
+
+    def yaz(t):
+        try:
+            with open(os.path.join(klasor, "oto_atak_guncelleme.txt"), "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + t + "\n")
+        except OSError:
+            pass
     try:
         with urllib.request.urlopen(GUNCELLEME_ADRES + "surum.json?t=%d" % time.time(), timeout=5) as y:
             bilgi = json.loads(y.read().decode("utf-8"))
         if _surum_sayi(bilgi.get("surum", "0")) <= _surum_sayi(SURUM):
+            yaz("güncel: %s (sunucu %s)" % (SURUM, bilgi.get("surum")))
             return False
         yeni = {}
         for ad, ozet in bilgi.get("dosyalar", {}).items():
@@ -46,6 +54,7 @@ def kendini_guncelle() -> bool:
             with urllib.request.urlopen(GUNCELLEME_ADRES + ad + "?t=%d" % time.time(), timeout=15) as y:
                 veri = y.read()
             if hashlib.sha256(veri).hexdigest() != ozet:
+                yaz("bozuk indirme: %s" % ad)
                 return False                  # bozuk indirme: hiçbir şeyi değiştirme
             yeni[ad] = veri
         for ad, veri in yeni.items():
@@ -53,8 +62,10 @@ def kendini_guncelle() -> bool:
             with open(gecici, "wb") as f:
                 f.write(veri)
             os.replace(gecici, os.path.join(klasor, ad))
+        yaz("güncellendi: %s -> %s" % (SURUM, bilgi.get("surum")))
         return bool(yeni)
-    except Exception:
+    except Exception as e:
+        yaz("güncelleme yapılamadı: %r" % e)
         return False
 
 
