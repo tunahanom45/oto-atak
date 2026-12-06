@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.13"
+SURUM = "1.1.14"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -449,9 +449,9 @@ class ArkaPlanGonderici:
         except Exception as e:
             veri["nav_hata"] = repr(e)
         W, H = veri["W"], veri["H"]
-        for adi, kirp in (("mini", {"x": W * 0.90, "y": 0, "width": W * 0.10, "height": H * 0.14, "scale": 3}),
-                          ("cubuk", {"x": W * 0.35, "y": H * 0.88, "width": W * 0.30, "height": H * 0.12, "scale": 2}),
-                          ("ekran", {"x": 0, "y": 0, "width": W, "height": H, "scale": 0.5})):
+        for adi, kirp in (("mini", {"x": W * 0.90, "y": 0, "width": W * 0.10, "height": H * 0.14, "scale": 1}),
+                          ("cubuk", {"x": W * 0.35, "y": H * 0.88, "width": W * 0.30, "height": H * 0.12, "scale": 1}),
+                          ("ekran", {"x": 0, "y": 0, "width": W, "height": H, "scale": 1})):
             g = self.istek("Page.captureScreenshot", {"format": "png", "clip": kirp, "captureBeyondViewport": False})
             with open(os.path.join(klasor, f"tani_{ad}_{adi}.png"), "wb") as f:
                 f.write(base64.b64decode(g["data"]))
@@ -469,7 +469,7 @@ class ArkaPlanGonderici:
         try:
             ilk = (veri or {}).get("ornekler", [{}])[0].get("liste", [{}])[0]
             kirp = {"x": max(0, ilk["x"] - 20), "y": max(0, ilk["y"] - 20), "width": ilk["w"] + 40, "height": ilk["h"] + 40, "scale": 1}
-            g = self.istek("Page.captureScreenshot", {"format": "png", "clip": kirp})
+            g = self.istek("Page.captureScreenshot", {"format": "png", "clip": kirp, "captureBeyondViewport": False, "fromSurface": True})
             with open(os.path.join(klasor, f"ibre_{ad}.png"), "wb") as f:
                 f.write(base64.b64decode(g["data"]))
         except Exception:
@@ -508,7 +508,10 @@ class ArkaPlanGonderici:
                 if (not gorundu and simdi - bas > bekle) or simdi - bas > bekle + 5.0:
                     return kaydet({"ok": False, "gorundu": gorundu})
                 t0c = time.monotonic()
-                g = self.istek("Page.captureScreenshot", {"format": "png", "clip": bolge})
+                # captureBeyondViewport kapalı olmalı: açıkken Chrome sayfayı geçici olarak bu bölge boyutuna
+                # küçültüyor ve oyun penceresi bir anlığına sol üstte küçük bir kutu gibi görünüyor
+                g = self.istek("Page.captureScreenshot", {"format": "png", "clip": bolge,
+                                                          "captureBeyondViewport": False, "fromSurface": True})
                 t_cekim = time.monotonic()
                 u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaPiksel('data:image/png;base64," + g.get("data", "") + "')",
                                                      "awaitPromise": True, "returnByValue": True})
@@ -757,7 +760,8 @@ class Navigasyon:
         if self.resimle and self.rect:
             x, y, w, h = self.rect
             g = self.g.istek("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": False,
-                                                         "clip": {"x": x, "y": y, "width": w, "height": h, "scale": 75.0 / max(w, 1)}})
+                                                         "fromSurface": True,
+                                                         "clip": {"x": x, "y": y, "width": w, "height": h, "scale": 1}})
             url = "data:image/png;base64," + g.get("data", "")
             self.g.istek("Runtime.evaluate", {"expression": NAV_JS + ";window.__oaNav.resimYukle(" + json.dumps(url) + ")",
                                               "awaitPromise": True, "returnByValue": True})
