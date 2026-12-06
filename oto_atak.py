@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.8"
+SURUM = "1.1.9"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1319,10 +1319,10 @@ class OtoAtak:
 
             # 2-piksel) çubuk açık (yuva "qte-slot") ya da ibreli beceriye az önce basıldı:
             #           çubuğu ekran görüntüsünden izle, ibre yeşile girerken bas
-            qte = self._hud.get("qte") if self.arka is not None else ""
+            # ("qte-slot" sınıfı bu beceride hep duruyor; çubuğun açık olduğunu göstermiyor, kullanılmaz)
             if (a.get("ibre_aktif", True) and self.arka is not None and not self._hud.get("ibre")
-                    and (qte or (self._ibre_izle and time.monotonic() < self._ibre_izle))):
-                tus = tus_adi(a.get("ibre_tus") or (qte if qte and qte != "?" else "") or self._son_beceri or "4")
+                    and self._ibre_izle and time.monotonic() < self._ibre_izle):
+                tus = tus_adi(a.get("ibre_tus") or self._son_beceri or "4")
                 self._ibre_izle = 0.0
                 try:
                     o = self.arka.ibre_piksel_bas(tus, 1.5)
