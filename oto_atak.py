@@ -1,6 +1,6 @@
 """Oto Atak — tarayıcı oyunu için tuş otomasyonu.
 
-Saldırı: hedef seç (Tab) · 1 saldırı · 2-6 beceriler (her biri kendi bekleme süresiyle).
+Saldırı: hedef seç (Tab) · 1 saldırı · 2-7 beceriler (her biri kendi bekleme süresiyle).
 Ek (arka plan modunda): otomatik iksir, akıllı hedef seçme, ölünce/uyarı çıkınca durup sesli uyarı.
 Ayrıca: güçlendirme (buff) tuşları, "X dakika sonra dur" zamanlayıcısı.
 F6: rota kaydı başlat / bitir   ·   F7: başlat / durdur   ·   F9: programı kapat
@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.3"
+SURUM = "1.1.4"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 
 
@@ -81,10 +81,11 @@ VARSAYILAN = {
         {"tus": "4", "aktif": True, "bekleme": 20.0},
         {"tus": "5", "aktif": False, "bekleme": 30.0},
         {"tus": "6", "aktif": False, "bekleme": 45.0},
+        {"tus": "7", "aktif": False, "bekleme": 60.0},
     ],
     "guclendirmeler": [            # uzun süreli beceriler: dakikada bir
-        {"tus": "7", "aktif": False, "aralik_dk": 5.0},
-        {"tus": "8", "aktif": False, "aralik_dk": 10.0},
+        {"tus": "8", "aktif": False, "aralik_dk": 5.0},
+        {"tus": "9", "aktif": False, "aralik_dk": 10.0},
     ],
     "iksir_aktif": False, "iksir_tus": "0", "iksir_yuzde": 50.0, "iksir_bekleme": 3.0,
     "akilli_hedef": True,          # hedefin canına bakarak seç (arka plan modu)
@@ -122,6 +123,10 @@ def ayar_yukle() -> dict:
     for b in v["beceriler"]:
         if b["tus"] not in var_olan:
             a["beceriler"].append(b)
+    # 7 artık beceri: kapalı duran eski "7" güçlendirmesini 9'a taşı (çakışmasın)
+    for g in a.get("guclendirmeler", []):
+        if g.get("tus") == "7" and not g.get("aktif"):
+            g["tus"] = "9" if all(x.get("tus") != "9" for x in a["guclendirmeler"]) else "0"
     if float(a.get("tus_arasi", 0)) == 0.35:
         a["tus_arasi"] = 0.12
     return a
