@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.2"
+SURUM = "1.1.3"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 
 
@@ -340,7 +340,10 @@ class ArkaPlanGonderici:
         with open(os.path.join(klasor, f"tani_{ad}.json"), "w", encoding="utf-8") as f:
             json.dump(veri, f, ensure_ascii=False, indent=1)
         try:
-            nt = Navigasyon(self)._cagir("window.__oaNav.tani()") or {}
+            nv = Navigasyon(self)
+            nv._hazirla()
+            nt = nv._cagir("window.__oaNav.tani()") or {}
+            nt["ekran_goruntusunden"] = nv.resimle
             cizim = nt.pop("cizim", "")
             veri["nav"] = nt
             if cizim.startswith("data:image/png;base64,"):
@@ -405,8 +408,12 @@ class ArkaPlanGonderici:
 # ölçülerek konum bulunur; kayıtta saklanan harita parçalarıyla karşılaştırılarak kayma (sapma) düzeltilir.
 NAV_JS = r"""
 if (!window.__oaNav) window.__oaNav = (() => {
-  const N = 75, off = document.createElement('canvas'); off.width = N; off.height = N;
-  const cx = off.getContext('2d', {willReadFrequently: true});
+  const N = 75;
+  let off = document.createElement('canvas'); off.width = N; off.height = N;
+  let cx = off.getContext('2d', {willReadFrequently: true});
+  // kilitli tuval çizilince yardımcı tuval de kalıcı kilitlenir: ekran görüntüsü için temiz bir tane
+  const temizTuval = () => { off = document.createElement('canvas'); off.width = N; off.height = N;
+    cx = off.getContext('2d', {willReadFrequently: true}); };
   const bul = () => {
     for (const c of document.querySelectorAll('canvas')) {
       const r = c.getBoundingClientRect();
@@ -414,17 +421,24 @@ if (!window.__oaNav) window.__oaNav = (() => {
     }
     return null;
   };
+  // Kaynak: mini harita tuvali. Tuval başka sunucudan resim içerdiği için okunamıyorsa (güvenlik kilidi)
+  // Python tarafı ekran görüntüsünü verir (S.resim); o zaman elmas çerçevenin dışı ve kenarı yok sayılır.
   const kare = () => {
-    const c = bul(); if (!c) return null;
+    const c = bul(); if (!c && !S.resim) return null;
     cx.clearRect(0, 0, N, N);
-    try { cx.drawImage(c, 0, 0, N, N); } catch (e) { return null; }
-    const d = cx.getImageData(0, 0, N, N).data, g = new Uint8Array(N * N), m = new Uint8Array(N * N);
+    let d;
+    try {
+      cx.drawImage(S.resim || c, 0, 0, N, N);
+      d = cx.getImageData(0, 0, N, N).data;
+    } catch (e) { S.kilitli = true; temizTuval(); return null; }
+    const g = new Uint8Array(N * N), m = new Uint8Array(N * N);
     for (let i = 0; i < N * N; i++) {
       const r = d[4 * i], gg = d[4 * i + 1], b = d[4 * i + 2], x = i % N, y = (i / N) | 0, dx = x - N / 2, dy = y - N / 2;
       g[i] = Math.min(255, 0.3 * r + 0.59 * gg + 0.11 * b);
       const turuncu = r > 160 && r - gg > 50 && r - b > 50;     // canavar noktaları, menzil çemberi
       const beyaz = r > 190 && gg > 190 && b > 190;              // ok
-      m[i] = (dx * dx + dy * dy < 49 || turuncu || beyaz || d[4 * i + 3] < 200) ? 0 : 1;
+      const disari = S.resim && Math.abs(dx) + Math.abs(dy) > N * 0.40;     // elmas çerçeve ve dışı
+      m[i] = (dx * dx + dy * dy < 49 || turuncu || beyaz || disari || d[4 * i + 3] < 200) ? 0 : 1;
     }
     return {g, m};
   };
@@ -447,8 +461,13 @@ if (!window.__oaNav) window.__oaNav = (() => {
   };
   const b64 = a => { let s = ''; for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); };
   const ac = s => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
-  const S = {ref: null, rx: 0, ry: 0, x: 0, y: 0, kareler: [], son: 0};
+  const S = {ref: null, rx: 0, ry: 0, x: 0, y: 0, kareler: [], son: 0, resim: null, kilitli: false};
   return {
+    durum() { const c = bul(); if (!c) return {bulundu: false};
+      const r = c.getBoundingClientRect(); kare(); return {bulundu: true, kilitli: S.kilitli, rect: [r.left, r.top, r.width, r.height]}; },
+    // ekran görüntüsünü (data: adresi) kaynak olarak yükle
+    resimYukle(url) { return new Promise(res => { const im = new Image(); im.onload = () => { S.resim = im; res(true); };
+      im.onerror = () => res(false); im.src = url; }); },
     sifirla() { S.ref = kare(); S.rx = S.ry = S.x = S.y = 0; return !!S.ref; },
     // kayma ölç → konum; kayıtlı harita parçası varsa ona göre düzelt
     guncelle() {
@@ -476,6 +495,7 @@ if (!window.__oaNav) window.__oaNav = (() => {
     tani() {
       const c = bul(); if (!c) return {bulundu: false};
       const K = kare(); const r = c.getBoundingClientRect();
+      if (!K) return {bulundu: true, okundu: false, kilitli: S.kilitli, ekran: [r.left, r.top, r.width, r.height]};
       let gorunur = 0, toplam = 0, enk = 255, enb = 0;
       if (K) for (let i = 0; i < N * N; i++) { gorunur += K.m[i]; toplam += K.g[i]; enk = Math.min(enk, K.g[i]); enb = Math.max(enb, K.g[i]); }
       let tur = '?'; try { tur = c.getContext('2d') ? '2d' : 'diğer'; } catch (e) { tur = 'hata'; }
@@ -505,6 +525,22 @@ class Navigasyon:
 
     def __init__(self, gonderici):
         self.g = gonderici
+        self.resimle = None     # None: henüz bilinmiyor · True: ekran görüntüsünden oku
+        self.rect = None
+
+    def _hazirla(self) -> None:
+        """Tuval okunamıyorsa (kilitli), mini haritanın ekran görüntüsünü alıp kaynak yap."""
+        if self.resimle is None:
+            d = self._cagir("window.__oaNav.durum()") or {}
+            self.resimle = bool(d.get("kilitli"))
+            self.rect = d.get("rect")
+        if self.resimle and self.rect:
+            x, y, w, h = self.rect
+            g = self.g.istek("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": False,
+                                                         "clip": {"x": x, "y": y, "width": w, "height": h, "scale": 75.0 / max(w, 1)}})
+            url = "data:image/png;base64," + g.get("data", "")
+            self.g.istek("Runtime.evaluate", {"expression": NAV_JS + ";window.__oaNav.resimYukle(" + json.dumps(url) + ")",
+                                              "awaitPromise": True, "returnByValue": True})
 
     def _cagir(self, ifade: str):
         r = self.g.istek("Runtime.evaluate", {"expression": NAV_JS + ";JSON.stringify(" + ifade + ")",
@@ -515,20 +551,24 @@ class Navigasyon:
             return None
 
     def sifirla(self) -> bool:
+        self._hazirla()
         return bool(self._cagir("window.__oaNav.sifirla()"))
 
     def konum(self):
+        self._hazirla()
         k = self._cagir("window.__oaNav.guncelle()")
         self.son = k or {}
         return (k["x"], k["y"]) if k and k.get("ok") else None
 
     def kare_al(self):
+        self._hazirla()
         return self._cagir("window.__oaNav.kare_al()")
 
     def yukle(self, kareler: list) -> int:
         return self._cagir("window.__oaNav.yukle(" + json.dumps(kareler) + ")") or 0
 
     def konumla(self):
+        self._hazirla()
         k = self._cagir("window.__oaNav.konumla()")
         return (k["x"], k["y"]) if k and k.get("ok") else None
 
@@ -759,8 +799,12 @@ class OtoAtak:
         return "Rota: %d adım, %.1f sn%s" % (len(k), sum(x[1] for x in k), ek)
 
     def _nokta_rota_yuru(self) -> bool:
-        """Mini harita konumuyla rotayı izler: her an sıradaki noktaya hangi tuş götürüyorsa ona basar.
-        Karakter saparsa (beceri, saldırı, itilme) rotaya geri döner. False: kullanılamadı (eski yönteme geç)."""
+        """Mini harita konumuyla rotayı izler (yol takibi).
+        - Yol bir çizgi olarak izlenir: karakter yol üzerinde biraz ilerideki noktayı hedefler (zikzak yok).
+        - Tuşların haritadaki yönü yürürken sürekli ölçülüp güncellenir (kamera dönse de uyum sağlar).
+        - Harita okunamıyor/eşleşme zayıfsa durur, körlemesine yürümez.
+        - Beklenen hızın çok altında ilerliyorsa sırayla sağa, sola, geriye kaçıp yeniden dener.
+        False: kullanılamadı (eski tuş süresi yöntemine geçilir)."""
         import math
         try:
             with open(ROTA_DOSYA, encoding="utf-8") as f:
@@ -773,75 +817,152 @@ class OtoAtak:
         nav.yukle(rota.get("kareler", []))
         p = nav.konumla()
         if p is None:
-            self.bilgi = "Rotanın başına yakın değilsin ya da harita tanınmadı: başlangıç noktası kabul edildi."
             nav.sifirla()                     # kayıt (0, 0) noktasından başlamıştı
-            p = tuple(rota["noktalar"][0])
-        vektor = dict(rota.get("vektor") or {})
+            p = (0.0, 0.0)
+            self.bilgi = "Harita parçası tanınmadı: rotanın başında olduğun kabul edildi."
+        vektor = {k: list(v) for k, v in (rota.get("vektor") or {}).items()}
+        for t, ters in (("w", "s"), ("s", "w"), ("a", "d"), ("d", "a")):
+            if t not in vektor and ters in vektor:
+                vektor[t] = [-vektor[ters][0], -vektor[ters][1]]
         if len(vektor) < 4:
-            # öğrenilmemiş tuşlar: kısa deneme yürüyüşüyle ölç
-            for t, ters in (("w", "s"), ("d", "a")):
-                if t in vektor:
-                    continue
-                a = nav.konum() or p
-                sure = self._yuru((t,), 0.6)
-                b = nav.konum() or a
-                vektor[t] = [(b[0] - a[0]) / max(sure, 0.1), (b[1] - a[1]) / max(sure, 0.1)]
-                vektor.setdefault(ters, [-vektor[t][0], -vektor[t][1]])
-            for t, ters in (("s", "w"), ("a", "d")):
-                vektor.setdefault(t, [-vektor[ters][0], -vektor[ters][1]])
-        noktalar = rota["noktalar"]
+            for t in ("w", "d"):              # öğrenilmemiş tuşlar: kısa deneme yürüyüşü
+                a0 = nav.konum() or p
+                sure = self._yuru((t,), 0.8)
+                b0 = nav.konum() or a0
+                vektor[t] = [(b0[0] - a0[0]) / max(sure, 0.1), (b0[1] - a0[1]) / max(sure, 0.1)]
+            vektor["s"] = [-vektor["w"][0], -vektor["w"][1]]
+            vektor["a"] = [-vektor["d"][0], -vektor["d"][1]]
+        hiz = max(0.3, sum(math.hypot(*v) for v in vektor.values()) / 4)    # px/sn
+
+        # yol: ileri-geri ise ileri + geri dönüş tek halka; değilse noktalar halka
+        pts = [tuple(x) for x in rota["noktalar"]]
+        yol = pts + pts[-2:0:-1] if self.ayar.get("rota_ileri_geri", True) else pts
+        n = len(yol)
+        ileri = min(4.0, max(2.0, hiz * 1.2))         # ne kadar ileriyi hedefleyeceği (px)
+
+        def en_yakin(p, bas, pencere):
+            # yalnızca ileriye doğru ara: ileri-geri rotada gidiş ve dönüş aynı noktalardan geçer,
+            # geriye bakarsa dönüş yolunun sonunu seçip başa takılır
+            en, ei = 1e9, bas
+            for k in range(0, pencere):
+                j = (bas + k) % n
+                d = math.dist(p, yol[j])
+                if d < en:
+                    en, ei = d, j
+            return ei, en
+
+        # başta: gidiş yolunda (ilk yarı) en yakın nokta
+        i, _ = en_yakin(p, 0, len(pts))
         gunluk_yol = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_rota_gunluk.txt")
         try:
             gunluk = open(gunluk_yol, "w", encoding="utf-8")
-            gunluk.write("vektor=%s nokta=%d parca=%d baslangic=%s\n" % (json.dumps(vektor), len(noktalar), len(rota.get("kareler", [])), p))
+            gunluk.write("v%s vektor=%s hiz=%.2f nokta=%d parca=%d baslangic=%s\n" % (
+                SURUM, json.dumps({k: [round(x, 2) for x in v] for k, v in vektor.items()}), hiz, len(pts),
+                len(rota.get("kareler", [])), p))
         except OSError:
             gunluk = None
         t_bas = time.monotonic()
-        # en yakın noktadan başla
-        p = nav.konum() or p
-        i = min(range(len(noktalar)), key=lambda j: math.dist(p, noktalar[j]))
-        adim = 1
-        basili = ()
-        takili_t, takili_p = time.monotonic(), p
+        basili, bas_t = (), 0.0
+        olcum = None                                   # (tuşlar, konum, zaman) hız ölçümü
+        izle_p, izle_t = p, time.monotonic()           # takılma izleme
+        kacis = 0
+        zayif_sayac = 0
+
+        def tus_ayarla(tuslar):
+            nonlocal basili, bas_t, olcum
+            tuslar = tuslar or ()
+            if tuslar == basili:
+                return
+            for t in basili:
+                if t not in tuslar:
+                    self._tus_durum(t, False)
+            for t in tuslar:
+                if t not in basili:
+                    self._tus_durum(t, True)
+            basili, bas_t = tuslar, time.monotonic()
+            olcum = (tuslar, None, 0.0)
+            self.yuruyor = bool(tuslar)
+
         try:
             while self.calisiyor and self.ayar.get("hareket_aktif") and not self.kapat:
-                p = nav.konum() or p
-                hedef = noktalar[i]
-                if math.dist(p, hedef) < 1.6:
-                    # sıradaki nokta: ileri-geri ya da halka
-                    if self.ayar.get("rota_ileri_geri", True):
-                        if not 0 <= i + adim < len(noktalar):
-                            adim = -adim
-                    i = (i + adim) % len(noktalar)
-                    continue
-                tuslar = yon_sec(vektor, hedef[0] - p[0], hedef[1] - p[1])
-                if gunluk and time.monotonic() - t_bas < 600:
-                    sn = getattr(nav, "son", {}) or {}
-                    gunluk.write("%.1f konum=(%.1f,%.1f) hedef#%d=(%.1f,%.1f) tus=%s hata=%s duz=%s zayif=%s\n" % (
-                        time.monotonic() - t_bas, p[0], p[1], i, hedef[0], hedef[1], "".join(tuslar or ()),
-                        round(sn.get("hata", -1), 1) if isinstance(sn.get("hata"), (int, float)) else "-",
-                        sn.get("duz"), sn.get("zayif")))
-                # takılma: 2,5 sn'de 1 px'ten az ilerleme → kısa süre yana kaç
-                if math.dist(p, takili_p) > 1.0:
-                    takili_t, takili_p = time.monotonic(), p
-                elif time.monotonic() - takili_t > 2.5:
-                    yan = {"w": ("a",), "s": ("d",), "a": ("s",), "d": ("w",)}[tuslar[0]] if tuslar else ("w",)
-                    for t in basili:
-                        self._tus_durum(t, False)
-                    basili = ()
-                    self._yuru(yan, 0.6)
-                    takili_t, takili_p = time.monotonic(), nav.konum() or p
-                    continue
-                if tuslar != basili:
-                    for t in basili:
-                        if t not in (tuslar or ()):
-                            self._tus_durum(t, False)
-                    for t in (tuslar or ()):
-                        if t not in basili:
-                            self._tus_durum(t, True)
-                    basili = tuslar or ()
-                    self.yuruyor = bool(basili)
                 time.sleep(0.12)
+                yeni = nav.konum()
+                son = getattr(nav, "son", {}) or {}
+                simdi = time.monotonic()
+                # --- güven: harita okunamıyorsa dur
+                if yeni is None or son.get("zayif"):
+                    zayif_sayac += 1
+                    if zayif_sayac >= 8:
+                        tus_ayarla(())
+                        self.bilgi = "Mini harita okunamıyor: yürüme durdu (saldırı devam ediyor)."
+                    continue
+                zayif_sayac = 0
+                p = yeni
+
+                # --- tuş yönlerini öğren (aynı tuşlar en az 0,4 sn basılıyken)
+                if olcum and olcum[0] == basili and basili:
+                    if olcum[1] is None:
+                        olcum = (basili, p, simdi)
+                    elif simdi - olcum[2] >= 0.4:
+                        dt = simdi - olcum[2]
+                        ox, oy = (p[0] - olcum[1][0]) / dt, (p[1] - olcum[1][1]) / dt
+                        obs = math.hypot(ox, oy)
+                        if obs > hiz * 0.5:          # gerçekten yürüdü (beceri/itilme anı değil)
+                            tah = [sum(vektor[t][0] for t in basili), sum(vektor[t][1] for t in basili)]
+                            hx, hy = (ox - tah[0]) / len(basili), (oy - tah[1]) / len(basili)
+                            for t in basili:
+                                vektor[t][0] += 0.15 * hx
+                                vektor[t][1] += 0.15 * hy
+                                ters = {"w": "s", "s": "w", "a": "d", "d": "a"}[t]
+                                vektor[ters] = [-vektor[t][0], -vektor[t][1]]
+                        olcum = (basili, p, simdi)
+
+                # --- yol üzerinde ilerleme ve hedef nokta
+                i, sapma = en_yakin(p, i, 25)
+                j, kalan = i, ileri
+                while kalan > 0:
+                    k = (j + 1) % n
+                    if not self.ayar.get("rota_ileri_geri", True) and k == 0 and j == n - 1:
+                        pass                              # halka: sondan başa bağlanır
+                    kalan -= math.dist(yol[j], yol[k])
+                    j = k
+                    if j == i:
+                        break
+                hedef = yol[j]
+                dx, dy = hedef[0] - p[0], hedef[1] - p[1]
+
+                # --- takılma: 1,5 sn'de beklenenin %30'undan az ilerleme
+                if simdi - izle_t >= 1.5:
+                    ilerleme = math.dist(p, izle_p)
+                    if basili and ilerleme < hiz * 1.5 * 0.3 and not self._hud_bekleme():
+                        kacis += 1
+                        yan = [(-dy, dx), (dy, -dx), (-dx, -dy)][(kacis - 1) % 3]   # sol, sağ, geri
+                        tus_ayarla(yon_sec(vektor, *yan))
+                        bitis = time.monotonic() + 0.7
+                        while time.monotonic() < bitis and self.calisiyor:
+                            time.sleep(0.05)
+                        tus_ayarla(())
+                    else:
+                        kacis = 0
+                    izle_p, izle_t = nav.konum() or p, time.monotonic()
+                    continue
+
+                # --- yön seçimi (titremesin: yeni yön belirgin şekilde iyi değilse en az 0,3 sn koru)
+                secim = yon_sec(vektor, dx, dy)
+                if basili and secim != basili and time.monotonic() - bas_t < 0.3:
+                    secim = basili
+                elif basili and secim != basili:
+                    def uyum(tt):
+                        vx = sum(vektor[t][0] for t in tt); vy = sum(vektor[t][1] for t in tt)
+                        return (vx * dx + vy * dy) / ((math.hypot(vx, vy) or 1) * (math.hypot(dx, dy) or 1))
+                    if uyum(secim) < uyum(basili) + 0.08:
+                        secim = basili
+                tus_ayarla(secim)
+                self.bilgi = "Rota: %d/%d · yoldan %.1f px uzakta" % (i + 1, n, sapma)
+                if gunluk and simdi - t_bas < 600:
+                    gunluk.write("%.1f p=(%.1f,%.1f) i=%d sapma=%.1f hedef=(%.1f,%.1f) tus=%s hata=%s duz=%s\n" % (
+                        simdi - t_bas, p[0], p[1], i, sapma, hedef[0], hedef[1], "".join(basili),
+                        round(son.get("hata", -1), 1) if isinstance(son.get("hata"), (int, float)) else "-", son.get("duz")))
         finally:
             for t in basili:
                 try:
@@ -853,13 +974,9 @@ class OtoAtak:
                 gunluk.close()
         return True
 
-    def _rota_sirasi(self) -> list:
-        k = self.ayar.get("rota") or []
-        if not self.ayar.get("rota_ileri_geri", True):
-            return k
-        ayna = str.maketrans("wsad", "swda")
-        geri = [["".join(sorted(t.translate(ayna))), d] for t, d in reversed(k)]
-        return k + [["", 0.4]] + geri
+    def _hud_bekleme(self) -> bool:
+        """İbreli çubuk gibi karakteri bilerek durduran bir an mı?"""
+        return bool(self._hud.get("ibre"))
 
     def _rota_yuru(self) -> None:
         for tuslar, sure in self._rota_sirasi():
