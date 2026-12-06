@@ -17,8 +17,10 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.5"
+SURUM = "1.1.6"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
+# GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
+GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
 
 
 def _surum_sayi(v: str) -> tuple:
@@ -41,9 +43,20 @@ def kendini_guncelle() -> bool:
                 f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + t + "\n")
         except OSError:
             pass
+    def indir(ad: str, sure: int) -> bytes:
+        """Önce önbelleksiz API, olmazsa (ör. saatlik sınır) raw adresi."""
+        try:
+            iste = urllib.request.Request(GUNCELLEME_API + ad + "?ref=main",
+                                          headers={"Accept": "application/vnd.github.raw", "User-Agent": "OtoAtak"})
+            with urllib.request.urlopen(iste, timeout=sure) as y:
+                return y.read()
+        except Exception as e:
+            yaz("API'den indirilemedi (%s): %r" % (ad, e))
+        with urllib.request.urlopen(GUNCELLEME_ADRES + ad + "?t=%d" % time.time(), timeout=sure) as y:
+            return y.read()
+
     try:
-        with urllib.request.urlopen(GUNCELLEME_ADRES + "surum.json?t=%d" % time.time(), timeout=5) as y:
-            bilgi = json.loads(y.read().decode("utf-8"))
+        bilgi = json.loads(indir("surum.json", 6).decode("utf-8"))
         if _surum_sayi(bilgi.get("surum", "0")) <= _surum_sayi(SURUM):
             yaz("güncel: %s (sunucu %s)" % (SURUM, bilgi.get("surum")))
             return False
@@ -51,8 +64,7 @@ def kendini_guncelle() -> bool:
         for ad, ozet in bilgi.get("dosyalar", {}).items():
             if "/" in ad or "\\" in ad or ad.startswith("."):
                 continue                      # yalnızca bu klasördeki dosyalar
-            with urllib.request.urlopen(GUNCELLEME_ADRES + ad + "?t=%d" % time.time(), timeout=15) as y:
-                veri = y.read()
+            veri = indir(ad, 20)
             if hashlib.sha256(veri).hexdigest() != ozet:
                 yaz("bozuk indirme: %s" % ad)
                 return False                  # bozuk indirme: hiçbir şeyi değiştirme
