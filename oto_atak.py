@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.15"
+SURUM = "1.1.16"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -320,6 +320,22 @@ if (!window.__oaIbreBul) {
     im.onerror = () => res({ok: false});
     im.src = url;
   });
+  // Ekran yayını karesinden bölgeyi kırpıp analiz et (sonuç sayfa pikseli cinsinden)
+  window.__oaKareAnaliz = (url, b, gen) => new Promise(res => {
+    const im = new Image();
+    im.onload = () => {
+      const f = im.width / gen;               // kare pikseli / sayfa pikseli
+      const W = Math.max(1, Math.round(b.width * f)), H = Math.max(1, Math.round(b.height * f));
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      const x = c.getContext('2d', {willReadFrequently: true});
+      x.drawImage(im, b.x * f, b.y * f, b.width * f, b.height * f, 0, 0, W, H);
+      const o = window.__oaAnaliz(x.getImageData(0, 0, W, H).data, W, H);
+      for (const k of ['x', 'yl', 'yr', 'yu', 'ya']) if (k in o) o[k] = o[k] / f;
+      res(o);
+    };
+    im.onerror = () => res({ok: false});
+    im.src = url;
+  });
   // Ekran görüntüsü almadan: oyunun çizim katmanlarını (tuval) doğrudan oku. Okunamazsa null.
   window.__oaTuvalOku = (b) => {
     const W = Math.round(b.width), H = Math.round(b.height);
@@ -395,6 +411,8 @@ class ArkaPlanGonderici:
         self._id = 0
         self._kilit = threading.RLock()    # saldırı ve yürüme aynı anda tuş gönderir
         self._ibre_kanal = None
+        self._kare = None          # ekran yayınının son karesi
+        self._kare_no = 0
 
     def baglan(self, ara: str) -> str:
         import urllib.request
@@ -419,6 +437,33 @@ class ArkaPlanGonderici:
                 m = json.loads(self.ws.recv())
                 if m.get("id") == no:
                     return m.get("result", {})
+                self._olay(m)
+
+    def _olay(self, m: dict) -> None:
+        """Gelen olaylar: ekran yayını karesi gelirse sakla ve hemen onayla (onaylanmazsa yayın durur)."""
+        if m.get("method") == "Page.screencastFrame":
+            p = m.get("params", {})
+            self._kare = (p.get("data", ""), p.get("metadata", {}), time.monotonic())
+            self._kare_no += 1
+            self._id += 1
+            self.ws.send(json.dumps({"id": self._id, "method": "Page.screencastFrameAck",
+                                     "params": {"sessionId": p.get("sessionId")}}))
+
+    def yeni_kare(self, onceki_no: int, sure: float):
+        """Ekran yayınından onceki_no'dan sonra gelen bir kare bekler: (veri, üstbilgi, alınma anı, no) ya da None."""
+        with self._kilit:
+            son = time.monotonic() + sure
+            while self._kare_no <= onceki_no and time.monotonic() < son:
+                self.ws.settimeout(max(0.01, son - time.monotonic()))
+                try:
+                    self._olay(json.loads(self.ws.recv()))
+                except Exception:
+                    break
+                finally:
+                    self.ws.settimeout(5)
+            if self._kare_no <= onceki_no or not self._kare:
+                return None
+            return self._kare + (self._kare_no,)
 
     def tani_kaydet(self, klasor: str) -> str:
         """Oyun sayfasının mini harita ve beceri çubuğu yapısını kaydeder (geliştirme için)."""
@@ -511,6 +556,11 @@ class ArkaPlanGonderici:
             os.makedirs(tani_klasor, exist_ok=True)
 
         def kaydet(sonuc):
+            if yayin:
+                try:
+                    self.istek("Page.stopScreencast", {})
+                except Exception:
+                    pass
             if sonuc.get("gorundu") and kanal:
                 self._ibre_kanal = kanal
             sonuc["kanal"] = kanal
@@ -535,6 +585,10 @@ class ArkaPlanGonderici:
             def x_esit(o_, s_):
                 return abs(o_.get("x", -1) - s_[0]) < 0.5
             kanal = self._ibre_kanal       # "tuval" | "ekran" | None (henüz bilinmiyor)
+            yayin = False
+            kare_no = self._kare_no
+            gb = self.istek("Runtime.evaluate", {"expression": "JSON.stringify([innerWidth, innerHeight])", "returnByValue": True})
+            gen_, boy_ = json.loads(gb["result"]["value"])
             while True:
                 simdi = time.monotonic()
                 if (not gorundu and simdi - bas > bekle) or simdi - bas > bekle + 5.0:
@@ -556,10 +610,20 @@ class ArkaPlanGonderici:
                 # 2) olmazsa ekran görüntüsü (captureBeyondViewport kapalı: açıkken Chrome sayfayı geçici
                 #    olarak bu bölge boyutuna küçültüyor, oyun penceresi sol üstte küçük bir kutu gibi görünüyordu)
                 if o is None:
-                    g = self.istek("Page.captureScreenshot", {"format": "png", "clip": bolge,
-                                                              "captureBeyondViewport": False, "fromSurface": True})
-                    t_cekim = time.monotonic()
-                    u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaPiksel('data:image/png;base64," + g.get("data", "") + "')",
+                    # ekran yayını: Chrome'un çizdiği kareler sayfaya dokunmadan gelir
+                    # (bölge ekran görüntüsü sayfayı geçici olarak yeniden boyutlandırıp beyaz ekran yapıyordu)
+                    if not yayin:
+                        self.istek("Page.startScreencast", {"format": "jpeg", "quality": 85,
+                                                            "maxWidth": int(gen_), "maxHeight": int(boy_), "everyNthFrame": 1})
+                        yayin = True
+                    k = self.yeni_kare(kare_no, 0.3)
+                    if not k:
+                        continue
+                    veri, ust, alindi, kare_no = k
+                    g = {"data": veri}
+                    ts = ust.get("timestamp")
+                    t_cekim = (time.monotonic() - (time.time() - ts)) if ts else alindi
+                    u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaKareAnaliz('data:image/jpeg;base64," + veri + "'," + json.dumps(bolge) + "," + str(gen_) + ")",
                                                          "awaitPromise": True, "returnByValue": True})
                     o = (u.get("result") or {}).get("value") or {}
                     if o.get("ok") and kanal is None:
@@ -568,7 +632,7 @@ class ArkaPlanGonderici:
                     sira = len(gunluk)
                     if g.get("data"):
                         try:
-                            with open(os.path.join(tani_klasor, "kare_%02d.png" % sira), "wb") as f:
+                            with open(os.path.join(tani_klasor, "kare_%02d.jpg" % sira), "wb") as f:
                                 f.write(base64.b64decode(g.get("data", "")))
                         except Exception:
                             pass
@@ -611,6 +675,8 @@ class ArkaPlanGonderici:
                 GEC = 0.01                           # tuşun oyuna ulaşması (bir sonraki kare)
                 if kanal == "tuval":
                     GEC = -0.02                      # katmandaki kare tuştan bir kare önce çizilmiş oluyor (ölçümle)
+                elif g.get("data") and kanal == "ekran":
+                    GEC = 0.03                       # ekran yayını karesi gecikmeli gelir (ölçümle, ortalama)
                 simdi_x = x + v * (time.monotonic() - t_img)
                 if abs(simdi_x + v * GEC - orta) <= yari * 0.7:
                     self.tus(tus, True)
