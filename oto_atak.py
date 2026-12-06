@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.9"
+SURUM = "1.1.10"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -476,9 +476,24 @@ class ArkaPlanGonderici:
             pass
         return ad
 
-    def ibre_piksel_bas(self, tus: str, bekle: float = 1.5) -> dict:
+    def ibre_piksel_bas(self, tus: str, bekle: float = 1.5, tani_klasor: str = "") -> dict:
         """Çubuğu ekran görüntüsünden izler: önce `bekle` sn içinde çubuğun çıkmasını bekler,
-        sonra ibre yeşile girerken (hızına göre önceden) tuşa basar. Bağlantı tutulur."""
+        sonra ibre yeşile girerken (hızına göre önceden) tuşa basar. Bağlantı tutulur.
+        tani_klasor verilirse her görüntü ve bulunan değerler oraya kaydedilir."""
+        import base64
+        gunluk = []
+        if tani_klasor:
+            os.makedirs(tani_klasor, exist_ok=True)
+
+        def kaydet(sonuc):
+            if tani_klasor:
+                try:
+                    with open(os.path.join(tani_klasor, "gunluk.json"), "w", encoding="utf-8") as f:
+                        json.dump({"bolge": bolge, "sonuc": sonuc, "kareler": gunluk}, f, ensure_ascii=False, indent=1)
+                except Exception:
+                    pass
+            return sonuc
+
         with self._kilit:
             b = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";JSON.stringify(window.__oaCubukBolge())",
                                                  "returnByValue": True})
@@ -490,15 +505,25 @@ class ArkaPlanGonderici:
             while True:
                 simdi = time.monotonic()
                 if (not gorundu and simdi - bas > bekle) or simdi - bas > bekle + 5.0:
-                    return {"ok": False, "gorundu": gorundu}
+                    return kaydet({"ok": False, "gorundu": gorundu})
+                t0c = time.monotonic()
                 g = self.istek("Page.captureScreenshot", {"format": "png", "clip": bolge})
                 t_cekim = time.monotonic()
                 u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaPiksel('data:image/png;base64," + g.get("data", "") + "')",
                                                      "awaitPromise": True, "returnByValue": True})
                 o = (u.get("result") or {}).get("value") or {}
+                if tani_klasor and len(gunluk) < 60:
+                    sira = len(gunluk)
+                    try:
+                        with open(os.path.join(tani_klasor, "kare_%02d.png" % sira), "wb") as f:
+                            f.write(base64.b64decode(g.get("data", "")))
+                    except Exception:
+                        pass
+                    gunluk.append({"sira": sira, "t": round(t_cekim - bas, 3), "cekim_sn": round(t_cekim - t0c, 3),
+                                   "analiz_sn": round(time.monotonic() - t_cekim, 3), "bulunan": o})
                 if not o.get("ok"):
                     if gorundu and son and time.monotonic() - son[1] > 0.6:
-                        return {"ok": False, "gorundu": True}      # çubuk kapandı
+                        return kaydet({"ok": False, "gorundu": True})      # çubuk kapandı
                     continue
                 gorundu = True
                 x, yl, yr = o["x"], o["yl"], o["yr"]
@@ -514,7 +539,7 @@ class ArkaPlanGonderici:
                     self.tus(tus, True)
                     time.sleep(0.03)
                     self.tus(tus, False)
-                    return {"ok": True, "gorundu": True}
+                    return kaydet({"ok": True, "gorundu": True, "x": x, "v": v, "tahmin": tahmin})
                 # ibre yeşile yaklaşıyorsa bir sonraki görüntüyü beklemeden zamanla
                 if v and son:
                     hedef = (yl + yr) / 2
@@ -525,7 +550,7 @@ class ArkaPlanGonderici:
                         self.tus(tus, True)
                         time.sleep(0.03)
                         self.tus(tus, False)
-                        return {"ok": True, "gorundu": True, "zamanli": True}
+                        return kaydet({"ok": True, "gorundu": True, "zamanli": True, "x": x, "v": v})
 
     def ibre_bas(self, tus: str, gecikme_ms: float = 30.0) -> dict:
         """İbre yeşile girene kadar bekler ve hemen tuşa basar. Bağlantı baştan sona tutulur:
@@ -1325,7 +1350,12 @@ class OtoAtak:
                 tus = tus_adi(a.get("ibre_tus") or self._son_beceri or "4")
                 self._ibre_izle = 0.0
                 try:
-                    o = self.arka.ibre_piksel_bas(tus, 1.5)
+                    tk = ""
+                    if self._ibre_tani_sayi < 2:      # ilk 2 çubuk: görüntüleri kaydet
+                        self._ibre_tani_sayi += 1
+                        tk = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tani",
+                                          "cubuk_" + time.strftime("%H%M%S"))
+                    o = self.arka.ibre_piksel_bas(tus, 1.5, tk)
                     if o.get("ok"):
                         self.son_tuslar = (self.son_tuslar + [tus + "!"])[-8:]
                         self.basis_sayisi += 1
