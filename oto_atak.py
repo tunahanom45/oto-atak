@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.4"
+SURUM = "1.1.5"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 
 
@@ -103,7 +103,7 @@ VARSAYILAN = {
     "rota_ileri_geri": True,       # rotayı yürü, sonra aynı yoldan geri dön (kayma olmaz)
     "arka_plan": False, "sekme_ara": "",
     "ibre_aktif": True,            # "İbre yeşildeyken bas" çubuğu çıkınca doğru anda bas (+hasar)
-    "ibre_tus": "",                # boş = çubukta yazan tuş
+    "ibre_tus": "",                # boş = çubuğu açan beceri (son basılan beceri tuşu)
     "tus_arasi": 0.12,
     "beceri_tekrar": 3,            # beceriye bastıktan sonra kaç kez daha bassın (oyun ilk basışı kaçırırsa)
     "rastgele": 0.15,
@@ -279,7 +279,7 @@ class ArkaPlanGonderici:
     def __init__(self):
         self.ws = None
         self._id = 0
-        self._kilit = threading.Lock()     # saldırı ve yürüme aynı anda tuş gönderir
+        self._kilit = threading.RLock()    # saldırı ve yürüme aynı anda tuş gönderir
 
     def baglan(self, ara: str) -> str:
         import urllib.request
@@ -366,6 +366,17 @@ class ArkaPlanGonderici:
             with open(os.path.join(klasor, f"tani_{ad}_{adi}.png"), "wb") as f:
                 f.write(base64.b64decode(g["data"]))
         return ad
+
+    def ibre_bas(self, tus: str, gecikme_ms: float = 30.0) -> dict:
+        """İbre yeşile girene kadar bekler ve hemen tuşa basar. Bağlantı baştan sona tutulur:
+        yürüme gibi başka bir iş araya girip basışı geciktiremez."""
+        with self._kilit:
+            sonuc = self.ibre_bekle(gecikme_ms)
+            if sonuc.get("ok"):
+                self.tus(tus, True)
+                time.sleep(0.03)
+                self.tus(tus, False)
+            return sonuc
 
     def ibre_bekle(self, gecikme_ms: float = 30.0) -> dict:
         """İbre yeşile girene kadar sayfada bekler (en çok 5 sn)."""
@@ -617,6 +628,7 @@ class OtoAtak:
         self._hareket_sifirla = True
         self._tekrar = {}                # beceri → (tuş, [tekrar zamanları])
         self.yuruyor = False             # yürüme tuşları basılıyken True
+        self._son_beceri = ""            # en son basılan beceri tuşu (ibreli çubuğu o açar)
         self.kaydediyor = False          # rota kaydı (F6)
         self._kayit = []
         self._kayit_durum = ""
@@ -1145,12 +1157,10 @@ class OtoAtak:
             # 2b) ibreli hasar çubuğu açıksa: ibre yeşile girince bas
             if a.get("ibre_aktif", True) and self.arka is not None and self._hud.get("ibre"):
                 try:
-                    sonuc = self.arka.ibre_bekle(30.0)
+                    # ikinci basış: çubuğu açan beceri (son basılan beceri), ayarda tuş yazılıysa o
+                    tus = tus_adi(a.get("ibre_tus") or self._son_beceri or "4")
+                    sonuc = self.arka.ibre_bas(tus, 30.0)
                     if sonuc.get("ok"):
-                        tus = tus_adi(a.get("ibre_tus") or sonuc.get("tus") or "4")
-                        self.arka.tus(tus, True)
-                        time.sleep(0.03)
-                        self.arka.tus(tus, False)
                         self.son_tuslar = (self.son_tuslar + [tus + "!"])[-8:]
                         self.basis_sayisi += 1
                 except Exception:
@@ -1225,7 +1235,9 @@ class OtoAtak:
                 if b["aktif"] and tus_b.upper() in cd:
                     if cd[tus_b.upper()] == 0 and simdi >= self._sonraki.get(k + "_cd", 0):
                         self._bas(tus_b)
-                        self._sonraki[k + "_cd"] = time.monotonic() + 0.45   # çubuk güncellensin
+                        self._son_beceri = tus_b
+                        # 1 sn aynı tuşa basma: ibreli çubuk açılıyorsa rastgele ikinci basış boşa gitmesin
+                        self._sonraki[k + "_cd"] = time.monotonic() + 1.0
                         self._tekrar.pop(k, None)
                         self._hud_zaman = 0.0
                         basildi = True
@@ -1234,6 +1246,7 @@ class OtoAtak:
                 if b["aktif"] and simdi >= self._sonraki.get(k, 0):
                     tus = tus_adi(b["tus"])
                     self._bas(tus)
+                    self._son_beceri = tus
                     self._sonraki[k] = simdi + float(b["bekleme"]) + random.uniform(0.02, 0.08)
                     n = int(a.get("beceri_tekrar", 3))
                     if n > 0:
@@ -1299,7 +1312,7 @@ class Pencere:
         self._alan(s2, r, "  İki iksir arası en az (sn)", a, "iksir_bekleme", "sayi"); r += 1
         self._onay(s2, r, "Akıllı hedef (hedef ölünce hemen yenisi)", a, "akilli_hedef"); r += 1
         self._onay(s2, r, "İbreli hasar çubuğu: yeşilde bas", a, "ibre_aktif"); r += 1
-        self._alan(s2, r, "  Basılacak tuş (boş = çubukta yazan)", a, "ibre_tus", "yazi"); r += 1
+        self._alan(s2, r, "  İkinci basış tuşu (boş = çubuğu açan beceri)", a, "ibre_tus", "yazi"); r += 1
         self._onay(s2, r, "Ölünce / uyarı çıkınca dur ve ses çal", a, "uyari_aktif"); r += 1
         ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
         ttk.Label(s2, text="Güçlendirme (buff)").grid(row=r, column=0, sticky="w")
