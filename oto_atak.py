@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.3.5"
+SURUM = "1.3.6"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -2641,6 +2641,33 @@ class Pencere:
         self.boss_tablo.grid(row=0, column=0, sticky="nsew")
         dk.grid(row=0, column=1, sticky="ns")
         yk.grid(row=1, column=0, sticky="ew")
+        # fare tekerleği: aşağı/yukarı kaydırılacak satır yoksa sağa/sola kaydırır; Shift+teker her zaman yatay;
+        # orta tuşa basılı tutup sürükleyince tablo kayar
+        tb = self.boss_tablo
+
+        def tb_teker(e, yatay=False):
+            adim = -1 if (e.num == 4 or getattr(e, "delta", 0) > 0) else 1
+            if not yatay and tb.yview() != (0.0, 1.0):
+                tb.yview_scroll(adim * 2, "units")
+            else:
+                tb.xview_scroll(adim * 40, "units")
+            return "break"
+        tb.bind("<MouseWheel>", tb_teker)
+        tb.bind("<Shift-MouseWheel>", lambda e: tb_teker(e, True))
+        tb.bind("<Button-4>", tb_teker)
+        tb.bind("<Button-5>", tb_teker)
+        surukle = {}
+        tb.bind("<ButtonPress-2>", lambda e: surukle.update(x=e.x, y=e.y, xv=tb.xview()[0], yv=tb.yview()[0]))
+
+        def tb_surukle(e):
+            if not surukle:
+                return
+            gen = max(1, tb.winfo_width())
+            x0, x1 = tb.xview()
+            tb.xview_moveto(surukle["xv"] - (e.x - surukle["x"]) / gen * (x1 - x0))
+            y0, y1 = tb.yview()
+            tb.yview_moveto(surukle["yv"] - (e.y - surukle["y"]) / max(1, tb.winfo_height()) * (y1 - y0))
+        tb.bind("<B2-Motion>", tb_surukle)
         for k, baslik, gen in (("#0", "Boss", 122), ("harita", "Harita", 128), ("sv", "Sv", 30), ("saat", "Doğuş", 52),
                                ("kalan", "Kalan", 84), ("sure", "Doğma süresi", 96)):
             self.boss_tablo.heading(k, text=baslik)
@@ -2687,6 +2714,8 @@ class Pencere:
         ic.bind("<Configure>", lambda _e: tuval.configure(scrollregion=tuval.bbox("all"), width=ic.winfo_reqwidth()))
 
         def teker(e):
+            if not tuval.winfo_ismapped() or not str(e.widget).startswith(str(dis)):
+                return
             if e.num == 4 or getattr(e, "delta", 0) > 0:
                 tuval.yview_scroll(-2, "units")
             else:
