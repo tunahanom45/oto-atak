@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.2.0"
+SURUM = "1.2.1"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -441,6 +441,7 @@ if (!window.__oaIbreBul) {
   window.__oaGLDongu = () => {
     const S = window.__oaGL; if (S.dongu) return; S.dongu = true;
     const adim = (t) => {
+      S.sayac = (S.sayac || 0) + 1;
       if (S.aktif <= performance.now()) { S.dongu = false; return; }
       if (S.sonKare !== t) { S.sonKare = t; try { window.__oaGLOrnek(); } catch (e) { S.son = {ok: false, hata: String(e)}; } }
       window.__oaGLOrj(adim);
@@ -760,6 +761,13 @@ class ArkaPlanGonderici:
                 jpg, gen = kare
         bilgi = {"bolge": bolge, "kanal": self._ibre_kanal, "yayin_boyut": self._yayin_boyut,
                  "gl_hata": getattr(self, "_gl_hata", None)}
+        try:
+            v = self.istek("Runtime.evaluate", {"expression": "JSON.stringify({gorunurluk: document.visibilityState, odak: document.hasFocus(), "
+                                                 "dongu_kare: window.__oaGL ? (window.__oaGL.sayac || 0) : -1, "
+                                                 "son: window.__oaGL ? window.__oaGL.son : null})", "returnByValue": True})
+            bilgi["cizim"] = json.loads(v["result"]["value"])
+        except Exception as e:
+            bilgi["cizim_hata"] = repr(e)
         try:
             v = self.istek("Runtime.evaluate", {"expression": "JSON.stringify({W: innerWidth, H: innerHeight, dpr: devicePixelRatio})",
                                                  "returnByValue": True})

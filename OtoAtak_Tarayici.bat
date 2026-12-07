@@ -3,7 +3,7 @@ chcp 65001 >nul
 rem Oyunu arka planda da tus alabilen ayri bir tarayici penceresinde acar.
 rem Ayri profil kullanir: oyuna bu pencerede bir kez yeniden giris yapman gerekir.
 set PROFIL=%LOCALAPPDATA%\OtoAtakTarayici
-set BAYRAK=--remote-debugging-port=9222 --remote-allow-origins=* --user-data-dir="%PROFIL%" --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --no-first-run
+set BAYRAK=--remote-debugging-port=9222 --remote-allow-origins=* --user-data-dir="%PROFIL%" --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=CalculateNativeWinOcclusion --no-first-run
 set T=
 if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" set T="%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if not defined T if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" set T="%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
