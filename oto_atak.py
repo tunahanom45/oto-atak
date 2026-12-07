@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.23"
+SURUM = "1.1.24"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -656,6 +656,9 @@ class ArkaPlanGonderici:
                 return False
             self._yokla_no = k[3]
             self._yokla_son = k[0]
+            if not hasattr(self, "_yokla_kareler"):
+                self._yokla_kareler = []
+            self._yokla_kareler = (self._yokla_kareler + [(time.monotonic(), k[0])])[-16:]
             u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaKareAnaliz('data:image/jpeg;base64," + k[0] + "',"
                                                  + json.dumps(bolge) + "," + str(self._yayin_boyut[0]) + ")",
                                                  "awaitPromise": True, "returnByValue": True})
@@ -684,6 +687,36 @@ class ArkaPlanGonderici:
                 bilgi["katman_sonuc"] = (u.get("result") or {}).get("value")
         except Exception as e:
             bilgi["hata"] = repr(e)
+        # çubuğun yerindeki sayfa öğeleri (çubuk sayfanın bir parçası mı?)
+        try:
+            if bolge:
+                js = """(() => { const b = %s, out = [];
+                  for (const fy of [0.55, 0.65, 0.75, 0.85]) for (const fx of [0.3, 0.5, 0.7]) {
+                    const x = b.x + b.width * fx, y = b.y + b.height * fy;
+                    out.push({x: Math.round(x), y: Math.round(y), ogeler: document.elementsFromPoint(x, y).slice(0, 5).map(e => {
+                      const r = e.getBoundingClientRect(), st = getComputedStyle(e);
+                      return {tag: e.tagName, sinif: String(e.className || '').slice(0, 60), w: Math.round(r.width), h: Math.round(r.height),
+                              bg: st.backgroundColor, yazi: (e.innerText || '').trim().slice(0, 40)}; })}); }
+                  return JSON.stringify(out); })()""" % json.dumps(bolge)
+                u = self.istek("Runtime.evaluate", {"expression": js, "returnByValue": True})
+                bilgi["sayfa_ogeleri"] = json.loads((u.get("result") or {}).get("value") or "[]")
+        except Exception as e:
+            bilgi["oge_hata"] = repr(e)
+        # 4'ten sonra bakılan kareler (çubuk açıkken görülmüş olmalı)
+        kareler = list(getattr(self, "_yokla_kareler", []))
+        bilgi["kare_sayisi"] = len(kareler)
+        if kareler:
+            t0 = kareler[0][0]
+            bilgi["kare_zamanlari"] = [round(t - t0, 3) for t, _ in kareler]
+            for i, (t, kjpg) in enumerate(kareler):
+                try:
+                    if bolge:
+                        png = self.kirp_png(kjpg, bolge, gen)
+                        if png:
+                            with open(os.path.join(klasor, f"gorulmedi_{ad}_kare{i:02d}.png"), "wb") as f:
+                                f.write(png)
+                except Exception:
+                    pass
         with open(os.path.join(klasor, f"gorulmedi_{ad}.json"), "w", encoding="utf-8") as f:
             json.dump(bilgi, f, ensure_ascii=False, indent=1)
         if jpg:
@@ -697,6 +730,7 @@ class ArkaPlanGonderici:
         return ad
 
     def cubuk_yokla_bitir(self) -> None:
+        self._yokla_kareler = []
         with self._kilit:
             if getattr(self, "_yokla_yayin", False):
                 self._yokla_yayin = False
