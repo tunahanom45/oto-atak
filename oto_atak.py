@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.2.6"
+SURUM = "1.2.7"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -253,49 +253,78 @@ HUD_JS = r"""(() => {
 # İbreli hasar çubuğu: panel "İbre yeşildeyken bas" yazısının olduğu kutu; içinde yeşil bölge ve ince ibre var.
 IBRE_JS = r"""
 {   // her çağrıda yeniden tanımlanır: oyun sayfası açıkken program güncellenirse eski kod kalmasın
-  const yesilMi = el => { const m = getComputedStyle(el).backgroundColor.match(/\d+(\.\d+)?/g);
-    if (!m) return false; const [r, g, b, a] = m.map(Number);
-    if (!(a === undefined || a > 0.3)) return false;
+  // yeşilin bütün tonları: renk tonu 70°–170°, yeterince doygun ve görünür
+  const yesilRgb = (r, g, b, a) => { if (a !== undefined && a <= 0.3) return false;
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-    if (mx !== g || mx < 55 || (mx - mn) / mx < 0.28) return false;
+    if (mx !== g || mx < 55 || mx - mn < 30 || (mx - mn) / mx < 0.28) return false;
     const h = 60 * (2 + (b - r) / (mx - mn)); return h >= 70 && h <= 170; };
+  const yesilYazi = str => { if (!str || str === 'none') return false;
+    for (const m of String(str).matchAll(/rgba?\(([^)]+)\)/g)) { const v = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number);
+      if (yesilRgb(v[0], v[1], v[2], v[3])) return true; } return false; };
+  const stilYesil = st => yesilYazi(st.backgroundColor) || yesilYazi(st.backgroundImage) || yesilYazi(st.borderTopColor) ||
+    yesilYazi(st.boxShadow) || yesilYazi(st.fill);
+  // öğenin (ya da ::before/::after parçasının) yeşil kutusu; yoksa null
+  const yesilKutu = el => {
+    const r = el.getBoundingClientRect(); if (r.width < 3 || r.height < 3) return null;
+    const st = getComputedStyle(el);
+    if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) < 0.2) return null;
+    if (stilYesil(st)) return {left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height, el};
+    for (const ps of ['::before', '::after']) { const p = getComputedStyle(el, ps);
+      if (p.content === 'none' || !stilYesil(p)) continue;
+      const sol = parseFloat(p.left), gen = parseFloat(p.width);
+      const l = isNaN(sol) ? r.left : r.left + sol, w = isNaN(gen) ? r.width : gen;
+      return {left: l, right: l + w, top: r.top, bottom: r.bottom, height: r.height, el, ps}; }
+    return null; };
+  const yesilMi = el => !!yesilKutu(el);
+  const metinUyar = t => { t = (t || '').toLocaleLowerCase('tr-TR'); return /ye[sş][iı]l/.test(t) || /ibre/.test(t); };
+  window.__oaIbreYaziBul = () => {
+    for (const el of document.querySelectorAll('div,span,p,b,strong,small,label')) {
+      if (el.childElementCount > 3) continue;
+      const t = el.textContent || '';
+      if (t.length < 80 && metinUyar(t)) { const r = el.getBoundingClientRect(); if (r.width) return el; }
+    }
+    return null; };
+  // çubuk: önce yazının yanında, yoksa beceri çubuğunun üstündeki şeritte yeşil öğe ara
   window.__oaIbreBul = () => {
-    let yazi = null;
-    for (const el of document.querySelectorAll('div,span,p')) {
-      if (el.childElementCount > 3) continue;
-      const t = el.textContent || '';
-      if (/yeşilde/i.test(t) && /bas/i.test(t) && t.length < 80) { const r = el.getBoundingClientRect(); if (r.width) { yazi = el; break; } }
-    }
-    if (!yazi) return null;
-    let panel = yazi.parentElement, yesil = null;
-    for (let k = 0; k < 4 && panel; k++, panel = panel.parentElement) {
-      for (const e of panel.querySelectorAll('*')) { if (yesilMi(e)) { const r = e.getBoundingClientRect(); if (r.width > 4 && r.height > 4) { yesil = e; break; } } }
-      if (yesil) break;
-    }
-    if (!yesil) return null;
-    const yr = yesil.getBoundingClientRect();
-    // ibre: panel içindeki ince, uzun, yeşil olmayan öğe (yeşil bölgeyle aynı yükseklikte)
-    let ibre = null;
-    for (const e of panel.querySelectorAll('*')) {
-      if (e === yesil || e.contains(yesil) || yesilMi(e)) continue;
+    const yazi = window.__oaIbreYaziBul();
+    let kutu = null, panel = null;
+    if (yazi) { panel = yazi.parentElement;
+      for (let k = 0; k < 4 && panel && !kutu; k++, panel = panel.parentElement)
+        for (const e of panel.querySelectorAll('*')) { kutu = yesilKutu(e); if (kutu) break; } }
+    if (!kutu && window.__oaCubukBolge) { const b = window.__oaCubukBolge();
+      for (const e of document.body.querySelectorAll('div,span,i,b,em,svg,rect,path')) {
+        const r = e.getBoundingClientRect();
+        if (!r.width || r.bottom < b.y - 60 || r.top > b.y + b.height + 30 || r.right < b.x - 100 || r.left > b.x + b.width + 100) continue;
+        if (r.width > innerWidth * 0.6) continue;
+        kutu = yesilKutu(e); if (kutu) { panel = e.parentElement; break; } } }
+    if (!kutu) return null;
+    for (let k = 0; k < 3 && panel && panel.parentElement && panel.getBoundingClientRect().width < (kutu.right - kutu.left) * 1.3; k++) panel = panel.parentElement;
+    // ibre: aynı hizada ince, yeşil olmayan öğe (ya da ince ::before/::after parçası)
+    const orta = (kutu.top + kutu.bottom) / 2;
+    let ix = null;
+    for (const e of (panel || document.body).querySelectorAll('*')) {
+      if (e === kutu.el || e.contains(kutu.el)) continue;
       const r = e.getBoundingClientRect();
-      if (r.width > 0 && r.width <= 14 && r.height >= yr.height * 0.6 && Math.abs((r.top + r.bottom) / 2 - (yr.top + yr.bottom) / 2) < yr.height) { ibre = e; break; }
+      if (r.width > 0 && r.width <= 16 && r.height >= kutu.height * 0.6 && Math.abs((r.top + r.bottom) / 2 - orta) < Math.max(kutu.height, 10) && !yesilMi(e)) {
+        const st = getComputedStyle(e); if (st.visibility === 'hidden' || Number(st.opacity) < 0.2) continue;
+        ix = (r.left + r.right) / 2; break; }
+      if (r.width > 16 && Math.abs((r.top + r.bottom) / 2 - orta) < Math.max(kutu.height, 10))
+        for (const ps of ['::before', '::after']) { const p = getComputedStyle(e, ps);
+          if (p.content === 'none' || stilYesil(p)) continue;
+          const gen = parseFloat(p.width), sol = parseFloat(p.left);
+          if (gen > 0 && gen <= 16 && !isNaN(sol)) { ix = r.left + sol + gen / 2; break; } }
+      if (ix !== null) break;
     }
-    if (!ibre) return null;
-    const ir = ibre.getBoundingClientRect();
+    if (ix === null) return {ok: false, yesil: true, yl: kutu.left, yr: kutu.right};
     let tus = '';
-    for (const e of yazi.querySelectorAll('*')) { const t = (e.textContent || '').trim(); if (t.length === 1 && !e.childElementCount) { tus = t; break; } }
-    return {ok: true, x: (ir.left + ir.right) / 2, yl: yr.left, yr: yr.right, tus};
+    if (yazi) for (const e of yazi.querySelectorAll('*')) { const t = (e.textContent || '').trim(); if (t.length === 1 && !e.childElementCount) { tus = t; break; } }
+    return {ok: true, x: ix, yl: kutu.left, yr: kutu.right, tus};
   };
+  // mesaj kutusu özeti için: sayfada ne görülüyor
+  window.__oaSayfaOzet = () => { const y = window.__oaIbreYaziBul(), b = window.__oaIbreBul();
+    return {yazi: y ? (y.textContent || '').trim().slice(0, 40) : '', yesil: !!(b && b.yesil !== false && (b.ok || b.yesil)), ibre: !!(b && b.ok)}; };
   // çubuk yazısı var mı (yeşil/ibre bulunamasa da)
-  window.__oaIbreYazi = () => {
-    for (const el of document.querySelectorAll('div,span,p')) {
-      if (el.childElementCount > 3) continue;
-      const t = el.textContent || '';
-      if (/yeşilde/i.test(t) && t.length < 80) { const r = el.getBoundingClientRect(); if (r.width) return el; }
-    }
-    return null;
-  };
+  window.__oaIbreYazi = () => window.__oaIbreYaziBul();
   // tanı: çubuk panelindeki her öğenin yeri ve görünüşü, ~1 sn boyunca 8 kez
   window.__oaIbreTani = () => new Promise(res => {
     const yazi = window.__oaIbreYazi(); if (!yazi) return res(null);
@@ -499,7 +528,7 @@ IBRE_JS = r"""
     const t0 = performance.now(); let son = null;
     const adim = () => {
       const s = window.__oaIbreBul(), n = performance.now();
-      if (!s) return res({ok: false, neden: 'kapandı'});
+      if (!s || !s.ok) return res({ok: false, neden: 'kapandı'});
       let v = 0; if (son && n > son.t) v = (s.x - son.x) / (n - son.t); son = {x: s.x, t: n};
       const tahmin = s.x + v * gecikme, pay = (s.yr - s.yl) * 0.2;
       if (tahmin > s.yl + pay && tahmin < s.yr - pay && s.x > s.yl && s.x < s.yr) return res({ok: true, tus: s.tus});
@@ -727,6 +756,18 @@ class ArkaPlanGonderici:
                                                      "returnByValue": True})
                 self._yokla_bolge = json.loads(b["result"]["value"])
             bolge = self._yokla_bolge
+            # 0) çubuk sayfa öğesiyse doğrudan yerinden oku (en kesin yol)
+            u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";JSON.stringify(window.__oaSayfaOzet())",
+                                                 "returnByValue": True})
+            oz = json.loads((u.get("result") or {}).get("value") or "null") or {}
+            so = getattr(self, "_sayfa_ozet", None) or {"yazi": "", "yesil": False, "ibre": False}
+            self._sayfa_ozet = {"yazi": so["yazi"] or oz.get("yazi", ""), "yesil": so["yesil"] or oz.get("yesil", False),
+                                "ibre": so["ibre"] or oz.get("ibre", False)}
+            if oz.get("ibre"):
+                self._ibre_kanal = "dom"
+                return True
+            if self._ibre_kanal == "dom":
+                return False
             # 1) oyunun çizim döngüsünden okuma (pencere arkada olsa da her kare)
             if self._ibre_kanal in (None, "gl"):
                 u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaGLIzle(" + json.dumps(bolge) + ", 2000)",
@@ -887,6 +928,15 @@ class ArkaPlanGonderici:
             b = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";JSON.stringify(window.__oaCubukBolge())",
                                                  "returnByValue": True})
             bolge = json.loads(b["result"]["value"])
+            if self._ibre_kanal == "dom":
+                u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaIbreBekle(15)",
+                                                     "awaitPromise": True, "returnByValue": True})
+                o = (u.get("result") or {}).get("value") or {}
+                if o.get("ok"):
+                    self.tus(tus, True)
+                    time.sleep(0.03)
+                    self.tus(tus, False)
+                return {"ok": bool(o.get("ok")), "gorundu": True, "kanal": "dom", "neden": o.get("neden")}
             if self._ibre_kanal == "gl":
                 # çizim döngüsünden okuyan yol: sayfa içinde bekle, ibre yeşile girerken dön, hemen bas
                 self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaGLIzle(" + json.dumps(bolge) + ", 5000)",
@@ -1312,6 +1362,8 @@ class OtoAtak:
         self.yuruyor = False             # yürüme tuşları basılıyken True
         self._son_beceri = ""            # en son basılan beceri tuşu (ibreli çubuğu o açar)
         self._ibre_izle = 0.0            # bu zamana kadar çubuğu ekran görüntüsünden izle
+        self._uyari_bekliyor = False      # kontrol penceresi açık: tuşa basmadan bekle
+        self._uyari_gitti = None
         self._gorulmedi_tani = 2          # kendiliğinden tanı kaydı kapalı (yalnızca F5 ile)
         self._gorulmedi_ust_uste = 0     # üst üste görülmeyen çubuk sayısı
         self._ibre_kapali = False        # 3 kez görülmezse bu oturumda çubuk izlenmez
@@ -1888,8 +1940,22 @@ class OtoAtak:
                         self.durdur("Karakter öldü — durduruldu.", ses=True)
                     continue
                 if self._hud.get("uyari"):
-                    self.durdur("Ekranda uyarı penceresi var — durduruldu: \"%s\". Cevapla, sonra F7." % self._hud.get("uyari"), ses=True)
+                    # kontrol penceresi: hiçbir tuşa basma, sesle haber ver; oyuncu cevaplayınca kendiliğinden devam et
+                    if not getattr(self, "_uyari_bekliyor", False):
+                        self._uyari_bekliyor = True
+                        self.log("Ekranda kontrol penceresi var: \"%s\" — beklemede. Sen cevaplayınca kendiliğinden devam edecek." % self._hud.get("uyari"))
+                        bip()
+                    self._uyari_gitti = None
+                    time.sleep(0.3)
                     continue
+                if getattr(self, "_uyari_bekliyor", False):
+                    if self._uyari_gitti is None:
+                        self._uyari_gitti = simdi
+                    if simdi - self._uyari_gitti < 2.0:     # pencere tamamen kapansın
+                        time.sleep(0.2)
+                        continue
+                    self._uyari_bekliyor = False
+                    self.log("Kontrol penceresi kapandı — devam ediliyor.")
 
             # 2) iksir
             if a["iksir_aktif"] and can is not None and can < float(a["iksir_yuzde"]) and simdi >= self._sonraki["iksir"]:
@@ -1913,6 +1979,11 @@ class OtoAtak:
                             else:
                                 ozet = "çizim döngüsü: %s kare · en çok yeşil piksel: %s · ibre: %s · ortalama renk: (%s,%s,%s)" % (
                                     i.get("kare"), i.get("yesil"), i.get("ibre"), i.get("r"), i.get("g"), i.get("b"))
+                            so = getattr(self.arka, "_sayfa_ozet", None) or {}
+                            ozet += " · sayfada yazı: %s · yeşil öğe: %s · ibre öğesi: %s" % (
+                                ('"%s"' % so["yazi"]) if so.get("yazi") else "yok", "var" if so.get("yesil") else "yok",
+                                "var" if so.get("ibre") else "yok")
+                            self.arka._sayfa_ozet = None
                             self.log("Çubuk görülmedi · " + ozet)
                         if self._gorulmedi_ust_uste >= 3 and not self._ibre_kapali:
                             self._ibre_kapali = True
@@ -2153,7 +2224,7 @@ class Pencere:
         self._onay(s2, r, "İbreli hasar çubuğu: yeşilde bas", a, "ibre_aktif"); r += 1
         self._alan(s2, r, "  Çubuğu açan beceri", a, "ibre_beceri", "tus"); r += 1
         self._alan(s2, r, "  İkinci basış tuşu (boş = çubuğu açan beceri)", a, "ibre_tus", "yazi"); r += 1
-        self._onay(s2, r, "Ölünce / uyarı çıkınca dur ve ses çal", a, "uyari_aktif"); r += 1
+        self._onay(s2, r, "Ölünce diril · kontrol penceresinde bekle ve ses çal", a, "uyari_aktif"); r += 1
         self._onay(s2, r, "Ölünce yeniden doğ ve devam et", a, "olunce_diril"); r += 1
         ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
         ttk.Label(s2, text="Güçlendirme (buff)").grid(row=r, column=0, sticky="w")
