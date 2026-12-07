@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.2.10"
+SURUM = "1.2.11"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -503,21 +503,27 @@ IBRE_JS = r"""
       return orj(function (t) {
         cb(t);
         const S = window.__oaGL;
-        if (S.aktif > performance.now() && S.sonKare !== t) { S.sonKare = t; try { window.__oaGLOrnek(); } catch (e) { S.son = {ok: false, hata: String(e)}; } }
+        if (S.aktif > performance.now()) { if (S.sonKare !== t) { S.sonKare = t; S.bu = 0; }
+          if (S.bu++ < 4) { try { window.__oaGLOrnek(); } catch (e) { S.son = {ok: false, hata: String(e)}; } } }
       });
     };
   }
   window.__oaGLOrnek = () => {
     const S = window.__oaGL, b = S.bolge; if (!b) return;
-    let gl = document.querySelector('canvas.gl');
-    if (!gl) { let en = 0; for (const c of document.querySelectorAll('canvas')) { const r = c.getBoundingClientRect(); if (r.width * r.height > en) { en = r.width * r.height; gl = c; } } }
-    if (!gl) return;
-    const r = gl.getBoundingClientRect(), sx = gl.width / r.width, sy = gl.height / r.height;
+    // ekranı kaplayan bütün çizim katmanları (3B sahne + üstteki katman), sırasıyla üst üste
     const W = Math.round(b.width), H = Math.round(b.height);
     if (!S.c || S.c.width !== W || S.c.height !== H) { S.c = document.createElement('canvas'); S.c.width = W; S.c.height = H; }
     const x = S.c.getContext('2d', {willReadFrequently: true});
     x.clearRect(0, 0, W, H);
-    x.drawImage(gl, (b.x - r.left) * sx, (b.y - r.top) * sy, b.width * sx, b.height * sy, 0, 0, W, H);
+    let n = 0;
+    for (const t of document.querySelectorAll('canvas')) {
+      if (t === S.c || t === window.__oaTuvalC) continue;
+      const r = t.getBoundingClientRect();
+      if (r.width < innerWidth * 0.5 || r.height < innerHeight * 0.5) continue;
+      const sx = t.width / r.width, sy = t.height / r.height;
+      x.drawImage(t, (b.x - r.left) * sx, (b.y - r.top) * sy, b.width * sx, b.height * sy, 0, 0, W, H); n++;
+    }
+    if (!n) return;
     const veri = x.getImageData(0, 0, W, H).data;
     const o = window.__oaAnaliz(veri, W, H);
     o.t = performance.now();
@@ -556,7 +562,7 @@ IBRE_JS = r"""
       if (n - t0 > 4000) return res({ok: false, neden: 'süre'});
       if (o && o.t !== son) {
         son = o.t;
-        if (!o.ok) { if (sonGor && n - sonGor > 300) return res({ok: false, neden: 'kapandı'}); }
+        if (!o.ok) { if (sonGor && n - sonGor > 600) return res({ok: false, neden: 'kapandı'}); }
         else {
           sonGor = n;
           const g = S.gecmis; let v = 0, tutarli = false;
