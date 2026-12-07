@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.18"
+SURUM = "1.1.19"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1474,15 +1474,21 @@ class OtoAtak:
         if self.arka is not None:
             self.arka.kapat()
             self.arka = None
-        if self.ayar.get("arka_plan"):
-            g = ArkaPlanGonderici()
-            try:
-                ad = g.baglan(str(self.ayar.get("sekme_ara", "")).strip())
-            except Exception as e:
-                self.hata = "Tarayıcıya bağlanılamadı: önce OtoAtak_Tarayici.bat ile aç (%s)" % e.__class__.__name__
-                return False
+        # Oyun OtoAtak_Tarayici.bat ile açıksa kutu işaretsiz olsa da arka plan moduna geç
+        # (ön plan modunda tuşlar öndeki pencereye gider: başka programa yazı yazılır)
+        g = ArkaPlanGonderici()
+        try:
+            ad = g.baglan(str(self.ayar.get("sekme_ara", "")).strip())
             self.arka = g
             self.son_tuslar = ["[" + ad[:30] + "]"]
+            if not self.ayar.get("arka_plan"):
+                self.ayar["arka_plan"] = True
+                ayar_kaydet(self.ayar)
+        except Exception as e:
+            g.kapat()
+            if self.ayar.get("arka_plan"):
+                self.hata = "Tarayıcıya bağlanılamadı: önce OtoAtak_Tarayici.bat ile aç (%s)" % e.__class__.__name__
+                return False
         simdi = time.monotonic()
         with self._kilit:
             self._sonraki = {"hedef": simdi, "atak": simdi, "iksir": 0.0, "hedef_akilli": 0.0, "toplama": simdi}
@@ -1890,13 +1896,19 @@ class Pencere:
         if b.kaydediyor:
             self.durum.config(text="ROTA KAYDI  %.0f sn (F6: bitir)" % sum(x[1] for x in b._kayit), bg="#36c")
         elif b.calisiyor:
-            self.durum.config(text="ÇALIŞIYOR  (F7: durdur)", bg="#2a7")
+            if b.arka is not None:
+                self.durum.config(text="ÇALIŞIYOR · ARKA PLAN (F7: durdur)", bg="#2a7")
+            else:
+                self.durum.config(text="ÇALIŞIYOR · ÖN PLAN (F7: durdur)", bg="#b80")
             if b._bitis:
                 kalan = max(0, int(b._bitis - time.monotonic()))
                 self.durum.config(text="ÇALIŞIYOR  %d:%02d kaldı" % (kalan // 60, kalan % 60))
         else:
             self.durum.config(text="DURDU  (F7: başlat)", bg="#a33")
-        self.bilgi.config(text=b.bilgi if b.arka is not None else "")
+        if b.calisiyor and b.arka is None:
+            self.bilgi.config(text="Ön plan modu: tuşlar öndeki pencereye gider. Oyunu OtoAtak_Tarayici.bat ile aç.")
+        else:
+            self.bilgi.config(text=b.bilgi if b.arka is not None else "")
         if b.hata:
             self.gunluk.config(text=b.hata, foreground="#a33")
         else:
@@ -1912,6 +1924,10 @@ class Pencere:
             self.uygula()
             if not self.bot.baslat():
                 self.durum.config(text="BAĞLANAMADI", bg="#a63")
+                return
+            for kaynak, k, v, tur in self.alanlar:      # kendiliğinden açılan arka plan kutusunu göster
+                if k == "arka_plan":
+                    v.set(bool(self.bot.ayar.get("arka_plan")))
 
     def cikis(self) -> None:
         self.uygula()
