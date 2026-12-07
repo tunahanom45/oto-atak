@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.24"
+SURUM = "1.2.0"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -406,6 +406,76 @@ if (!window.__oaIbreBul) {
       return res({ok: true, yl, yr, x: ibre, yu, ya});
     }
   };
+  // Oyunun 3B çizim alanı (WebGL) her kareden sonra temizlenir; ancak oyun kareyi çizdiği anda okunabilir.
+  // requestAnimationFrame'e bağlanıp oyunun çizimi biter bitmez çubuk bölgesini okuruz (saniyede ~60 ölçüm).
+  if (!window.__oaGL) {
+    window.__oaGL = {aktif: 0, bolge: null, son: null, gecmis: [], sonKare: -1, c: null, dongu: false};
+    const orj = window.requestAnimationFrame.bind(window);
+    window.__oaGLOrj = orj;
+    window.requestAnimationFrame = function (cb) {
+      return orj(function (t) {
+        cb(t);
+        const S = window.__oaGL;
+        if (S.aktif > performance.now() && S.sonKare !== t) { S.sonKare = t; try { window.__oaGLOrnek(); } catch (e) { S.son = {ok: false, hata: String(e)}; } }
+      });
+    };
+  }
+  window.__oaGLOrnek = () => {
+    const S = window.__oaGL, b = S.bolge; if (!b) return;
+    let gl = document.querySelector('canvas.gl');
+    if (!gl) { let en = 0; for (const c of document.querySelectorAll('canvas')) { const r = c.getBoundingClientRect(); if (r.width * r.height > en) { en = r.width * r.height; gl = c; } } }
+    if (!gl) return;
+    const r = gl.getBoundingClientRect(), sx = gl.width / r.width, sy = gl.height / r.height;
+    const W = Math.round(b.width), H = Math.round(b.height);
+    if (!S.c || S.c.width !== W || S.c.height !== H) { S.c = document.createElement('canvas'); S.c.width = W; S.c.height = H; }
+    const x = S.c.getContext('2d', {willReadFrequently: true});
+    x.clearRect(0, 0, W, H);
+    x.drawImage(gl, (b.x - r.left) * sx, (b.y - r.top) * sy, b.width * sx, b.height * sy, 0, 0, W, H);
+    const o = window.__oaAnaliz(x.getImageData(0, 0, W, H).data, W, H);
+    o.t = performance.now();
+    S.son = o;
+    if (o.ok) { S.gecmis.push([o.x, o.t]); if (S.gecmis.length > 6) S.gecmis.shift(); }
+  };
+  // Kendi döngümüz: oyun kare döngüsünü kendi kopyasıyla çalıştırıyorsa da her karenin ardından okur
+  // (bizim çağrımız oyununkinden sonra sıraya girdiği için oyunun çizimi bitmiş olur)
+  window.__oaGLDongu = () => {
+    const S = window.__oaGL; if (S.dongu) return; S.dongu = true;
+    const adim = (t) => {
+      if (S.aktif <= performance.now()) { S.dongu = false; return; }
+      if (S.sonKare !== t) { S.sonKare = t; try { window.__oaGLOrnek(); } catch (e) { S.son = {ok: false, hata: String(e)}; } }
+      window.__oaGLOrj(adim);
+    };
+    window.__oaGLOrj(adim);
+  };
+  // çubuk izlemeyi başlat/uzat; son ölçümü döndür
+  window.__oaGLIzle = (b, sure) => { const S = window.__oaGL; S.bolge = b; S.aktif = performance.now() + sure;
+    window.__oaGLDongu(); return JSON.stringify(S.son || null); };
+  // ibre yeşilin ortasına girerken (hızına göre önceden) döner
+  window.__oaGLBekle = (lead) => new Promise(res => {
+    const S = window.__oaGL, t0 = performance.now(); let son = 0, sonGor = 0;
+    S.aktif = performance.now() + 5000; window.__oaGLDongu();
+    const adim = () => {
+      const o = S.son, n = performance.now();
+      if (n - t0 > 4000) return res({ok: false, neden: 'süre'});
+      if (o && o.t !== son) {
+        son = o.t;
+        if (!o.ok) { if (sonGor && n - sonGor > 300) return res({ok: false, neden: 'kapandı'}); }
+        else {
+          sonGor = n;
+          const g = S.gecmis; let v = 0, tutarli = false;
+          if (g.length >= 3) {
+            const [a, b2, c] = g.slice(-3);
+            tutarli = (c[0] - b2[0]) * (b2[0] - a[0]) > 0;
+            v = (c[0] - a[0]) / Math.max(1, c[1] - a[1]);
+          }
+          const ileri = o.x + v * ((n - o.t) + lead), pay = (o.yr - o.yl) * 0.2;
+          if ((tutarli || g.length < 3) && ileri > o.yl + pay && ileri < o.yr - pay) return res({ok: true, x: o.x, v: v * 1000});
+        }
+      }
+      setTimeout(adim, 2);
+    };
+    adim();
+  });
   // ibre yeşilin ortasına girince (hızına göre biraz önceden) döner
   window.__oaIbreBekle = (gecikme) => new Promise(res => {
     const t0 = performance.now(); let son = null;
@@ -639,6 +709,18 @@ class ArkaPlanGonderici:
                                                      "returnByValue": True})
                 self._yokla_bolge = json.loads(b["result"]["value"])
             bolge = self._yokla_bolge
+            # 1) oyunun çizim döngüsünden okuma (pencere arkada olsa da her kare)
+            if self._ibre_kanal in (None, "gl"):
+                u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaGLIzle(" + json.dumps(bolge) + ", 2000)",
+                                                     "returnByValue": True})
+                o = json.loads((u.get("result") or {}).get("value") or "null")
+                if o and o.get("ok"):
+                    self._ibre_kanal = "gl"
+                    return True
+                if o and o.get("hata"):
+                    self._gl_hata = o.get("hata")      # okunamıyor (kilitli): diğer yollara geç
+                elif self._ibre_kanal == "gl" or o is None:
+                    return False                       # henüz ölçüm yok ya da çubuk yok
             if self._ibre_kanal != "ekran":
                 u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaTuvalOku(" + json.dumps(bolge) + ")",
                                                      "returnByValue": True})
@@ -676,7 +758,8 @@ class ArkaPlanGonderici:
             kare = self.tek_kare(1.0)
             if kare:
                 jpg, gen = kare
-        bilgi = {"bolge": bolge, "kanal": self._ibre_kanal, "yayin_boyut": self._yayin_boyut}
+        bilgi = {"bolge": bolge, "kanal": self._ibre_kanal, "yayin_boyut": self._yayin_boyut,
+                 "gl_hata": getattr(self, "_gl_hata", None)}
         try:
             v = self.istek("Runtime.evaluate", {"expression": "JSON.stringify({W: innerWidth, H: innerHeight, dpr: devicePixelRatio})",
                                                  "returnByValue": True})
@@ -732,6 +815,10 @@ class ArkaPlanGonderici:
     def cubuk_yokla_bitir(self) -> None:
         self._yokla_kareler = []
         with self._kilit:
+            try:
+                self.istek("Runtime.evaluate", {"expression": "window.__oaGL && (window.__oaGL.aktif = 0)", "returnByValue": True})
+            except Exception:
+                pass
             if getattr(self, "_yokla_yayin", False):
                 self._yokla_yayin = False
                 self.yayin_kapat()
@@ -767,6 +854,19 @@ class ArkaPlanGonderici:
             b = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";JSON.stringify(window.__oaCubukBolge())",
                                                  "returnByValue": True})
             bolge = json.loads(b["result"]["value"])
+            if self._ibre_kanal == "gl":
+                # çizim döngüsünden okuyan yol: sayfa içinde bekle, ibre yeşile girerken dön, hemen bas
+                self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaGLIzle(" + json.dumps(bolge) + ", 5000)",
+                                                "returnByValue": True})
+                u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaGLBekle(15)",
+                                                     "awaitPromise": True, "returnByValue": True})
+                o = (u.get("result") or {}).get("value") or {}
+                if o.get("ok"):
+                    self.tus(tus, True)
+                    time.sleep(0.03)
+                    self.tus(tus, False)
+                self.istek("Runtime.evaluate", {"expression": "window.__oaGL && (window.__oaGL.aktif = 0)", "returnByValue": True})
+                return {"ok": bool(o.get("ok")), "gorundu": True, "kanal": "gl", "neden": o.get("neden")}
             bolge["scale"] = 1
             bas = time.monotonic()
             son = None
@@ -1794,7 +1894,7 @@ class OtoAtak:
                                 tk = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tani",
                                                   "cubuk_" + time.strftime("%H%M%S"))
                             o = self.arka.ibre_piksel_bas(tus, 0.4, tk)
-                            kanal = "katman" if o.get("kanal") == "tuval" else "ekran yayını"
+                            kanal = {"tuval": "katman", "gl": "çizim döngüsü"}.get(o.get("kanal"), "ekran yayını")
                             if o.get("ok"):
                                 self.son_tuslar = (self.son_tuslar + [tus + "!"])[-8:]
                                 self.basis_sayisi += 1
