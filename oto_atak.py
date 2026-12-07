@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.21"
+SURUM = "1.1.22"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -629,6 +629,43 @@ class ArkaPlanGonderici:
         except Exception:
             pass
         return ad
+
+    def cubuk_yokla(self) -> bool:
+        """Çubuk ekranda mı? Tek, çok kısa bakış (bekletmez). Ekran yayını gerekirse açık tutulur;
+        izleme bitince cubuk_yokla_bitir() çağrılmalı."""
+        with self._kilit:
+            if not getattr(self, "_yokla_bolge", None):
+                b = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";JSON.stringify(window.__oaCubukBolge())",
+                                                     "returnByValue": True})
+                self._yokla_bolge = json.loads(b["result"]["value"])
+            bolge = self._yokla_bolge
+            if self._ibre_kanal != "ekran":
+                u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaTuvalOku(" + json.dumps(bolge) + ")",
+                                                     "returnByValue": True})
+                o = (u.get("result") or {}).get("value")
+                if o and o.get("ok"):
+                    return True
+                if self._ibre_kanal == "tuval":
+                    return False
+            if not getattr(self, "_yokla_yayin", False):
+                self.yayin_ac()
+                self._yokla_yayin = True
+                self._yokla_no = self._kare_no
+            k = self.yeni_kare(self._yokla_no, 0.02)
+            if not k:
+                return False
+            self._yokla_no = k[3]
+            u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaKareAnaliz('data:image/jpeg;base64," + k[0] + "',"
+                                                 + json.dumps(bolge) + "," + str(self._yayin_boyut[0]) + ")",
+                                                 "awaitPromise": True, "returnByValue": True})
+            return bool(((u.get("result") or {}).get("value") or {}).get("ok"))
+
+    def cubuk_yokla_bitir(self) -> None:
+        with self._kilit:
+            if getattr(self, "_yokla_yayin", False):
+                self._yokla_yayin = False
+                self.yayin_kapat()
+            self._yokla_bolge = None
 
     def ibre_piksel_bas(self, tus: str, bekle: float = 1.5, tani_klasor: str = "") -> dict:
         """Çubuğu ekran görüntüsünden izler: önce `bekle` sn içinde çubuğun çıkmasını bekler,
@@ -1652,36 +1689,51 @@ class OtoAtak:
                 self._sonraki["iksir"] = time.monotonic() + float(a["iksir_bekleme"])
                 continue
 
-            # 2-piksel) çubuk açık (yuva "qte-slot") ya da ibreli beceriye az önce basıldı:
-            #           çubuğu ekran görüntüsünden izle, ibre yeşile girerken bas
-            # ("qte-slot" sınıfı bu beceride hep duruyor; çubuğun açık olduğunu göstermiyor, kullanılmaz)
-            if (a.get("ibre_aktif", True) and self.arka is not None and not self._hud.get("ibre")
-                    and self._ibre_izle and time.monotonic() < self._ibre_izle):
-                tus = tus_adi(a.get("ibre_tus") or self._son_beceri or "4")
-                self._ibre_izle = 0.0
-                try:
-                    tk = ""
-                    if self._ibre_tani_sayi < 2:      # ilk 2 çubuk: görüntüleri kaydet
-                        self._ibre_tani_sayi += 1
-                        tk = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tani",
-                                          "cubuk_" + time.strftime("%H%M%S"))
-                    t_bas = time.monotonic()
-                    o = self.arka.ibre_piksel_bas(tus, 1.5, tk)   # çubuk becerinin animasyonundan sonra çıkabiliyor
-                    if o.get("ok"):
-                        self.son_tuslar = (self.son_tuslar + [tus + "!"])[-8:]
-                        self.basis_sayisi += 1
-                        self._ibre_isabet += 1
-                        self.log("İbreli çubuk: %s yeşilde basıldı (çubuk %.1f sn'de çıktı, %s)." % (
-                            tus, o.get("cikis", 0), "katman" if o.get("kanal") == "tuval" else "ekran yayını"))
-                    elif o.get("gorundu"):
-                        self.son_tuslar = (self.son_tuslar + ["(ibre kaçtı)"])[-8:]
-                        self.log("İbreli çubuk görüldü ama yeşil yakalanamadı (%s)." % ("katman" if o.get("kanal") == "tuval" else "ekran yayını"))
-                    else:
-                        self.log("İbreli çubuk 1,5 sn içinde görülmedi (beceri boşa gitmiş olabilir).")
-                except Exception:
-                    pass
-                self._hud_zaman = 0.0
-                continue
+            # 2-piksel) ibreli beceriye az önce basıldı: saldırıyı durdurmadan her turda çubuğa kısa bir bakış at.
+            #           Çubuk görününce yalnızca ibre yeşile gelene kadar bekle ve bas.
+            if self._ibre_izle and self.arka is not None:
+                if not a.get("ibre_aktif", True) or time.monotonic() >= self._ibre_izle:
+                    if time.monotonic() >= self._ibre_izle:
+                        self.log("İbreli çubuk 1,6 sn içinde görülmedi (beceri boşa gitmiş olabilir).")
+                    self._ibre_izle = 0.0
+                    try:
+                        self.arka.cubuk_yokla_bitir()
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        gorundu = self.arka.cubuk_yokla()
+                    except Exception:
+                        gorundu = False
+                    if gorundu:
+                        tus = tus_adi(a.get("ibre_tus") or self._son_beceri or "4")
+                        cikis = 1.6 - (self._ibre_izle - time.monotonic())
+                        self._ibre_izle = 0.0
+                        try:
+                            tk = ""
+                            if self._ibre_tani_sayi < 2:      # ilk 2 çubuk: görüntüleri kaydet
+                                self._ibre_tani_sayi += 1
+                                tk = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tani",
+                                                  "cubuk_" + time.strftime("%H%M%S"))
+                            o = self.arka.ibre_piksel_bas(tus, 0.4, tk)
+                            kanal = "katman" if o.get("kanal") == "tuval" else "ekran yayını"
+                            if o.get("ok"):
+                                self.son_tuslar = (self.son_tuslar + [tus + "!"])[-8:]
+                                self.basis_sayisi += 1
+                                self._ibre_isabet += 1
+                                self.log("İbreli çubuk: %s yeşilde basıldı (çubuk %.1f sn'de çıktı, %s)." % (tus, cikis, kanal))
+                            else:
+                                self.son_tuslar = (self.son_tuslar + ["(ibre kaçtı)"])[-8:]
+                                self.log("İbreli çubuk görüldü ama yeşil yakalanamadı (%s)." % kanal)
+                        except Exception as e:
+                            self.log("İbreli çubuk hatası: %r" % e)
+                        finally:
+                            try:
+                                self.arka.cubuk_yokla_bitir()     # açık yayın zamanlamaya devredildi, şimdi kapat
+                            except Exception:
+                                pass
+                        self._hud_zaman = 0.0
+                        continue
 
             # 2a) çubuk yazısı var ama yeşil/ibre bulunamıyor: tanı kaydı al (oturum başına en çok 2)
             if (self.arka is not None and self._hud.get("ibre_yazi") and not self._hud.get("ibre")
