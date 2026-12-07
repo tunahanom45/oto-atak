@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.2.1"
+SURUM = "1.2.2"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -252,7 +252,7 @@ HUD_JS = r"""(() => {
 
 # İbreli hasar çubuğu: panel "İbre yeşildeyken bas" yazısının olduğu kutu; içinde yeşil bölge ve ince ibre var.
 IBRE_JS = r"""
-if (!window.__oaIbreBul) {
+{   // her çağrıda yeniden tanımlanır: oyun sayfası açıkken program güncellenirse eski kod kalmasın
   const yesilMi = el => { const m = getComputedStyle(el).backgroundColor.match(/\d+(\.\d+)?/g);
     if (!m) return false; const [r, g, b, a] = m.map(Number);
     return (a === undefined || a > 0.3) && g > 120 && g > r + 40 && g > b + 30; };
@@ -1068,7 +1068,7 @@ class ArkaPlanGonderici:
 # Mini harita karakterle birlikte kayar (ok ortada sabit, harita yönü dönmez). İki görüntü arasındaki kayma
 # ölçülerek konum bulunur; kayıtta saklanan harita parçalarıyla karşılaştırılarak kayma (sapma) düzeltilir.
 NAV_JS = r"""
-if (!window.__oaNav) window.__oaNav = (() => {
+if (!window.__oaNav || window.__oaNavSurum !== '__SURUM__') { window.__oaNavSurum = '__SURUM__'; window.__oaNav = (() => {
   const N = 75;
   let off = document.createElement('canvas'); off.width = N; off.height = N;
   let cx = off.getContext('2d', {willReadFrequently: true});
@@ -1175,8 +1175,8 @@ if (!window.__oaNav) window.__oaNav = (() => {
       return {ok: true, x: S.x, y: S.y, hata: en.b.hata};
     },
   };
-})();
-"""
+})(); }
+""".replace("__SURUM__", SURUM)
 
 
 class Navigasyon:
@@ -1288,6 +1288,8 @@ class OtoAtak:
         self._son_beceri = ""            # en son basılan beceri tuşu (ibreli çubuğu o açar)
         self._ibre_izle = 0.0            # bu zamana kadar çubuğu ekran görüntüsünden izle
         self._gorulmedi_tani = 0
+        self._gorulmedi_ust_uste = 0     # üst üste görülmeyen çubuk sayısı
+        self._ibre_kapali = False        # 3 kez görülmezse bu oturumda çubuk izlenmez
         self._ibre_isabet = 0
         self._ibre_tani_sayi = 0         # çubuk yazısı görülüp ibre bulunamazsa kendiliğinden tanı (en çok 2)
         self.kaydediyor = False          # rota kaydı (F6)
@@ -1873,7 +1875,12 @@ class OtoAtak:
             if self._ibre_izle and self.arka is not None:
                 if not a.get("ibre_aktif", True) or time.monotonic() >= self._ibre_izle:
                     if time.monotonic() >= self._ibre_izle:
+                        self._gorulmedi_ust_uste += 1
                         self.log("İbreli çubuk 1,6 sn içinde görülmedi (beceri boşa gitmiş olabilir).")
+                        if self._gorulmedi_ust_uste >= 3 and not self._ibre_kapali:
+                            self._ibre_kapali = True
+                            self.log("Çubuk üst üste 3 kez görülemedi: bu oturumda çubuk izlenmeyecek, "
+                                     "4 diğer beceriler gibi kullanılacak.")
                         if self._gorulmedi_tani < 2:          # ilk 2 sefer: programın neye baktığını kaydet
                             self._gorulmedi_tani += 1
                             try:
@@ -1903,6 +1910,7 @@ class OtoAtak:
                                                   "cubuk_" + time.strftime("%H%M%S"))
                             o = self.arka.ibre_piksel_bas(tus, 0.4, tk)
                             kanal = {"tuval": "katman", "gl": "çizim döngüsü"}.get(o.get("kanal"), "ekran yayını")
+                            self._gorulmedi_ust_uste = 0
                             if o.get("ok"):
                                 self.son_tuslar = (self.son_tuslar + [tus + "!"])[-8:]
                                 self.basis_sayisi += 1
@@ -2015,7 +2023,7 @@ class OtoAtak:
                     if cd[tus_b.upper()] == 0 and simdi >= self._sonraki.get(k + "_cd", 0):
                         self._bas(tus_b)
                         self._son_beceri = tus_b
-                        if tus_b == tus_adi(a.get("ibre_beceri", "4")):
+                        if tus_b == tus_adi(a.get("ibre_beceri", "4")) and not self._ibre_kapali:
                             self._ibre_izle = time.monotonic() + 1.6
                         self._sonraki[k + "_cd"] = time.monotonic() + 0.45   # çubuk güncellensin
                         self._tekrar.pop(k, None)
@@ -2027,7 +2035,7 @@ class OtoAtak:
                     tus = tus_adi(b["tus"])
                     self._bas(tus)
                     self._son_beceri = tus
-                    if tus == tus_adi(a.get("ibre_beceri", "4")):
+                    if tus == tus_adi(a.get("ibre_beceri", "4")) and not self._ibre_kapali:
                         self._ibre_izle = time.monotonic() + 1.6
                     self._sonraki[k] = simdi + float(b["bekleme"]) + random.uniform(0.02, 0.08)
                     n = min(1, int(a.get("beceri_tekrar", 1)))   # çok tekrar döngüyü yavaşlatıyordu
