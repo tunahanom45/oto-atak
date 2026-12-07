@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.22"
+SURUM = "1.1.23"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -655,10 +655,46 @@ class ArkaPlanGonderici:
             if not k:
                 return False
             self._yokla_no = k[3]
+            self._yokla_son = k[0]
             u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaKareAnaliz('data:image/jpeg;base64," + k[0] + "',"
                                                  + json.dumps(bolge) + "," + str(self._yayin_boyut[0]) + ")",
                                                  "awaitPromise": True, "returnByValue": True})
             return bool(((u.get("result") or {}).get("value") or {}).get("ok"))
+
+    def cubuk_tani(self, klasor: str) -> str:
+        """Çubuk görülmediğinde: programın baktığı bölgeyi ve tam ekranı kaydet."""
+        import base64
+        os.makedirs(klasor, exist_ok=True)
+        ad = time.strftime("%H%M%S")
+        bolge = getattr(self, "_yokla_bolge", None) or {}
+        jpg = getattr(self, "_yokla_son", None)
+        gen = self._yayin_boyut[0]
+        if not jpg:
+            kare = self.tek_kare(1.0)
+            if kare:
+                jpg, gen = kare
+        bilgi = {"bolge": bolge, "kanal": self._ibre_kanal, "yayin_boyut": self._yayin_boyut}
+        try:
+            v = self.istek("Runtime.evaluate", {"expression": "JSON.stringify({W: innerWidth, H: innerHeight, dpr: devicePixelRatio})",
+                                                 "returnByValue": True})
+            bilgi["sayfa"] = json.loads(v["result"]["value"])
+            if bolge:
+                u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";JSON.stringify(window.__oaTuvalOku(" + json.dumps(bolge) + "))",
+                                                     "returnByValue": True})
+                bilgi["katman_sonuc"] = (u.get("result") or {}).get("value")
+        except Exception as e:
+            bilgi["hata"] = repr(e)
+        with open(os.path.join(klasor, f"gorulmedi_{ad}.json"), "w", encoding="utf-8") as f:
+            json.dump(bilgi, f, ensure_ascii=False, indent=1)
+        if jpg:
+            with open(os.path.join(klasor, f"gorulmedi_{ad}_ekran.jpg"), "wb") as f:
+                f.write(base64.b64decode(jpg))
+            if bolge:
+                png = self.kirp_png(jpg, bolge, gen)
+                if png:
+                    with open(os.path.join(klasor, f"gorulmedi_{ad}_bolge.png"), "wb") as f:
+                        f.write(png)
+        return ad
 
     def cubuk_yokla_bitir(self) -> None:
         with self._kilit:
@@ -1109,6 +1145,7 @@ class OtoAtak:
         self.yuruyor = False             # yürüme tuşları basılıyken True
         self._son_beceri = ""            # en son basılan beceri tuşu (ibreli çubuğu o açar)
         self._ibre_izle = 0.0            # bu zamana kadar çubuğu ekran görüntüsünden izle
+        self._gorulmedi_tani = 0
         self._ibre_isabet = 0
         self._ibre_tani_sayi = 0         # çubuk yazısı görülüp ibre bulunamazsa kendiliğinden tanı (en çok 2)
         self.kaydediyor = False          # rota kaydı (F6)
@@ -1695,6 +1732,13 @@ class OtoAtak:
                 if not a.get("ibre_aktif", True) or time.monotonic() >= self._ibre_izle:
                     if time.monotonic() >= self._ibre_izle:
                         self.log("İbreli çubuk 1,6 sn içinde görülmedi (beceri boşa gitmiş olabilir).")
+                        if self._gorulmedi_tani < 2:          # ilk 2 sefer: programın neye baktığını kaydet
+                            self._gorulmedi_tani += 1
+                            try:
+                                ad = self.arka.cubuk_tani(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tani"))
+                                self.log("Tanı kaydedildi: tani/gorulmedi_%s (bana gönderebilirsin)." % ad)
+                            except Exception as e:
+                                self.log("Tanı kaydedilemedi: %r" % e)
                     self._ibre_izle = 0.0
                     try:
                         self.arka.cubuk_yokla_bitir()
