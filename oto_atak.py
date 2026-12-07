@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.2.8"
+SURUM = "1.2.9"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -315,48 +315,52 @@ IBRE_JS = r"""
       liste.push(kayit);
     }
     const once = window.__oaIbreOnce; window.__oaIbreOnce = {kok, liste, t: performance.now()};
-    let ix = null;
+    let ix = null, kaynak = '';
     if (once && once.kok === kok && once.liste.length === liste.length) {
       // 1) yeri değişen dar öğe
       for (let i = 0; i < liste.length && ix === null; i++) { const a = liste[i], o = once.liste[i];
         if (a.e !== o.e || a.e === kutu.el || a.w > izGen * 0.3) continue;
-        if (Math.abs(a.x - o.x) > 0.4) ix = a.x; }
+        if (Math.abs(a.w - o.w) > 0.5) continue;          // genişliği değişen: süre şeridi, ibre değil
+        if (Math.abs(a.x - o.x) > 0.4) { ix = a.x; kaynak = 'öğe ' + (a.e.tagName + '.' + String(a.e.className || '').split(' ')[0]).slice(0, 24); } }
       // 2) ::before/::after parçası kayıyor
       for (let i = 0; i < liste.length && ix === null; i++) { const a = liste[i], o = once.liste[i];
         if (!a.ps || !o.ps || (a.ps.left === o.ps.left && a.ps.tr === o.ps.tr)) continue;
         let x = a.l + (parseFloat(a.ps.left) || 0);
         const m = /matrix\(([^)]+)\)/.exec(a.ps.tr || ''); if (m) x += parseFloat(m[1].split(',')[4]) || 0;
         if (/%$/.test(a.ps.left)) x = a.l + parseFloat(a.ps.left) / 100 * liste[i].e.getBoundingClientRect().width;
-        ix = x + a.ps.w / 2; }
+        ix = x + a.ps.w / 2; kaynak = 'parça ' + a.ps.ad; }
       // 3) satır içi stildeki sayı değişiyor (ör. left: 43%, --x: 0.43, transform: translateX(120px))
       for (let i = 0; i < liste.length && ix === null; i++) { const a = liste[i], o = once.liste[i];
         if (a.sty === o.sty || a.e === kutu.el) continue;
-        const sayi = /(-?[\d.]+)(%|px)?/.exec(a.sty.replace(/[a-z-]*(color|opacity)[^;]*;?/gi, '')); if (!sayi) continue;
+        // yalnızca konum bildiren değerler (left, translate, --değişken); genişlik/renk değişimi sayılmaz
+        const yeni_ = a.sty.split(';').filter(x => !o.sty.split(';').includes(x)).join(';');
+        const sayi = /(?:left|translatex?\(|--[\w-]+)\s*:?\s*(-?[\d.]+)(%|px)?/i.exec(yeni_); if (!sayi) continue;
         const v = parseFloat(sayi[1]), br = sayi[2];
         const er = a.e.getBoundingClientRect();
         if (br === '%') ix = er.left + v / 100 * er.width;
         else if (br === 'px') ix = er.left + v;
         else if (v >= 0 && v <= 1) ix = er.left + v * er.width;
-        else if (v > 1 && v <= 100) ix = er.left + v / 100 * er.width; }
+        else if (v > 1 && v <= 100) ix = er.left + v / 100 * er.width;
+        if (ix !== null) kaynak = 'stil ' + sayi[0].slice(0, 16); }
     }
     // 4) değişiklik görülmediyse: ince ::before/::after parçası (yeri hesaplanabilir)
     if (ix === null) for (const a of liste) {
       if (!a.ps || !(a.ps.w > 0 && a.ps.w <= 16) || !/px$/.test(a.ps.left)) continue;
       let x = a.l + parseFloat(a.ps.left); const m = /matrix\(([^)]+)\)/.exec(a.ps.tr || ''); if (m) x += parseFloat(m[1].split(',')[4]) || 0;
-      ix = x + a.ps.w / 2; break; }
+      ix = x + a.ps.w / 2; kaynak = 'sabit parça'; break; }
     // 5) aynı karede ikinci bakış: az önce bulunan yer
-    if (ix === null && window.__oaIbreSon && performance.now() - window.__oaIbreSon.t < 12) ix = window.__oaIbreSon.x;
+    if (ix === null && window.__oaIbreSon && performance.now() - window.__oaIbreSon.t < 12) { ix = window.__oaIbreSon.x; kaynak = window.__oaIbreSon.k; }
     // 6) eski yol: aynı hizada ince, yeşil olmayan öğe
     if (ix === null) for (const a of liste) {
       if (a.e === kutu.el || a.e.contains(kutu.el)) continue;
       const r = a.e.getBoundingClientRect();
-      if (r.width > 0 && r.width <= 16 && r.height >= kutu.height * 0.6 && Math.abs((r.top + r.bottom) / 2 - orta) < Math.max(kutu.height, 10) && !yesilMi(a.e)) { ix = a.x; break; }
+      if (r.width > 0 && r.width <= 16 && r.height >= kutu.height * 0.6 && Math.abs((r.top + r.bottom) / 2 - orta) < Math.max(kutu.height, 10) && !yesilMi(a.e)) { ix = a.x; kaynak = 'ince öğe'; break; }
     }
-    if (ix !== null) window.__oaIbreSon = {x: ix, t: performance.now()};
+    if (ix !== null) window.__oaIbreSon = {x: ix, t: performance.now(), k: kaynak};
     if (ix === null) return {ok: false, yesil: true, yl: kutu.left, yr: kutu.right};
     let tus = '';
     if (yazi) for (const e of yazi.querySelectorAll('*')) { const t = (e.textContent || '').trim(); if (t.length === 1 && !e.childElementCount) { tus = t; break; } }
-    return {ok: true, x: ix, yl: kutu.left, yr: kutu.right, tus};
+    return {ok: true, x: ix, yl: kutu.left, yr: kutu.right, tus, kaynak};
   };
   // mesaj kutusu özeti için: sayfada ne görülüyor (+ ibre yoksa çubuğun yapısı)
   window.__oaSayfaOzet = () => { const y = window.__oaIbreYaziBul(), b = window.__oaIbreBul();
@@ -568,14 +572,17 @@ IBRE_JS = r"""
   });
   // ibre yeşilin ortasına girince (hızına göre biraz önceden) döner
   window.__oaIbreBekle = (gecikme) => new Promise(res => {
-    const t0 = performance.now(); let son = null;
+    const t0 = performance.now(); let son = null, kayip = 0, kare = 0, ilk = null, enAz = 1e9, enCok = -1e9;
     const adim = () => {
-      const s = window.__oaIbreBul(), n = performance.now();
-      if (!s || !s.ok) return res({ok: false, neden: 'kapandı'});
+      const s = window.__oaIbreBul(), n = performance.now(); kare++;
+      const bilgi = () => ({kare, kaynak: ilk && ilk.kaynak, yl: ilk && Math.round(ilk.yl), yr: ilk && Math.round(ilk.yr),
+        xmin: Math.round(enAz), xmax: Math.round(enCok)});
+      if (!s || !s.ok) { if (++kayip > 20) return res(Object.assign({ok: false, neden: 'ibre kayboldu'}, bilgi())); requestAnimationFrame(adim); return; }
+      kayip = 0; if (!ilk) ilk = s; enAz = Math.min(enAz, s.x); enCok = Math.max(enCok, s.x);
       let v = 0; if (son && n > son.t) v = (s.x - son.x) / (n - son.t); son = {x: s.x, t: n};
       const tahmin = s.x + v * gecikme, pay = (s.yr - s.yl) * 0.2;
-      if (tahmin > s.yl + pay && tahmin < s.yr - pay && s.x > s.yl && s.x < s.yr) return res({ok: true, tus: s.tus});
-      if (n - t0 > 4000) return res({ok: false, neden: 'süre'});
+      if (tahmin > s.yl + pay && tahmin < s.yr - pay && s.x > s.yl && s.x < s.yr) return res(Object.assign({ok: true, tus: s.tus}, bilgi()));
+      if (n - t0 > 4000) return res(Object.assign({ok: false, neden: 'ibre yeşile girmedi'}, bilgi()));
       requestAnimationFrame(adim);
     };
     adim();
@@ -979,7 +986,8 @@ class ArkaPlanGonderici:
                     self.tus(tus, True)
                     time.sleep(0.03)
                     self.tus(tus, False)
-                return {"ok": bool(o.get("ok")), "gorundu": True, "kanal": "dom", "neden": o.get("neden")}
+                o.update({"gorundu": True, "kanal": "dom", "ok": bool(o.get("ok"))})
+                return o
             if self._ibre_kanal == "gl":
                 # çizim döngüsünden okuyan yol: sayfa içinde bekle, ibre yeşile girerken dön, hemen bas
                 self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";window.__oaGLIzle(" + json.dumps(bolge) + ", 5000)",
@@ -2062,7 +2070,7 @@ class OtoAtak:
                                 tk = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tani",
                                                   "cubuk_" + time.strftime("%H%M%S"))
                             o = self.arka.ibre_piksel_bas(tus, 0.4, tk)
-                            kanal = {"tuval": "katman", "gl": "çizim döngüsü"}.get(o.get("kanal"), "ekran yayını")
+                            kanal = {"tuval": "katman", "gl": "çizim döngüsü", "dom": "sayfa öğesi"}.get(o.get("kanal"), "ekran yayını")
                             self._gorulmedi_ust_uste = 0
                             if o.get("ok"):
                                 self.son_tuslar = (self.son_tuslar + [tus + "!"])[-8:]
@@ -2071,7 +2079,12 @@ class OtoAtak:
                                 self.log("İbreli çubuk: %s yeşilde basıldı (çubuk %.1f sn'de çıktı, %s)." % (tus, cikis, kanal), rutin=True)
                             else:
                                 self.son_tuslar = (self.son_tuslar + ["(ibre kaçtı)"])[-8:]
-                                self.log("İbreli çubuk görüldü ama yeşil yakalanamadı (%s)." % kanal, rutin=True)
+                                self._kacan = getattr(self, "_kacan", 0) + 1
+                                ay = ""
+                                if o.get("kanal") == "dom":
+                                    ay = " · neden: %s · ibre kaynağı: %s · yeşil %s–%s · ibre %s–%s · %s kare" % (
+                                        o.get("neden"), o.get("kaynak") or "?", o.get("yl"), o.get("yr"), o.get("xmin"), o.get("xmax"), o.get("kare"))
+                                self.log("İbreli çubuk görüldü ama yeşil yakalanamadı (%s)%s." % (kanal, ay), rutin=self._kacan > 3)
                         except Exception as e:
                             self.log("İbreli çubuk hatası: %r" % e)
                         finally:
