@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.2.2"
+SURUM = "1.2.3"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1764,8 +1764,11 @@ class OtoAtak:
         self.log("Başladı · %s modu." % ("ARKA PLAN" if self.arka is not None else "ÖN PLAN (tuşlar öndeki pencereye gider)"))
         return True
 
-    def log(self, t: str) -> None:
-        """Pencerenin mesaj kutusuna saatli satır ekler."""
+    def log(self, t: str, rutin: bool = False) -> None:
+        """Pencerenin mesaj kutusuna saatli satır ekler. Rutin olaylar (iksir, çubuk yakalandı vb.) yazılmaz;
+        kutuda yalnızca başlama/durma, hatalar ve önemli olaylar görünür."""
+        if rutin:
+            return
         self.mesajlar.append(time.strftime("%H:%M:%S ") + t)
         self.mesaj_no += 1
         if len(self.mesajlar) > 300:
@@ -1817,7 +1820,7 @@ class OtoAtak:
                 d = self.arka.dirilis_bul()
                 if d.get("ok"):
                     self.arka.tikla(d["x"], d["y"])
-                    self.log("'%s' düğmesine basıldı." % d.get("yazi", ""))
+                    self.log("'%s' düğmesine basıldı." % d.get("yazi", ""), rutin=True)
                     time.sleep(2.0)
                 elif not dugmeler_yazildi:
                     dugmeler_yazildi = True
@@ -1866,7 +1869,7 @@ class OtoAtak:
             # 2) iksir
             if a["iksir_aktif"] and can is not None and can < float(a["iksir_yuzde"]) and simdi >= self._sonraki["iksir"]:
                 self._bas(tus_adi(a["iksir_tus"]))
-                self.log("İksir içildi (can %%%d)." % can)
+                self.log("İksir içildi (can %%%d)." % can, rutin=True)
                 self._sonraki["iksir"] = time.monotonic() + float(a["iksir_bekleme"])
                 continue
 
@@ -1876,7 +1879,7 @@ class OtoAtak:
                 if not a.get("ibre_aktif", True) or time.monotonic() >= self._ibre_izle:
                     if time.monotonic() >= self._ibre_izle:
                         self._gorulmedi_ust_uste += 1
-                        self.log("İbreli çubuk 1,6 sn içinde görülmedi (beceri boşa gitmiş olabilir).")
+                        self.log("İbreli çubuk 1,6 sn içinde görülmedi (beceri boşa gitmiş olabilir).", rutin=True)
                         if self._gorulmedi_ust_uste >= 3 and not self._ibre_kapali:
                             self._ibre_kapali = True
                             self.log("Çubuk üst üste 3 kez görülemedi: bu oturumda çubuk izlenmeyecek, "
@@ -1885,7 +1888,7 @@ class OtoAtak:
                             self._gorulmedi_tani += 1
                             try:
                                 ad = self.arka.cubuk_tani(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tani"))
-                                self.log("Tanı kaydedildi: tani/gorulmedi_%s (bana gönderebilirsin)." % ad)
+                                self.log("Tanı kaydedildi: tani/gorulmedi_%s (bana gönderebilirsin)." % ad, rutin=True)
                             except Exception as e:
                                 self.log("Tanı kaydedilemedi: %r" % e)
                     self._ibre_izle = 0.0
@@ -1915,10 +1918,10 @@ class OtoAtak:
                                 self.son_tuslar = (self.son_tuslar + [tus + "!"])[-8:]
                                 self.basis_sayisi += 1
                                 self._ibre_isabet += 1
-                                self.log("İbreli çubuk: %s yeşilde basıldı (çubuk %.1f sn'de çıktı, %s)." % (tus, cikis, kanal))
+                                self.log("İbreli çubuk: %s yeşilde basıldı (çubuk %.1f sn'de çıktı, %s)." % (tus, cikis, kanal), rutin=True)
                             else:
                                 self.son_tuslar = (self.son_tuslar + ["(ibre kaçtı)"])[-8:]
-                                self.log("İbreli çubuk görüldü ama yeşil yakalanamadı (%s)." % kanal)
+                                self.log("İbreli çubuk görüldü ama yeşil yakalanamadı (%s)." % kanal, rutin=True)
                         except Exception as e:
                             self.log("İbreli çubuk hatası: %r" % e)
                         finally:
