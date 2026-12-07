@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.2.12"
+SURUM = "1.3.0"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -82,6 +82,7 @@ def kendini_guncelle() -> bool:
 
 
 AYAR_DOSYA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_ayar.json")
+BOSS_DOSYA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_bosslar.json")
 ROTA_DOSYA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_rota.json")   # mini harita rotası
 
 VARSAYILAN = {
@@ -121,6 +122,8 @@ VARSAYILAN = {
     "tus_arasi": 0.12,
     "beceri_tekrar": 1,            # beceriye bastıktan sonra kaç kez daha bassın (oyun ilk basışı kaçırırsa)
     "rastgele": 0.15,
+    "boss_uyari": True,            # boss doğmadan önce ses + mesaj
+    "boss_uyari_dk": 5.0,          # kaç dakika önce uyarsın
 }
 
 
@@ -141,6 +144,9 @@ def ayar_yukle() -> dict:
     for g in a.get("guclendirmeler", []):
         if g.get("tus") == "7" and not g.get("aktif"):
             g["tus"] = "9" if all(x.get("tus") != "9" for x in a["guclendirmeler"]) else "0"
+    if not a.get("_ibre_kapatildi"):          # ibreli çubuk denemesi bırakıldı: kapalı başlasın
+        a["ibre_aktif"] = False
+        a["_ibre_kapatildi"] = True
     if float(a.get("tus_arasi", 0)) == 0.35:
         a["tus_arasi"] = 0.12
     return a
@@ -620,6 +626,41 @@ DIRIL_JS = r"""(() => {
   const d = [...document.querySelectorAll('button')].filter(b => gorunur(b)).map(b => (b.innerText || '').trim()).filter(Boolean);
   return JSON.stringify({ok: false, dugmeler: [...new Set(d)].slice(0, 10)});
 })()"""
+
+
+# Oyundaki "Bosslar" penceresi (ve sağ üstteki Dünya Boss'u sayacı): her satırın adı, seviyesi, yeri, kalan süresi
+BOSS_JS = r"""
+(() => {
+  const sure = t => { const p = t.split(':').map(Number); return p.reduce((a, b) => a * 60 + b, 0); };
+  const ady = [];
+  for (const el of document.querySelectorAll('div,li,section,article,button,a')) {
+    const t = el.innerText || ''; if (t.length > 300 || !/Sv\.\s*\d+/.test(t)) continue;
+    const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue;
+    if ((t.match(/Sv\./g) || []).length !== 1) continue;
+    ady.push(el);
+  }
+  // her boss için en dıştaki satır (adı, seviyeyi ve süreyi birlikte içeren)
+  const satirlar = ady.filter(e => !ady.some(o => o !== e && o.contains(e)));
+  const liste = [];
+  for (const el of satirlar) {
+    const sat = (el.innerText || '').split('\n').map(x => x.trim()).filter(Boolean);
+    const i = sat.findIndex(x => /Sv\.\s*\d+/.test(x)); if (i < 0) continue;
+    const ad = sat.slice(0, i).filter(x => !/^(git|yol göster)$/i.test(x)).join(' ').replace(/^[^\p{L}\d]+/u, '').trim();
+    if (!ad) continue;
+    const m = /Sv\.\s*(\d+)\s*[·•\-|]?\s*(.*)/.exec(sat[i]);
+    const d = /do[gğ]mas[ıi]na\s*:?\s*((\d+:)?\d+:\d+)/i.exec(el.innerText);
+    liste.push({ad, sv: m ? +m[1] : 0, yer: m ? m[2].trim() : '', kalan: d ? sure(d[1]) : null});
+  }
+  // sağ üstteki "Dünya Boss'u 2:48:09"
+  for (const el of document.querySelectorAll('div,span')) {
+    if (el.childElementCount > 4) continue;
+    const t = (el.innerText || '').replace(/\s+/g, ' ');
+    const d = /Dünya Boss'?u\s*((\d+:)?\d+:\d+)/i.exec(t);
+    if (d && t.length < 40) { liste.push({ad: "Dünya Boss'u", sv: 0, yer: '', kalan: sure(d[1]), dunya: true}); break; }
+  }
+  return JSON.stringify(liste);
+})()
+"""
 
 
 class ArkaPlanGonderici:
@@ -2238,6 +2279,142 @@ class OtoAtak:
             time.sleep(0.02)
 
 
+def sure_yazi(sn) -> str:
+    sn = int(max(0, sn))
+    return "%d:%02d:%02d" % (sn // 3600, sn % 3600 // 60, sn % 60) if sn >= 3600 else "%d:%02d" % (sn // 60, sn % 60)
+
+
+class BossTakip:
+    """Oyundaki Bosslar penceresini arka planda okur; her bossun doğacağı saati kaydeder,
+    öldüğünü görünce yeniden doğma süresini öğrenir, doğmadan önce uyarır. Saldırı açık olmasa da çalışır."""
+
+    def __init__(self, bot):
+        self.bot = bot
+        self.g = None
+        self.son_okuma = 0.0          # en son Bosslar penceresinin okunduğu an
+        self.durum = "Tarayıcı bekleniyor…"
+        self._sonraki_baglanti = 0.0
+        try:
+            with open(BOSS_DOSYA, encoding="utf-8") as f:
+                self.bosslar = json.load(f)
+        except (OSError, ValueError):
+            self.bosslar = {}
+        self._uyarilan = {}
+        threading.Thread(target=self._dongu, daemon=True).start()
+
+    def kaydet(self) -> None:
+        try:
+            with open(BOSS_DOSYA, "w", encoding="utf-8") as f:
+                json.dump(self.bosslar, f, ensure_ascii=False, indent=1)
+        except OSError:
+            pass
+
+    def _dongu(self) -> None:
+        while not self.bot.kapat:
+            try:
+                self._oku()
+            except Exception:
+                if self.g is not None:
+                    try:
+                        self.g.kapat()
+                    except Exception:
+                        pass
+                self.g = None
+                self.durum = "Oyun sekmesine bağlanılamadı (OtoAtak_Tarayici.bat ile açık mı?)"
+            try:
+                self._uyar()
+            except Exception:
+                pass
+            time.sleep(2.0)
+
+    def _oku(self) -> None:
+        if self.g is None:
+            if time.monotonic() < self._sonraki_baglanti:
+                return
+            self._sonraki_baglanti = time.monotonic() + 10
+            g = ArkaPlanGonderici()
+            g.baglan(str(self.bot.ayar.get("sekme_ara", "")).strip())
+            self.g = g
+            self.durum = "Bağlandı. Oyunda Bosslar penceresini aç."
+        u = self.g.istek("Runtime.evaluate", {"expression": BOSS_JS, "returnByValue": True})
+        liste = json.loads((u.get("result") or {}).get("value") or "[]")
+        if not liste:
+            return
+        simdi = time.time()
+        pencere = any(not x.get("dunya") for x in liste)
+        degisti = False
+        for x in liste:
+            b = self.bosslar.setdefault(x["ad"], {"sureler": []})
+            b["sv"], b["yer"] = x.get("sv", 0), x.get("yer", "")
+            onceki_canli, onceki_okuma = b.get("canli"), b.get("okuma", 0)
+            if x["kalan"] is not None:
+                dogus = simdi + x["kalan"]
+                if onceki_canli and simdi - onceki_okuma < 600:
+                    # az önce canlıydı, şimdi geri sayım var: öldü → yeniden doğma süresini öğren
+                    olum = (onceki_okuma + simdi) / 2
+                    b["sureler"] = (b.get("sureler", []) + [round(dogus - olum)])[-10:]
+                    b["olum"] = olum
+                    self.bot.log("%s öldü · %s sonra yeniden doğacak." % (x["ad"], sure_yazi(x["kalan"])))
+                if abs(dogus - (b.get("dogus") or 0)) > 3:
+                    degisti = True
+                b["dogus"], b["canli"] = dogus, False
+            elif not x.get("dunya"):
+                if onceki_canli is False:
+                    b["dogdu"] = simdi
+                    self.bot.log("%s doğdu (%s)." % (x["ad"], b["yer"]))
+                    degisti = True
+                b["canli"] = True
+            b["okuma"] = simdi
+        if pencere:
+            self.son_okuma = simdi
+            self.durum = "Bosslar penceresi okundu: " + time.strftime("%H:%M:%S")
+        if degisti:
+            self.kaydet()
+
+    def _uyar(self) -> None:
+        a = self.bot.ayar
+        if not a.get("boss_uyari", True):
+            return
+        esik = float(a.get("boss_uyari_dk", 5.0)) * 60
+        simdi = time.time()
+        for ad, b in self.bosslar.items():
+            d = b.get("dogus")
+            if not d or b.get("canli"):
+                continue
+            kalan = d - simdi
+            anahtar = (ad, round(d / 30))
+            if 0 < kalan <= esik and self._uyarilan.get(ad) != ("once", anahtar):
+                self._uyarilan[ad] = ("once", anahtar)
+                self.bot.log("%s %s sonra doğuyor (%s)." % (ad, sure_yazi(kalan), b.get("yer", "")))
+                bip(2)
+            elif -60 < kalan <= 0 and self._uyarilan.get(ad) != ("dogdu", anahtar):
+                self._uyarilan[ad] = ("dogdu", anahtar)
+                self.bot.log("%s şimdi doğuyor! (%s)" % (ad, b.get("yer", "")))
+                bip(3)
+
+    def satirlar(self):
+        """Pencere için: (ad, sv, doğuş saati, kalan, öğrenilen süre) — en yakın doğan üstte."""
+        simdi = time.time()
+        out = []
+        for ad, b in self.bosslar.items():
+            sr = sorted(b.get("sureler", []))
+            ogr = sure_yazi(sr[len(sr) // 2]) if sr else "—"
+            if b.get("canli"):
+                out.append((0, ad, b.get("sv") or "", "—", "CANLI", ogr))
+                continue
+            d = b.get("dogus")
+            if not d:
+                continue
+            kalan = d - simdi
+            if kalan > 0:
+                saat = time.strftime("%H:%M" if kalan < 20 * 3600 else "%d.%m %H:%M", time.localtime(d))
+                out.append((kalan, ad, b.get("sv") or "", saat, sure_yazi(kalan), ogr))
+            else:
+                out.append((1e9 + kalan, ad, b.get("sv") or "", time.strftime("%H:%M", time.localtime(d)), "doğmuş olmalı", ogr))
+        out.sort(key=lambda x: x[0])
+        return [x[1:] for x in out]
+
+
 class Pencere:
     def __init__(self, bot: OtoAtak):
         self.bot = bot
@@ -2259,6 +2436,8 @@ class Pencere:
         s2 = ttk.Frame(defter, padding=8)
         defter.add(s1, text="Saldırı")
         defter.add(s2, text="Ek özellikler")
+        s3 = ttk.Frame(defter, padding=8)
+        defter.add(s3, text="Bosslar")
 
         # ---- Saldırı sekmesi
         ttk.Label(s1, text="Tuş").grid(row=0, column=0, sticky="w")
@@ -2345,6 +2524,23 @@ class Pencere:
         self._alan(s2, r, "  Kaç canavar", a, "toplama_sayi", "sayi"); r += 1
         self._alan(s2, r, "  Çekme tuşu", a, "toplama_tus", "tus"); r += 1
         self._alan(s2, r, "  Kaç saniyede bir (sn)", a, "toplama_aralik", "sayi"); r += 1
+
+        # ---- Bosslar sekmesi
+        ttk.Label(s3, text="Oyunda Bosslar penceresini arada bir aç: süreler buraya\nkaydedilir, pencere kapalıyken de geri sayım sürer.",
+                  foreground="#666").grid(row=0, column=0, columnspan=3, sticky="w")
+        self.boss_tablo = ttk.Treeview(s3, columns=("sv", "saat", "kalan", "sure"), height=16)
+        for k, baslik, gen in (("#0", "Boss", 120), ("sv", "Sv", 34), ("saat", "Doğuş", 74), ("kalan", "Kalan", 76), ("sure", "Öğrenilen", 70)):
+            self.boss_tablo.heading(k, text=baslik)
+            self.boss_tablo.column(k, width=gen, anchor="w" if k == "#0" else "center", stretch=False)
+        self.boss_tablo.grid(row=1, column=0, columnspan=3, sticky="nsew", pady=6)
+        self._onay(s3, 2, "Doğmadan önce ses çal ve mesaj yaz", a, "boss_uyari")
+        self._alan(s3, 3, "  Kaç dakika önce", a, "boss_uyari_dk", "sayi")
+        self.boss_durum = ttk.Label(s3, text="", foreground="#264", wraplength=320)
+        self.boss_durum.grid(row=4, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        ttk.Label(s3, text="Öğrenilen: boss öldükten sonra yeniden doğma süresi\n(öldüğü sırada Bosslar penceresi açıksa ölçülür).",
+                  foreground="#888").grid(row=5, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self.takip = BossTakip(bot)
+        self._boss_yenile()
 
         ttk.Button(dis, text="Başlat / Durdur (F7)", command=self.degistir).grid(row=2, column=0, pady=(10, 2), sticky="ew")
         ttk.Label(dis, text="F6: rota kaydı · F9: kapat · Oyuna tıklayıp F7'ye bas", foreground="#666").grid(row=3, column=0)
@@ -2458,6 +2654,23 @@ class Pencere:
         else:
             self.gunluk.config(text="Basılan (%d): %s" % (b.basis_sayisi, " ".join(b.son_tuslar) or "—"), foreground="#246")
         self.kok.after(200, self._gunluk_yenile)
+
+    def _boss_yenile(self) -> None:
+        try:
+            t = self.boss_tablo
+            satirlar = self.takip.satirlar()
+            mevcut = t.get_children()
+            for i, (ad, sv, saat, kalan, sure) in enumerate(satirlar):
+                if i < len(mevcut):
+                    t.item(mevcut[i], text=ad, values=(sv, saat, kalan, sure))
+                else:
+                    t.insert("", "end", text=ad, values=(sv, saat, kalan, sure))
+            for k in mevcut[len(satirlar):]:
+                t.delete(k)
+            self.boss_durum.config(text=self.takip.durum)
+        except Exception:
+            pass
+        self.kok.after(1000, self._boss_yenile)
 
     def degistir(self) -> None:
         if self.bot.kaydediyor:
