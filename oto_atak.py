@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.3.4"
+SURUM = "1.3.5"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -2630,12 +2630,21 @@ class Pencere:
         # ---- Bosslar sekmesi
         ttk.Label(s3, text="Süreler oyunun verisinden okunur; Bosslar penceresini\naçman gerekmez (oyun OtoAtak_Tarayici.bat ile açık olmalı).",
                   foreground="#666").grid(row=0, column=0, columnspan=3, sticky="w")
-        self.boss_tablo = ttk.Treeview(s3, columns=("harita", "sv", "saat", "kalan", "sure"), height=11)
-        for k, baslik, gen in (("#0", "Boss", 112), ("harita", "Harita", 114), ("sv", "Sv", 30), ("saat", "Doğuş", 52),
-                               ("kalan", "Kalan", 70), ("sure", "Doğma süresi", 94)):
+        tk_kutu = ttk.Frame(s3)
+        tk_kutu.grid(row=1, column=0, columnspan=3, sticky="nsew", pady=6)
+        tk_kutu.rowconfigure(0, weight=1)
+        tk_kutu.columnconfigure(0, weight=1)
+        self.boss_tablo = ttk.Treeview(tk_kutu, columns=("harita", "sv", "saat", "kalan", "sure"), height=11)
+        yk = ttk.Scrollbar(tk_kutu, orient="horizontal", command=self.boss_tablo.xview)
+        dk = ttk.Scrollbar(tk_kutu, orient="vertical", command=self.boss_tablo.yview)
+        self.boss_tablo.configure(xscrollcommand=yk.set, yscrollcommand=dk.set)
+        self.boss_tablo.grid(row=0, column=0, sticky="nsew")
+        dk.grid(row=0, column=1, sticky="ns")
+        yk.grid(row=1, column=0, sticky="ew")
+        for k, baslik, gen in (("#0", "Boss", 122), ("harita", "Harita", 128), ("sv", "Sv", 30), ("saat", "Doğuş", 52),
+                               ("kalan", "Kalan", 84), ("sure", "Doğma süresi", 96)):
             self.boss_tablo.heading(k, text=baslik)
             self.boss_tablo.column(k, width=gen, anchor="w" if k == "#0" else "center", stretch=False)
-        self.boss_tablo.grid(row=1, column=0, columnspan=3, sticky="nsew", pady=6)
         s3.rowconfigure(1, weight=1)
         s3.columnconfigure(0, weight=1)
         self._onay(s3, 2, "Doğmadan önce ses çal ve mesaj yaz", a, "boss_uyari")
