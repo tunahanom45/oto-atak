@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.19"
+SURUM = "1.1.20"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -118,7 +118,7 @@ VARSAYILAN = {
     "ibre_beceri": "4",            # ibreli çubuğu açan beceri
     "ibre_tus": "",                # boş = çubuğu açan beceri (son basılan beceri tuşu)
     "tus_arasi": 0.12,
-    "beceri_tekrar": 3,            # beceriye bastıktan sonra kaç kez daha bassın (oyun ilk basışı kaçırırsa)
+    "beceri_tekrar": 1,            # beceriye bastıktan sonra kaç kez daha bassın (oyun ilk basışı kaçırırsa)
     "rastgele": 0.15,
 }
 
@@ -1055,7 +1055,8 @@ class OtoAtak:
     def _bas(self, ad: str) -> None:
         self.son_tuslar = (self.son_tuslar + [ad])[-8:]
         self.basis_sayisi += 1
-        sure = random.uniform(0.06, 0.09)   # en az 2 kare basılı (oyun 30 FPS bile olsa görsün)
+        # basılı tutma: arka planda tuş olay olarak gider, ~2 kare yeter; ön planda (Windows klavyesi) daha uzun
+        sure = random.uniform(0.035, 0.05) if self.arka is not None else random.uniform(0.06, 0.09)
         if self.arka is not None:
             try:
                 self.arka.tus(ad, True)
@@ -1578,7 +1579,7 @@ class OtoAtak:
                         self._ibre_tani_sayi += 1
                         tk = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tani",
                                           "cubuk_" + time.strftime("%H%M%S"))
-                    o = self.arka.ibre_piksel_bas(tus, 1.5, tk)
+                    o = self.arka.ibre_piksel_bas(tus, 0.7, tk)   # çubuk 0,7 sn'de çıkmazsa beceri boşa gitmiştir
                     if o.get("ok"):
                         self.son_tuslar = (self.son_tuslar + [tus + "!"])[-8:]
                         self.basis_sayisi += 1
@@ -1685,7 +1686,7 @@ class OtoAtak:
                         self._bas(tus_b)
                         self._son_beceri = tus_b
                         if tus_b == tus_adi(a.get("ibre_beceri", "4")):
-                            self._ibre_izle = time.monotonic() + 1.5
+                            self._ibre_izle = time.monotonic() + 0.8
                         self._sonraki[k + "_cd"] = time.monotonic() + 0.45   # çubuk güncellensin
                         self._tekrar.pop(k, None)
                         self._hud_zaman = 0.0
@@ -1697,9 +1698,9 @@ class OtoAtak:
                     self._bas(tus)
                     self._son_beceri = tus
                     if tus == tus_adi(a.get("ibre_beceri", "4")):
-                        self._ibre_izle = time.monotonic() + 1.5
+                        self._ibre_izle = time.monotonic() + 0.8
                     self._sonraki[k] = simdi + float(b["bekleme"]) + random.uniform(0.02, 0.08)
-                    n = int(a.get("beceri_tekrar", 3))
+                    n = min(1, int(a.get("beceri_tekrar", 1)))   # çok tekrar döngüyü yavaşlatıyordu
                     if n > 0:
                         t0 = time.monotonic()
                         self._tekrar[k] = (tus, [t0 + 0.4 * (j + 1) for j in range(n)])
