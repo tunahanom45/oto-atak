@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.2.3"
+SURUM = "1.2.4"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1287,11 +1287,11 @@ class OtoAtak:
         self.yuruyor = False             # yürüme tuşları basılıyken True
         self._son_beceri = ""            # en son basılan beceri tuşu (ibreli çubuğu o açar)
         self._ibre_izle = 0.0            # bu zamana kadar çubuğu ekran görüntüsünden izle
-        self._gorulmedi_tani = 0
+        self._gorulmedi_tani = 2          # kendiliğinden tanı kaydı kapalı (yalnızca F5 ile)
         self._gorulmedi_ust_uste = 0     # üst üste görülmeyen çubuk sayısı
         self._ibre_kapali = False        # 3 kez görülmezse bu oturumda çubuk izlenmez
         self._ibre_isabet = 0
-        self._ibre_tani_sayi = 0         # çubuk yazısı görülüp ibre bulunamazsa kendiliğinden tanı (en çok 2)
+        self._ibre_tani_sayi = 2         # kendiliğinden tanı kaydı kapalı (yalnızca F5 ile)         # çubuk yazısı görülüp ibre bulunamazsa kendiliğinden tanı (en çok 2)
         self.kaydediyor = False          # rota kaydı (F6)
         self._kayit = []
         self._kayit_durum = ""
