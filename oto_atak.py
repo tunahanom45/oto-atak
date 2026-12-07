@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.3.6"
+SURUM = "1.3.7"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -2334,6 +2334,7 @@ class BossTakip:
         except (OSError, ValueError):
             self.bosslar = {}
         self._uyarilan = {}
+        self.bildirimler = []          # (başlık, metin): pencere ayrı bir uyarı kutusu olarak gösterir
         self._yer = {}                 # pencereden okunan yer adları (bağlantı verisinde yalnızca harita kimliği var)
         self._ag_zaman = 0.0           # bağlantıdan en son boss listesi alındığı an
         self._ag_son = None
@@ -2405,14 +2406,14 @@ class BossTakip:
                     olum = (onceki_okuma + simdi) / 2
                     b["sureler"] = (b.get("sureler", []) + [round(dogus - olum)])[-10:]
                     b["olum"] = olum
-                    self.bot.log("%s öldü · %s sonra yeniden doğacak." % (x["ad"], sure_yazi(x["kalan"])))
+                    self.bot.log("%s öldü · %s sonra yeniden doğacak." % (x["ad"], sure_yazi(x["kalan"])), rutin=True)
                 if abs(dogus - (b.get("dogus") or 0)) > 3:
                     degisti = True
                 b["dogus"], b["canli"] = dogus, False
             elif not x.get("dunya"):
                 if onceki_canli is False:
                     b["dogdu"] = simdi
-                    self.bot.log("%s doğdu (%s)." % (x["ad"], b["yer"]))
+                    self.bot.log("%s doğdu (%s)." % (x["ad"], b["yer"]), rutin=True)
                     degisti = True
                 b["canli"] = True
             b["okuma"] = simdi
@@ -2451,7 +2452,7 @@ class BossTakip:
             onceki = b.get("canli")
             if x.get("alive"):
                 if onceki is False:
-                    self.bot.log("%s doğdu (%s)." % (ad, b["yer"]))
+                    self.bot.log("%s doğdu (%s)." % (ad, b["yer"]), rutin=True)
                     degisti = True
                 b["canli"], b["can"] = True, x.get("hp")
             elif x.get("nextAt"):
@@ -2459,7 +2460,7 @@ class BossTakip:
                 dogus = simdi + kalan
                 if onceki:
                     b["olum"] = simdi
-                    self.bot.log("%s öldü · %s sonra yeniden doğacak." % (ad, sure_yazi(kalan)))
+                    self.bot.log("%s öldü · %s sonra yeniden doğacak." % (ad, sure_yazi(kalan)), rutin=True)
                 if abs(dogus - (b.get("dogus") or 0)) > 3:
                     degisti = True
                 b["dogus"], b["canli"] = dogus, False
@@ -2483,11 +2484,11 @@ class BossTakip:
             anahtar = (ad, round(d / 30))
             if 0 < kalan <= esik and self._uyarilan.get(ad) != ("once", anahtar):
                 self._uyarilan[ad] = ("once", anahtar)
-                self.bot.log("%s %s sonra doğuyor (%s)." % (ad, sure_yazi(kalan), b.get("yer", "")))
+                self.bildirimler.append(("%s yakında doğuyor" % ad, "%s %s sonra doğuyor.\n%s" % (ad, sure_yazi(kalan), b.get("yer", ""))))
                 bip(2)
             elif -60 < kalan <= 0 and self._uyarilan.get(ad) != ("dogdu", anahtar):
                 self._uyarilan[ad] = ("dogdu", anahtar)
-                self.bot.log("%s şimdi doğuyor! (%s)" % (ad, b.get("yer", "")))
+                self.bildirimler.append(("%s doğdu" % ad, "%s şimdi doğuyor!\n%s" % (ad, b.get("yer", ""))))
                 bip(3)
 
     def satirlar(self):
@@ -2674,12 +2675,13 @@ class Pencere:
             self.boss_tablo.column(k, width=gen, anchor="w" if k == "#0" else "center", stretch=False)
         s3.rowconfigure(1, weight=1)
         s3.columnconfigure(0, weight=1)
-        self._onay(s3, 2, "Doğmadan önce ses çal ve mesaj yaz", a, "boss_uyari")
+        self._onay(s3, 2, "Doğmadan önce ses çal ve uyarı penceresi aç", a, "boss_uyari")
         self._alan(s3, 3, "  Kaç dakika önce", a, "boss_uyari_dk", "sayi")
         self.boss_durum = ttk.Label(s3, text="", foreground="#264", wraplength=440)
         self.boss_durum.grid(row=4, column=0, columnspan=3, sticky="w", pady=(6, 0))
         ttk.Label(s3, text="Doğma süresi: boss öldükten kaç saat sonra yeniden doğar.",
                   foreground="#888").grid(row=5, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self._acik_bildirim = []
         self.takip = BossTakip(bot)
         self._boss_yenile()
 
@@ -2829,7 +2831,32 @@ class Pencere:
             self.gunluk.config(text="Basılan (%d): %s" % (b.basis_sayisi, " ".join(b.son_tuslar) or "—"), foreground="#246")
         self.kok.after(200, self._gunluk_yenile)
 
+    def _bildirim(self, baslik: str, metin: str) -> None:
+        """Ekranın üstünde ayrı küçük uyarı penceresi; Tamam'a basınca kapanır."""
+        w = tk.Toplevel(self.kok)
+        w.title(baslik)
+        w.attributes("-topmost", True)
+        w.resizable(False, False)
+        f = ttk.Frame(w, padding=14)
+        f.pack(fill="both", expand=True)
+        tk.Label(f, text="👑  " + metin, font=("Segoe UI", 11), justify="left", wraplength=320).pack(anchor="w")
+        ttk.Button(f, text="Tamam", command=w.destroy).pack(pady=(12, 0))
+        w.bind("<Return>", lambda _e: w.destroy())
+        w.bind("<Escape>", lambda _e: w.destroy())
+        w.update_idletasks()
+        n = len(self._acik_bildirim)
+        x = (w.winfo_screenwidth() - w.winfo_reqwidth()) // 2
+        y = w.winfo_screenheight() // 4 + 30 * n
+        w.geometry("+%d+%d" % (x, y))
+        self._acik_bildirim.append(w)
+        w.bind("<Destroy>", lambda e: e.widget is w and w in self._acik_bildirim and self._acik_bildirim.remove(w))
+
     def _boss_yenile(self) -> None:
+        try:
+            while self.takip.bildirimler:
+                self._bildirim(*self.takip.bildirimler.pop(0))
+        except Exception:
+            pass
         try:
             t = self.boss_tablo
             satirlar = self.takip.satirlar()
