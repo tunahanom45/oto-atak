@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.2.7"
+SURUM = "1.2.8"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -289,8 +289,9 @@ IBRE_JS = r"""
     const yazi = window.__oaIbreYaziBul();
     let kutu = null, panel = null;
     if (yazi) { panel = yazi.parentElement;
-      for (let k = 0; k < 4 && panel && !kutu; k++, panel = panel.parentElement)
-        for (const e of panel.querySelectorAll('*')) { kutu = yesilKutu(e); if (kutu) break; } }
+      for (let k = 0; k < 4 && panel; k++) {
+        for (const e of panel.querySelectorAll('*')) { kutu = yesilKutu(e); if (kutu) break; }
+        if (kutu) break; panel = panel.parentElement; } }
     if (!kutu && window.__oaCubukBolge) { const b = window.__oaCubukBolge();
       for (const e of document.body.querySelectorAll('div,span,i,b,em,svg,rect,path')) {
         const r = e.getBoundingClientRect();
@@ -299,30 +300,72 @@ IBRE_JS = r"""
         kutu = yesilKutu(e); if (kutu) { panel = e.parentElement; break; } } }
     if (!kutu) return null;
     for (let k = 0; k < 3 && panel && panel.parentElement && panel.getBoundingClientRect().width < (kutu.right - kutu.left) * 1.3; k++) panel = panel.parentElement;
-    // ibre: aynı hizada ince, yeşil olmayan öğe (ya da ince ::before/::after parçası)
-    const orta = (kutu.top + kutu.bottom) / 2;
-    let ix = null;
-    for (const e of (panel || document.body).querySelectorAll('*')) {
-      if (e === kutu.el || e.contains(kutu.el)) continue;
+    // ibre: çubuk hizasında HAREKET eden öğe (iki bakış arasında yeri ya da stili değişen)
+    const orta = (kutu.top + kutu.bottom) / 2, kok = panel || document.body;
+    const pr = kok.getBoundingClientRect(), izYl = pr.left, izGen = Math.max(1, pr.width);
+    const liste = [];
+    for (const e of [kok, ...kok.querySelectorAll('*')].slice(0, 60)) {
       const r = e.getBoundingClientRect();
-      if (r.width > 0 && r.width <= 16 && r.height >= kutu.height * 0.6 && Math.abs((r.top + r.bottom) / 2 - orta) < Math.max(kutu.height, 10) && !yesilMi(e)) {
-        const st = getComputedStyle(e); if (st.visibility === 'hidden' || Number(st.opacity) < 0.2) continue;
-        ix = (r.left + r.right) / 2; break; }
-      if (r.width > 16 && Math.abs((r.top + r.bottom) / 2 - orta) < Math.max(kutu.height, 10))
-        for (const ps of ['::before', '::after']) { const p = getComputedStyle(e, ps);
-          if (p.content === 'none' || stilYesil(p)) continue;
-          const gen = parseFloat(p.width), sol = parseFloat(p.left);
-          if (gen > 0 && gen <= 16 && !isNaN(sol)) { ix = r.left + sol + gen / 2; break; } }
-      if (ix !== null) break;
+      if (!r.width && !r.height) continue;
+      if (r.bottom < kutu.top - 8 || r.top > kutu.bottom + 8) continue;
+      const st = getComputedStyle(e);
+      const kayit = {e, x: (r.left + r.right) / 2, w: r.width, l: r.left, sty: e.getAttribute('style') || '', tr: st.transform, ps: null};
+      for (const ps of ['::before', '::after']) { const p = getComputedStyle(e, ps);
+        if (p.content !== 'none' && !stilYesil(p)) kayit.ps = {ad: ps, left: p.left, tr: p.transform, w: parseFloat(p.width) || 0}; }
+      liste.push(kayit);
     }
+    const once = window.__oaIbreOnce; window.__oaIbreOnce = {kok, liste, t: performance.now()};
+    let ix = null;
+    if (once && once.kok === kok && once.liste.length === liste.length) {
+      // 1) yeri değişen dar öğe
+      for (let i = 0; i < liste.length && ix === null; i++) { const a = liste[i], o = once.liste[i];
+        if (a.e !== o.e || a.e === kutu.el || a.w > izGen * 0.3) continue;
+        if (Math.abs(a.x - o.x) > 0.4) ix = a.x; }
+      // 2) ::before/::after parçası kayıyor
+      for (let i = 0; i < liste.length && ix === null; i++) { const a = liste[i], o = once.liste[i];
+        if (!a.ps || !o.ps || (a.ps.left === o.ps.left && a.ps.tr === o.ps.tr)) continue;
+        let x = a.l + (parseFloat(a.ps.left) || 0);
+        const m = /matrix\(([^)]+)\)/.exec(a.ps.tr || ''); if (m) x += parseFloat(m[1].split(',')[4]) || 0;
+        if (/%$/.test(a.ps.left)) x = a.l + parseFloat(a.ps.left) / 100 * liste[i].e.getBoundingClientRect().width;
+        ix = x + a.ps.w / 2; }
+      // 3) satır içi stildeki sayı değişiyor (ör. left: 43%, --x: 0.43, transform: translateX(120px))
+      for (let i = 0; i < liste.length && ix === null; i++) { const a = liste[i], o = once.liste[i];
+        if (a.sty === o.sty || a.e === kutu.el) continue;
+        const sayi = /(-?[\d.]+)(%|px)?/.exec(a.sty.replace(/[a-z-]*(color|opacity)[^;]*;?/gi, '')); if (!sayi) continue;
+        const v = parseFloat(sayi[1]), br = sayi[2];
+        const er = a.e.getBoundingClientRect();
+        if (br === '%') ix = er.left + v / 100 * er.width;
+        else if (br === 'px') ix = er.left + v;
+        else if (v >= 0 && v <= 1) ix = er.left + v * er.width;
+        else if (v > 1 && v <= 100) ix = er.left + v / 100 * er.width; }
+    }
+    // 4) değişiklik görülmediyse: ince ::before/::after parçası (yeri hesaplanabilir)
+    if (ix === null) for (const a of liste) {
+      if (!a.ps || !(a.ps.w > 0 && a.ps.w <= 16) || !/px$/.test(a.ps.left)) continue;
+      let x = a.l + parseFloat(a.ps.left); const m = /matrix\(([^)]+)\)/.exec(a.ps.tr || ''); if (m) x += parseFloat(m[1].split(',')[4]) || 0;
+      ix = x + a.ps.w / 2; break; }
+    // 5) aynı karede ikinci bakış: az önce bulunan yer
+    if (ix === null && window.__oaIbreSon && performance.now() - window.__oaIbreSon.t < 12) ix = window.__oaIbreSon.x;
+    // 6) eski yol: aynı hizada ince, yeşil olmayan öğe
+    if (ix === null) for (const a of liste) {
+      if (a.e === kutu.el || a.e.contains(kutu.el)) continue;
+      const r = a.e.getBoundingClientRect();
+      if (r.width > 0 && r.width <= 16 && r.height >= kutu.height * 0.6 && Math.abs((r.top + r.bottom) / 2 - orta) < Math.max(kutu.height, 10) && !yesilMi(a.e)) { ix = a.x; break; }
+    }
+    if (ix !== null) window.__oaIbreSon = {x: ix, t: performance.now()};
     if (ix === null) return {ok: false, yesil: true, yl: kutu.left, yr: kutu.right};
     let tus = '';
     if (yazi) for (const e of yazi.querySelectorAll('*')) { const t = (e.textContent || '').trim(); if (t.length === 1 && !e.childElementCount) { tus = t; break; } }
     return {ok: true, x: ix, yl: kutu.left, yr: kutu.right, tus};
   };
-  // mesaj kutusu özeti için: sayfada ne görülüyor
+  // mesaj kutusu özeti için: sayfada ne görülüyor (+ ibre yoksa çubuğun yapısı)
   window.__oaSayfaOzet = () => { const y = window.__oaIbreYaziBul(), b = window.__oaIbreBul();
-    return {yazi: y ? (y.textContent || '').trim().slice(0, 40) : '', yesil: !!(b && b.yesil !== false && (b.ok || b.yesil)), ibre: !!(b && b.ok)}; };
+    const o = {yazi: y ? (y.textContent || '').trim().slice(0, 40) : '', yesil: !!(b && (b.ok || b.yesil)), ibre: !!(b && b.ok), yapi: ''};
+    if (b && !b.ok && window.__oaIbreOnce) { const L = window.__oaIbreOnce.liste;
+      o.yapi = L.slice(0, 12).map(a => { const c = String(a.e.className && a.e.className.baseVal !== undefined ? a.e.className.baseVal : a.e.className || '').split(' ')[0];
+        return a.e.tagName.toLowerCase() + (c ? '.' + c.slice(0, 14) : '') + ' ' + Math.round(a.w) + (a.ps ? ' ' + a.ps.ad.slice(2, 4) + '(' + a.ps.left + ',' + Math.round(a.ps.w) + ')' : '') +
+          (a.sty ? ' [' + a.sty.replace(/\s+/g, '').slice(0, 28) + ']' : ''); }).join(' | ').slice(0, 400); }
+    return o; };
   // çubuk yazısı var mı (yeşil/ibre bulunamasa da)
   window.__oaIbreYazi = () => window.__oaIbreYaziBul();
   // tanı: çubuk panelindeki her öğenin yeri ve görünüşü, ~1 sn boyunca 8 kez
@@ -760,9 +803,9 @@ class ArkaPlanGonderici:
             u = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";JSON.stringify(window.__oaSayfaOzet())",
                                                  "returnByValue": True})
             oz = json.loads((u.get("result") or {}).get("value") or "null") or {}
-            so = getattr(self, "_sayfa_ozet", None) or {"yazi": "", "yesil": False, "ibre": False}
+            so = getattr(self, "_sayfa_ozet", None) or {"yazi": "", "yesil": False, "ibre": False, "yapi": ""}
             self._sayfa_ozet = {"yazi": so["yazi"] or oz.get("yazi", ""), "yesil": so["yesil"] or oz.get("yesil", False),
-                                "ibre": so["ibre"] or oz.get("ibre", False)}
+                                "ibre": so["ibre"] or oz.get("ibre", False), "yapi": so.get("yapi") or oz.get("yapi", "")}
             if oz.get("ibre"):
                 self._ibre_kanal = "dom"
                 return True
@@ -1983,6 +2026,8 @@ class OtoAtak:
                             ozet += " · sayfada yazı: %s · yeşil öğe: %s · ibre öğesi: %s" % (
                                 ('"%s"' % so["yazi"]) if so.get("yazi") else "yok", "var" if so.get("yesil") else "yok",
                                 "var" if so.get("ibre") else "yok")
+                            if so.get("yapi") and not so.get("ibre"):
+                                ozet += " · çubuk yapısı: " + so["yapi"]
                             self.arka._sayfa_ozet = None
                             self.log("Çubuk görülmedi · " + ozet)
                         if self._gorulmedi_ust_uste >= 3 and not self._ibre_kapali:
