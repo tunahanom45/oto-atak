@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.2.9"
+SURUM = "1.2.10"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -281,16 +281,20 @@ IBRE_JS = r"""
     for (const el of document.querySelectorAll('div,span,p,b,strong,small,label')) {
       if (el.childElementCount > 3) continue;
       const t = el.textContent || '';
-      if (t.length < 80 && metinUyar(t)) { const r = el.getBoundingClientRect(); if (r.width) return el; }
+      if (t.length < 80 && metinUyar(t)) { const r = el.getBoundingClientRect();
+        if (!r.width || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+        const st = getComputedStyle(el); if (st.visibility === 'hidden' || Number(st.opacity) < 0.2) continue;
+        return el; }
     }
     return null; };
   // çubuk: önce yazının yanında, yoksa beceri çubuğunun üstündeki şeritte yeşil öğe ara
   window.__oaIbreBul = () => {
     const yazi = window.__oaIbreYaziBul();
     let kutu = null, panel = null;
-    if (yazi) { panel = yazi.parentElement;
+    const yakin = (r, yr_) => r.right > yr_.left - 350 && r.left < yr_.right + 350 && r.bottom > yr_.top - 130 && r.top < yr_.bottom + 130;
+    if (yazi) { const yzr = yazi.getBoundingClientRect(); panel = yazi.parentElement;
       for (let k = 0; k < 4 && panel; k++) {
-        for (const e of panel.querySelectorAll('*')) { kutu = yesilKutu(e); if (kutu) break; }
+        for (const e of panel.querySelectorAll('*')) { if (!yakin(e.getBoundingClientRect(), yzr)) continue; kutu = yesilKutu(e); if (kutu) break; }
         if (kutu) break; panel = panel.parentElement; } }
     if (!kutu && window.__oaCubukBolge) { const b = window.__oaCubukBolge();
       for (const e of document.body.querySelectorAll('div,span,i,b,em,svg,rect,path')) {
@@ -343,11 +347,6 @@ IBRE_JS = r"""
         else if (v > 1 && v <= 100) ix = er.left + v / 100 * er.width;
         if (ix !== null) kaynak = 'stil ' + sayi[0].slice(0, 16); }
     }
-    // 4) değişiklik görülmediyse: ince ::before/::after parçası (yeri hesaplanabilir)
-    if (ix === null) for (const a of liste) {
-      if (!a.ps || !(a.ps.w > 0 && a.ps.w <= 16) || !/px$/.test(a.ps.left)) continue;
-      let x = a.l + parseFloat(a.ps.left); const m = /matrix\(([^)]+)\)/.exec(a.ps.tr || ''); if (m) x += parseFloat(m[1].split(',')[4]) || 0;
-      ix = x + a.ps.w / 2; kaynak = 'sabit parça'; break; }
     // 5) aynı karede ikinci bakış: az önce bulunan yer
     if (ix === null && window.__oaIbreSon && performance.now() - window.__oaIbreSon.t < 12) { ix = window.__oaIbreSon.x; kaynak = window.__oaIbreSon.k; }
     // 6) eski yol: aynı hizada ince, yeşil olmayan öğe
@@ -360,7 +359,11 @@ IBRE_JS = r"""
     if (ix === null) return {ok: false, yesil: true, yl: kutu.left, yr: kutu.right};
     let tus = '';
     if (yazi) for (const e of yazi.querySelectorAll('*')) { const t = (e.textContent || '').trim(); if (t.length === 1 && !e.childElementCount) { tus = t; break; } }
-    return {ok: true, x: ix, yl: kutu.left, yr: kutu.right, tus, kaynak};
+    const ad = e => { if (!e) return '-'; const r = e.getBoundingClientRect(); const c = String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className || '').trim().split(/\s+/)[0];
+      return e.tagName.toLowerCase() + (c ? '.' + c.slice(0, 16) : '') + '@' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height); };
+    const zincir = []; for (let e = (yazi || kutu.el).parentElement, k = 0; e && k < 3; e = e.parentElement, k++) zincir.push(ad(e));
+    const bilgi = 'yazı ' + ad(yazi) + ' · yeşil ' + ad(kutu.el) + (kutu.ps || '') + ' · üstler ' + zincir.join(' < ');
+    return {ok: true, x: ix, yl: kutu.left, yr: kutu.right, tus, kaynak, bilgi};
   };
   // mesaj kutusu özeti için: sayfada ne görülüyor (+ ibre yoksa çubuğun yapısı)
   window.__oaSayfaOzet = () => { const y = window.__oaIbreYaziBul(), b = window.__oaIbreBul();
@@ -575,13 +578,14 @@ IBRE_JS = r"""
     const t0 = performance.now(); let son = null, kayip = 0, kare = 0, ilk = null, enAz = 1e9, enCok = -1e9;
     const adim = () => {
       const s = window.__oaIbreBul(), n = performance.now(); kare++;
-      const bilgi = () => ({kare, kaynak: ilk && ilk.kaynak, yl: ilk && Math.round(ilk.yl), yr: ilk && Math.round(ilk.yr),
+      const bilgi = () => ({kare, yapi: ilk && ilk.bilgi, kaynak: ilk && ilk.kaynak, yl: ilk && Math.round(ilk.yl), yr: ilk && Math.round(ilk.yr),
         xmin: Math.round(enAz), xmax: Math.round(enCok)});
       if (!s || !s.ok) { if (++kayip > 20) return res(Object.assign({ok: false, neden: 'ibre kayboldu'}, bilgi())); requestAnimationFrame(adim); return; }
       kayip = 0; if (!ilk) ilk = s; enAz = Math.min(enAz, s.x); enCok = Math.max(enCok, s.x);
       let v = 0; if (son && n > son.t) v = (s.x - son.x) / (n - son.t); son = {x: s.x, t: n};
       const tahmin = s.x + v * gecikme, pay = (s.yr - s.yl) * 0.2;
       if (tahmin > s.yl + pay && tahmin < s.yr - pay && s.x > s.yl && s.x < s.yr) return res(Object.assign({ok: true, tus: s.tus}, bilgi()));
+      if (kare > 40 && enCok - enAz < 1) return res(Object.assign({ok: false, neden: 'ibre kıpırdamıyor (yanlış parça)'}, bilgi()));
       if (n - t0 > 4000) return res(Object.assign({ok: false, neden: 'ibre yeşile girmedi'}, bilgi()));
       requestAnimationFrame(adim);
     };
@@ -2084,6 +2088,8 @@ class OtoAtak:
                                 if o.get("kanal") == "dom":
                                     ay = " · neden: %s · ibre kaynağı: %s · yeşil %s–%s · ibre %s–%s · %s kare" % (
                                         o.get("neden"), o.get("kaynak") or "?", o.get("yl"), o.get("yr"), o.get("xmin"), o.get("xmax"), o.get("kare"))
+                                    if o.get("yapi"):
+                                        ay += " · " + o["yapi"]
                                 self.log("İbreli çubuk görüldü ama yeşil yakalanamadı (%s)%s." % (kanal, ay), rutin=self._kacan > 3)
                         except Exception as e:
                             self.log("İbreli çubuk hatası: %r" % e)
