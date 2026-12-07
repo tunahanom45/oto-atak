@@ -9,6 +9,7 @@ Ayarlar bu dosyanın yanındaki oto_atak_ayar.json dosyasına kaydedilir.
 import json
 import os
 import random
+import re
 import sys
 import threading
 import time
@@ -17,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.3.3"
+SURUM = "1.3.4"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -2518,17 +2519,21 @@ class Pencere:
         self.kok = tk.Tk()
         self.kok.title("Oto Atak  v" + SURUM)
         self.kok.attributes("-topmost", True)
-        self.kok.resizable(False, False)
+        self.kok.resizable(True, True)        # kenarından tutup büyütüp küçültülebilir; boyut kaydedilir
         self.alanlar = []          # (sözlük, anahtar, değişken, tür)
         a = bot.ayar
         dis = ttk.Frame(self.kok, padding=10)
-        dis.grid()
+        dis.grid(row=0, column=0, sticky="nsew")
+        self.kok.rowconfigure(0, weight=1)
+        self.kok.columnconfigure(0, weight=1)
+        dis.rowconfigure(1, weight=1)
+        dis.columnconfigure(0, weight=1)
 
         self.durum = tk.Label(dis, text="DURDU  (F7: başlat)", fg="white", bg="#a33", font=("Segoe UI", 12, "bold"), width=30)
         self.durum.grid(row=0, column=0, pady=(0, 8))
 
         defter = ttk.Notebook(dis)
-        defter.grid(row=1, column=0, sticky="ew")
+        defter.grid(row=1, column=0, sticky="nsew")
         s1 = ttk.Frame(defter, padding=8)
         defter.add(s1, text="Saldırı")
         s2 = self._kaydirmali(defter, "Ek özellikler")
@@ -2550,6 +2555,7 @@ class Pencere:
         ttk.Label(s1, text="Mesajlar").grid(row=r, column=0, sticky="w", pady=(10, 2)); r += 1
         kutu = ttk.Frame(s1)
         kutu.grid(row=r, column=0, columnspan=3, sticky="nsew")
+        s1.columnconfigure(0, weight=1)
         s1.rowconfigure(r, weight=1)
         self.mesaj_kutu = tk.Text(kutu, height=9, width=44, wrap="word", font=("Segoe UI", 9),
                                   state="disabled", relief="solid", borderwidth=1)
@@ -2630,6 +2636,8 @@ class Pencere:
             self.boss_tablo.heading(k, text=baslik)
             self.boss_tablo.column(k, width=gen, anchor="w" if k == "#0" else "center", stretch=False)
         self.boss_tablo.grid(row=1, column=0, columnspan=3, sticky="nsew", pady=6)
+        s3.rowconfigure(1, weight=1)
+        s3.columnconfigure(0, weight=1)
         self._onay(s3, 2, "Doğmadan önce ses çal ve mesaj yaz", a, "boss_uyari")
         self._alan(s3, 3, "  Kaç dakika önce", a, "boss_uyari_dk", "sayi")
         self.boss_durum = ttk.Label(s3, text="", foreground="#264", wraplength=440)
@@ -2647,6 +2655,11 @@ class Pencere:
         self.gunluk.grid(row=5, column=0)
         self._gunluk_yenile()
         self.kok.protocol("WM_DELETE_WINDOW", self.cikis)
+        self.kok.update_idletasks()
+        self.kok.minsize(360, 380)
+        boyut = str(a.get("pencere_boyut", "") or "")
+        if re.fullmatch(r"\d+x\d+", boyut):
+            self.kok.geometry(boyut)
 
     # --- alan yardımcıları
     YUKSEKLIK = 430        # sekmelerin en fazla yüksekliği (piksel); uzun sekme kaydırılır
@@ -2810,6 +2823,10 @@ class Pencere:
                     v.set(bool(self.bot.ayar.get("arka_plan")))
 
     def cikis(self) -> None:
+        try:
+            self.bot.ayar["pencere_boyut"] = "%dx%d" % (self.kok.winfo_width(), self.kok.winfo_height())
+        except Exception:
+            pass
         self.uygula()
         self.bot.kapat = True
         self.kok.destroy()
