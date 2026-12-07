@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.3.1"
+SURUM = "1.3.2"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -689,6 +689,10 @@ BOSS_WS_JS = r"""
   return JSON.stringify({hazir: !!(S.ws && S.ws.readyState === 1), at: S.at, simdi: Date.now(), skew: S.skew, list: S.list});
 })()
 """
+HARITA_ADI = {"arena": "Savaş Arenası", "autumn": "Hazan Vadisi", "bazaar": "Pazar Köyü", "black": "Kara Bölge",
+              "cave": "Yakamoz Mağarası", "coast": "Rün Sahili", "forest": "Kuzey Ormanı", "forge": "Kor Kulesi",
+              "frozen": "Donmuş Çam Geçidi", "guildwar": "Lonca Savaş Meydanı", "lake": "Şelale Gölü", "tower": "Kadim Kule",
+              "worldboss": "Kadim Sunak"}
 BOSS_ISTE_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"bosses\"}'); return true; } return false; })()"
 
 
@@ -2390,6 +2394,8 @@ class BossTakip:
         for x in liste:
             b = self.bosslar.setdefault(x["ad"], {"sureler": []})
             b["sv"], b["yer"] = x.get("sv", 0), x.get("yer", "")
+            if x.get("yer") and not b.get("harita"):
+                b["harita"] = x["yer"].split("·")[0].strip()
             onceki_canli, onceki_okuma = b.get("canli"), b.get("okuma", 0)
             if x["kalan"] is not None:
                 dogus = simdi + x["kalan"]
@@ -2437,7 +2443,8 @@ class BossTakip:
                 continue
             b = self.bosslar.setdefault(ad, {"sureler": []})
             b["sv"] = x.get("level", 0)
-            b["yer"] = self._yer.get(ad) or b.get("yer") or str(x.get("map", ""))
+            b["harita"] = HARITA_ADI.get(str(x.get("map", "")), str(x.get("map", "")))
+            b["yer"] = self._yer.get(ad) or b.get("yer") or b["harita"]
             if x.get("cycleMs"):
                 b["dongu"] = round(x["cycleMs"] / 1000)
             onceki = b.get("canli")
@@ -2483,14 +2490,14 @@ class BossTakip:
                 bip(3)
 
     def satirlar(self):
-        """Pencere için: (ad, sv, doğuş saati, kalan, öğrenilen süre) — en yakın doğan üstte."""
+        """Pencere için: (ad, harita, sv, doğuş saati, kalan, doğma süresi) — en yakın doğan üstte."""
         simdi = time.time()
         out = []
         for ad, b in self.bosslar.items():
             sr = sorted(b.get("sureler", []))
             ogr = sure_yazi(b["dongu"]) if b.get("dongu") else sure_yazi(sr[len(sr) // 2]) if sr else "—"
             if b.get("canli"):
-                out.append((0, ad, b.get("sv") or "", "—", "CANLI" + (" %%%s" % b["can"] if b.get("can") is not None else ""), ogr))
+                out.append((0, ad, b.get("harita", ""), b.get("sv") or "", "—", "CANLI" + (" %%%s" % b["can"] if b.get("can") is not None else ""), ogr))
                 continue
             d = b.get("dogus")
             if not d:
@@ -2498,9 +2505,9 @@ class BossTakip:
             kalan = d - simdi
             if kalan > 0:
                 saat = time.strftime("%H:%M" if kalan < 20 * 3600 else "%d.%m %H:%M", time.localtime(d))
-                out.append((kalan, ad, b.get("sv") or "", saat, sure_yazi(kalan), ogr))
+                out.append((kalan, ad, b.get("harita", ""), b.get("sv") or "", saat, sure_yazi(kalan), ogr))
             else:
-                out.append((1e9 + kalan, ad, b.get("sv") or "", time.strftime("%H:%M", time.localtime(d)), "doğmuş olmalı", ogr))
+                out.append((1e9 + kalan, ad, b.get("harita", ""), b.get("sv") or "", time.strftime("%H:%M", time.localtime(d)), "doğmuş olmalı", ogr))
         out.sort(key=lambda x: x[0])
         return [x[1:] for x in out]
 
@@ -2618,14 +2625,15 @@ class Pencere:
         # ---- Bosslar sekmesi
         ttk.Label(s3, text="Süreler oyunun verisinden okunur; Bosslar penceresini\naçman gerekmez (oyun OtoAtak_Tarayici.bat ile açık olmalı).",
                   foreground="#666").grid(row=0, column=0, columnspan=3, sticky="w")
-        self.boss_tablo = ttk.Treeview(s3, columns=("sv", "saat", "kalan", "sure"), height=16)
-        for k, baslik, gen in (("#0", "Boss", 116), ("sv", "Sv", 34), ("saat", "Doğuş", 74), ("kalan", "Kalan", 76), ("sure", "Doğma süresi", 84)):
+        self.boss_tablo = ttk.Treeview(s3, columns=("harita", "sv", "saat", "kalan", "sure"), height=16)
+        for k, baslik, gen in (("#0", "Boss", 112), ("harita", "Harita", 114), ("sv", "Sv", 30), ("saat", "Doğuş", 52),
+                               ("kalan", "Kalan", 70), ("sure", "Doğma süresi", 94)):
             self.boss_tablo.heading(k, text=baslik)
             self.boss_tablo.column(k, width=gen, anchor="w" if k == "#0" else "center", stretch=False)
         self.boss_tablo.grid(row=1, column=0, columnspan=3, sticky="nsew", pady=6)
         self._onay(s3, 2, "Doğmadan önce ses çal ve mesaj yaz", a, "boss_uyari")
         self._alan(s3, 3, "  Kaç dakika önce", a, "boss_uyari_dk", "sayi")
-        self.boss_durum = ttk.Label(s3, text="", foreground="#264", wraplength=320)
+        self.boss_durum = ttk.Label(s3, text="", foreground="#264", wraplength=440)
         self.boss_durum.grid(row=4, column=0, columnspan=3, sticky="w", pady=(6, 0))
         ttk.Label(s3, text="Doğma süresi: boss öldükten kaç saat sonra yeniden doğar.",
                   foreground="#888").grid(row=5, column=0, columnspan=3, sticky="w", pady=(4, 0))
@@ -2750,11 +2758,11 @@ class Pencere:
             t = self.boss_tablo
             satirlar = self.takip.satirlar()
             mevcut = t.get_children()
-            for i, (ad, sv, saat, kalan, sure) in enumerate(satirlar):
+            for i, (ad, harita, sv, saat, kalan, sure) in enumerate(satirlar):
                 if i < len(mevcut):
-                    t.item(mevcut[i], text=ad, values=(sv, saat, kalan, sure))
+                    t.item(mevcut[i], text=ad, values=(harita, sv, saat, kalan, sure))
                 else:
-                    t.insert("", "end", text=ad, values=(sv, saat, kalan, sure))
+                    t.insert("", "end", text=ad, values=(harita, sv, saat, kalan, sure))
             for k in mevcut[len(satirlar):]:
                 t.delete(k)
             self.boss_durum.config(text=self.takip.durum)
