@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.3.2"
+SURUM = "1.3.3"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -2530,9 +2530,8 @@ class Pencere:
         defter = ttk.Notebook(dis)
         defter.grid(row=1, column=0, sticky="ew")
         s1 = ttk.Frame(defter, padding=8)
-        s2 = ttk.Frame(defter, padding=8)
         defter.add(s1, text="Saldırı")
-        defter.add(s2, text="Ek özellikler")
+        s2 = self._kaydirmali(defter, "Ek özellikler")
         s3 = ttk.Frame(defter, padding=8)
         defter.add(s3, text="Bosslar")
 
@@ -2552,7 +2551,7 @@ class Pencere:
         kutu = ttk.Frame(s1)
         kutu.grid(row=r, column=0, columnspan=3, sticky="nsew")
         s1.rowconfigure(r, weight=1)
-        self.mesaj_kutu = tk.Text(kutu, height=14, width=44, wrap="word", font=("Segoe UI", 9),
+        self.mesaj_kutu = tk.Text(kutu, height=9, width=44, wrap="word", font=("Segoe UI", 9),
                                   state="disabled", relief="solid", borderwidth=1)
         kay = ttk.Scrollbar(kutu, command=self.mesaj_kutu.yview)
         self.mesaj_kutu.configure(yscrollcommand=kay.set)
@@ -2625,7 +2624,7 @@ class Pencere:
         # ---- Bosslar sekmesi
         ttk.Label(s3, text="Süreler oyunun verisinden okunur; Bosslar penceresini\naçman gerekmez (oyun OtoAtak_Tarayici.bat ile açık olmalı).",
                   foreground="#666").grid(row=0, column=0, columnspan=3, sticky="w")
-        self.boss_tablo = ttk.Treeview(s3, columns=("harita", "sv", "saat", "kalan", "sure"), height=16)
+        self.boss_tablo = ttk.Treeview(s3, columns=("harita", "sv", "saat", "kalan", "sure"), height=11)
         for k, baslik, gen in (("#0", "Boss", 112), ("harita", "Harita", 114), ("sv", "Sv", 30), ("saat", "Doğuş", 52),
                                ("kalan", "Kalan", 70), ("sure", "Doğma süresi", 94)):
             self.boss_tablo.heading(k, text=baslik)
@@ -2650,6 +2649,32 @@ class Pencere:
         self.kok.protocol("WM_DELETE_WINDOW", self.cikis)
 
     # --- alan yardımcıları
+    YUKSEKLIK = 430        # sekmelerin en fazla yüksekliği (piksel); uzun sekme kaydırılır
+
+    def _kaydirmali(self, defter, baslik):
+        """Kaydırma çubuklu sekme: içeriği bu yükseklikten uzunsa fare tekerleği / çubukla kaydırılır."""
+        dis = ttk.Frame(defter)
+        defter.add(dis, text=baslik)
+        tuval = tk.Canvas(dis, highlightthickness=0, height=self.YUKSEKLIK, borderwidth=0)
+        kay = ttk.Scrollbar(dis, orient="vertical", command=tuval.yview)
+        tuval.configure(yscrollcommand=kay.set)
+        tuval.pack(side="left", fill="both", expand=True)
+        kay.pack(side="right", fill="y")
+        ic = ttk.Frame(tuval, padding=8)
+        tuval.create_window((0, 0), window=ic, anchor="nw")
+        ic.bind("<Configure>", lambda _e: tuval.configure(scrollregion=tuval.bbox("all"), width=ic.winfo_reqwidth()))
+
+        def teker(e):
+            if e.num == 4 or getattr(e, "delta", 0) > 0:
+                tuval.yview_scroll(-2, "units")
+            else:
+                tuval.yview_scroll(2, "units")
+        dis.bind("<Enter>", lambda _e: (self.kok.bind_all("<MouseWheel>", teker), self.kok.bind_all("<Button-4>", teker),
+                                        self.kok.bind_all("<Button-5>", teker)))
+        dis.bind("<Leave>", lambda _e: (self.kok.unbind_all("<MouseWheel>"), self.kok.unbind_all("<Button-4>"),
+                                        self.kok.unbind_all("<Button-5>")))
+        return ic
+
     def _bagla(self, e) -> None:
         e.bind("<FocusOut>", lambda _e: self.uygula())
         e.bind("<Return>", lambda _e: self.uygula())
