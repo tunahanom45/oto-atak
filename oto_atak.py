@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.2.11"
+SURUM = "1.2.12"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -305,10 +305,15 @@ IBRE_JS = r"""
     if (!kutu) return null;
     for (let k = 0; k < 3 && panel && panel.parentElement && panel.getBoundingClientRect().width < (kutu.right - kutu.left) * 1.3; k++) panel = panel.parentElement;
     // ibre: çubuk hizasında HAREKET eden öğe (iki bakış arasında yeri ya da stili değişen)
-    const orta = (kutu.top + kutu.bottom) / 2, kok = panel || document.body;
+    // kök: yeşili içeren en küçük çubuk kutusu (yeşilden belirgin geniş), bir üstü de (ibre kardeş olabilir)
+    let kok = kutu.el.parentElement || document.body; const yg = kutu.right - kutu.left;
+    while (kok.parentElement && kok.getBoundingClientRect().width < yg * 1.5) kok = kok.parentElement;
+    if (kok.parentElement && kok.parentElement.getBoundingClientRect().width < innerWidth * 0.5) kok = kok.parentElement;
+    const orta = (kutu.top + kutu.bottom) / 2;
     const pr = kok.getBoundingClientRect(), izYl = pr.left, izGen = Math.max(1, pr.width);
     const liste = [];
-    for (const e of [kok, ...kok.querySelectorAll('*')].slice(0, 60)) {
+    for (const e of [kok, ...kok.querySelectorAll('*')]) {
+      if (liste.length >= 80) break;
       const r = e.getBoundingClientRect();
       if (!r.width && !r.height) continue;
       if (r.bottom < kutu.top - 8 || r.top > kutu.bottom + 8) continue;
