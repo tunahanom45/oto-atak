@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.20"
+SURUM = "1.1.21"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -102,6 +102,7 @@ VARSAYILAN = {
     "iksir_aktif": False, "iksir_tus": "0", "iksir_yuzde": 50.0, "iksir_bekleme": 3.0,
     "akilli_hedef": True,          # hedefin canına bakarak seç (arka plan modu)
     "uyari_aktif": True,           # ölünce / bot kontrolü çıkınca dur + ses
+    "olunce_diril": True,          # ölünce yeniden doğ düğmesine bas ve devam et
     "dur_dk": 0.0,                 # 0 = zamanlayıcı kapalı
     "toplama_aktif": False,        # etraftaki canavarları sırayla çekip üstüne topla
     "toplama_sayi": 4,             # kaç canavar çekilsin
@@ -423,6 +424,22 @@ if (!window.__oaIbreBul) {
 """
 
 
+# Ölünce: "Yeniden doğ / Canlan / Diril" gibi bir düğme ara. Bulamazsa görünen düğmelerin adlarını döndür.
+DIRIL_JS = r"""(() => {
+  const re = /(yeniden\s*do[ğg]|yeniden\s*ba[şs]la|canlan|diril|respawn|revive|[şs]ehirde\s*do[ğg]|k[öo]yde\s*do[ğg]|ba[şs]lang[ıi][çc]ta\s*do[ğg]|do[ğg]\b)/i;
+  const gorunur = el => { const r = el.getBoundingClientRect(); if (!r.width || !r.height) return null;
+    const st = getComputedStyle(el); if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') return null; return r; };
+  for (const el of document.querySelectorAll('button,a,[role=button],div,span')) {
+    if (el.childElementCount > 3) continue;
+    const t = (el.innerText || '').trim(); if (!t || t.length > 40 || !re.test(t)) continue;
+    const r = gorunur(el); if (!r) continue;
+    return JSON.stringify({ok: true, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, yazi: t});
+  }
+  const d = [...document.querySelectorAll('button')].filter(b => gorunur(b)).map(b => (b.innerText || '').trim()).filter(Boolean);
+  return JSON.stringify({ok: false, dugmeler: [...new Set(d)].slice(0, 10)});
+})()"""
+
+
 class ArkaPlanGonderici:
     """Tuşları Chrome/Edge'in uzaktan hata ayıklama bağlantısıyla (CDP) doğrudan oyun sekmesine gönderir.
     Tarayıcı OtoAtak_Tarayici.bat ile (port 9222) açılmış olmalı. Pencere arkadayken de çalışır."""
@@ -622,7 +639,10 @@ class ArkaPlanGonderici:
         if tani_klasor:
             os.makedirs(tani_klasor, exist_ok=True)
 
+        cikis = 0.0
+
         def kaydet(sonuc):
+            sonuc["cikis"] = cikis
             if yayin:
                 self.yayin_kapat()
             if sonuc.get("gorundu") and kanal:
@@ -711,6 +731,8 @@ class ArkaPlanGonderici:
                     ust = bolge["y"] + o["yu"] - 12
                     bolge = dict(bolge, y=ust, height=(o["ya"] - o["yu"]) + 24)
                     ornek = []
+                if not gorundu:
+                    cikis = time.monotonic() - bas
                 gorundu = True
                 x, yl, yr = o["x"], o["yl"], o["yr"]
                 # görüntünün ait olduğu an (ölçümle bulundu):
@@ -781,6 +803,22 @@ class ArkaPlanGonderici:
 
     def hud_oku(self) -> dict:
         r = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";" + HUD_JS, "returnByValue": True})
+        try:
+            return json.loads(r["result"]["value"])
+        except (KeyError, TypeError, ValueError):
+            return {}
+
+    def tikla(self, x: float, y: float) -> None:
+        """Sayfada (x, y) noktasına gerçek fare tıklaması (arka planda da çalışır)."""
+        for tur in ("mouseMoved", "mousePressed", "mouseReleased"):
+            p = {"type": tur, "x": x, "y": y, "button": "left", "clickCount": 1}
+            if tur == "mouseMoved":
+                p = {"type": tur, "x": x, "y": y}
+            self.istek("Input.dispatchMouseEvent", p)
+            time.sleep(0.03)
+
+    def dirilis_bul(self) -> dict:
+        r = self.istek("Runtime.evaluate", {"expression": DIRIL_JS, "returnByValue": True})
         try:
             return json.loads(r["result"]["value"])
         except (KeyError, TypeError, ValueError):
@@ -1023,6 +1061,8 @@ class OtoAtak:
         self.arka = None
         self.hata = ""
         self.bilgi = ""           # can / hedef özeti (pencerede gösterilir)
+        self.mesajlar = []        # mesaj kutusu satırları
+        self.mesaj_no = 0         # şimdiye kadar eklenen satır sayısı
         self._bitis = 0.0
         self._hud = {}
         self._hud_zaman = 0.0
@@ -1063,7 +1103,7 @@ class OtoAtak:
                 time.sleep(sure)
                 self.arka.tus(ad, False)
             except Exception:
-                self.durdur("Tarayıcı bağlantısı koptu", ses=True)
+                self.durdur("Tarayıcı bağlantısı koptu (oyun sekmesi kapandı ya da yenilendi)", ses=True)
                 return
         else:
             t = self._pynput_tusu(ad)
@@ -1489,6 +1529,7 @@ class OtoAtak:
             g.kapat()
             if self.ayar.get("arka_plan"):
                 self.hata = "Tarayıcıya bağlanılamadı: önce OtoAtak_Tarayici.bat ile aç (%s)" % e.__class__.__name__
+                self.log(self.hata)
                 return False
         simdi = time.monotonic()
         with self._kilit:
@@ -1502,13 +1543,22 @@ class OtoAtak:
             self._bitis = simdi + dk * 60 if dk > 0 else 0.0
             self._hareket_sifirla = True     # F7'ye basılan yer çemberin merkezi
             self.calisiyor = True
+        self.log("Başladı · %s modu." % ("ARKA PLAN" if self.arka is not None else "ÖN PLAN (tuşlar öndeki pencereye gider)"))
         return True
+
+    def log(self, t: str) -> None:
+        """Pencerenin mesaj kutusuna saatli satır ekler."""
+        self.mesajlar.append(time.strftime("%H:%M:%S ") + t)
+        self.mesaj_no += 1
+        if len(self.mesajlar) > 300:
+            del self.mesajlar[:100]
 
     def durdur(self, neden: str = "", ses: bool = False) -> None:
         with self._kilit:
             self.calisiyor = False
         if neden:
             self.hata = neden
+            self.log("Durdu: " + neden)
         if ses:
             bip()
 
@@ -1538,6 +1588,38 @@ class OtoAtak:
         h = self._hud.get("hedef")
         return bool(h) and h[0] > 0
 
+    def _dirilis(self) -> None:
+        """Karakter öldü: yeniden doğ düğmesine bas, can gelince devam et (en çok 60 sn)."""
+        self.log("Karakter öldü. Yeniden doğma düğmesi aranıyor…")
+        bip(1)
+        bitis = time.monotonic() + 60
+        dugmeler_yazildi = False
+        while time.monotonic() < bitis and self.calisiyor and not self.kapat:
+            try:
+                d = self.arka.dirilis_bul()
+                if d.get("ok"):
+                    self.arka.tikla(d["x"], d["y"])
+                    self.log("'%s' düğmesine basıldı." % d.get("yazi", ""))
+                    time.sleep(2.0)
+                elif not dugmeler_yazildi:
+                    dugmeler_yazildi = True
+                    self.log("Yeniden doğma düğmesi bulunamadı. Ekrandaki düğmeler: %s"
+                             % (", ".join(d.get("dugmeler", [])) or "(yok)"))
+                self._hud_zaman = 0.0
+                self._hud_guncelle()
+                c = self._can_yuzde()
+                if c is not None and c > 0:
+                    self.log("Yeniden doğdu (can %%%d). Devam ediliyor." % c)
+                    simdi = time.monotonic()
+                    self._sonraki.update({"hedef": simdi, "hedef_akilli": 0.0, "atak": simdi})
+                    self._hareket_sifirla = True
+                    return
+            except Exception as e:
+                self.log("Yeniden doğma hatası: %r" % e)
+            time.sleep(1.0)
+        if self.calisiyor:
+            self.durdur("Karakter öldü ve 60 sn içinde yeniden doğulamadı.", ses=True)
+
     def dongu(self) -> None:
         while not self.kapat:
             if not self.calisiyor:
@@ -1554,7 +1636,10 @@ class OtoAtak:
             # 1) uyarılar: ölüm ya da bot kontrolü → dur, sesle haber ver
             if a["uyari_aktif"] and self.arka is not None:
                 if can is not None and can <= 0:
-                    self.durdur("Karakter öldü — durduruldu.", ses=True)
+                    if a.get("olunce_diril", True):
+                        self._dirilis()
+                    else:
+                        self.durdur("Karakter öldü — durduruldu.", ses=True)
                     continue
                 if self._hud.get("uyari"):
                     self.durdur("Ekranda uyarı penceresi var — durduruldu: \"%s\". Cevapla, sonra F7." % self._hud.get("uyari"), ses=True)
@@ -1563,6 +1648,7 @@ class OtoAtak:
             # 2) iksir
             if a["iksir_aktif"] and can is not None and can < float(a["iksir_yuzde"]) and simdi >= self._sonraki["iksir"]:
                 self._bas(tus_adi(a["iksir_tus"]))
+                self.log("İksir içildi (can %%%d)." % can)
                 self._sonraki["iksir"] = time.monotonic() + float(a["iksir_bekleme"])
                 continue
 
@@ -1579,13 +1665,19 @@ class OtoAtak:
                         self._ibre_tani_sayi += 1
                         tk = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tani",
                                           "cubuk_" + time.strftime("%H%M%S"))
-                    o = self.arka.ibre_piksel_bas(tus, 0.7, tk)   # çubuk 0,7 sn'de çıkmazsa beceri boşa gitmiştir
+                    t_bas = time.monotonic()
+                    o = self.arka.ibre_piksel_bas(tus, 1.5, tk)   # çubuk becerinin animasyonundan sonra çıkabiliyor
                     if o.get("ok"):
                         self.son_tuslar = (self.son_tuslar + [tus + "!"])[-8:]
                         self.basis_sayisi += 1
                         self._ibre_isabet += 1
+                        self.log("İbreli çubuk: %s yeşilde basıldı (çubuk %.1f sn'de çıktı, %s)." % (
+                            tus, o.get("cikis", 0), "katman" if o.get("kanal") == "tuval" else "ekran yayını"))
                     elif o.get("gorundu"):
                         self.son_tuslar = (self.son_tuslar + ["(ibre kaçtı)"])[-8:]
+                        self.log("İbreli çubuk görüldü ama yeşil yakalanamadı (%s)." % ("katman" if o.get("kanal") == "tuval" else "ekran yayını"))
+                    else:
+                        self.log("İbreli çubuk 1,5 sn içinde görülmedi (beceri boşa gitmiş olabilir).")
                 except Exception:
                     pass
                 self._hud_zaman = 0.0
@@ -1686,7 +1778,7 @@ class OtoAtak:
                         self._bas(tus_b)
                         self._son_beceri = tus_b
                         if tus_b == tus_adi(a.get("ibre_beceri", "4")):
-                            self._ibre_izle = time.monotonic() + 0.8
+                            self._ibre_izle = time.monotonic() + 1.6
                         self._sonraki[k + "_cd"] = time.monotonic() + 0.45   # çubuk güncellensin
                         self._tekrar.pop(k, None)
                         self._hud_zaman = 0.0
@@ -1698,7 +1790,7 @@ class OtoAtak:
                     self._bas(tus)
                     self._son_beceri = tus
                     if tus == tus_adi(a.get("ibre_beceri", "4")):
-                        self._ibre_izle = time.monotonic() + 0.8
+                        self._ibre_izle = time.monotonic() + 1.6
                     self._sonraki[k] = simdi + float(b["bekleme"]) + random.uniform(0.02, 0.08)
                     n = min(1, int(a.get("beceri_tekrar", 1)))   # çok tekrar döngüyü yavaşlatıyordu
                     if n > 0:
@@ -1751,6 +1843,18 @@ class Pencere:
         self._alan(s1, r, "Hedef seçme tuşu", a, "hedef_tus", "tus"); r += 1
         self._alan(s1, r, "Tuşlar arası gecikme (sn)", a, "tus_arasi", "sayi"); r += 1
         self._alan(s1, r, "Beceriye fazladan basma sayısı", a, "beceri_tekrar", "sayi"); r += 1
+        ttk.Label(s1, text="Mesajlar").grid(row=r, column=0, sticky="w", pady=(10, 2)); r += 1
+        kutu = ttk.Frame(s1)
+        kutu.grid(row=r, column=0, columnspan=3, sticky="nsew")
+        s1.rowconfigure(r, weight=1)
+        self.mesaj_kutu = tk.Text(kutu, height=14, width=44, wrap="word", font=("Segoe UI", 9),
+                                  state="disabled", relief="solid", borderwidth=1)
+        kay = ttk.Scrollbar(kutu, command=self.mesaj_kutu.yview)
+        self.mesaj_kutu.configure(yscrollcommand=kay.set)
+        self.mesaj_kutu.pack(side="left", fill="both", expand=True)
+        kay.pack(side="right", fill="y")
+        self._mesaj_sayi = 0
+        r += 1
 
         # ---- Ek özellikler sekmesi
         r = 0
@@ -1767,6 +1871,7 @@ class Pencere:
         self._alan(s2, r, "  Çubuğu açan beceri", a, "ibre_beceri", "tus"); r += 1
         self._alan(s2, r, "  İkinci basış tuşu (boş = çubuğu açan beceri)", a, "ibre_tus", "yazi"); r += 1
         self._onay(s2, r, "Ölünce / uyarı çıkınca dur ve ses çal", a, "uyari_aktif"); r += 1
+        self._onay(s2, r, "Ölünce yeniden doğ ve devam et", a, "olunce_diril"); r += 1
         ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
         ttk.Label(s2, text="Güçlendirme (buff)").grid(row=r, column=0, sticky="w")
         ttk.Label(s2, text="Açık").grid(row=r, column=1)
@@ -1894,6 +1999,15 @@ class Pencere:
 
     def _gunluk_yenile(self) -> None:
         b = self.bot
+        if b.mesaj_no != self._mesaj_sayi:
+            n = min(b.mesaj_no - self._mesaj_sayi, len(b.mesajlar))
+            self._mesaj_sayi = b.mesaj_no
+            self.mesaj_kutu.configure(state="normal")
+            for t in b.mesajlar[-n:]:
+                self.mesaj_kutu.insert("end", t + "\n")
+            self.mesaj_kutu.delete("1.0", "end-200l")      # en çok 200 satır
+            self.mesaj_kutu.see("end")
+            self.mesaj_kutu.configure(state="disabled")
         if b.kaydediyor:
             self.durum.config(text="ROTA KAYDI  %.0f sn (F6: bitir)" % sum(x[1] for x in b._kayit), bg="#36c")
         elif b.calisiyor:
@@ -1942,6 +2056,13 @@ def main() -> None:
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "--guncelleme-yok"])
         return
     bot = OtoAtak()
+    bot.log("Oto Atak v%s açıldı." % SURUM)
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_guncelleme.txt"), encoding="utf-8") as f:
+            son = f.read().strip().splitlines()[-1]
+        bot.log("Güncelleme: " + son[20:])
+    except (OSError, IndexError):
+        pass
     pencere = Pencere(bot)
     threading.Thread(target=bot.dongu, daemon=True).start()
     threading.Thread(target=bot.hareket_dongu, daemon=True).start()
