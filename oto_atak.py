@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.1.17"
+SURUM = "1.1.18"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -205,10 +205,22 @@ HUD_JS = r"""(() => {
       else if (cx > 0.3 && cx < 0.7 && cy < 0.2 && !hedef) { c.hedef = el; hedef = oku(el); }
     }
   }
-  if (!c.yt || simdi - c.yt > 2000) {   // uyarı yazısı: 2 saniyede bir
+  if (!c.yt || simdi - c.yt > 2000) {   // uyarı penceresi: 2 saniyede bir
     c.yt = simdi;
-    const yazi = (document.body.innerText || '').slice(0, 30000);
-    c.uyari = /(bot\s*kontrol|doğrulama|captcha|robot musun|insan olduğunu)/i.test(yazi);
+    // Yalnızca ekranın ortasında görünen kutulara bak (sohbet, kenar menüleri ve gizli yazılar sayılmaz)
+    const re2 = /(bot\s*kontrol|doğrulama|captcha|robot musun|insan olduğunu)/i;
+    c.uyari = ''; 
+    for (const el of document.querySelectorAll('div,section,dialog,form')) {
+      const t = el.innerText || '';
+      if (t.length > 400 || !re2.test(t)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 120 || r.height < 40) continue;
+      const cx = (r.left + r.right) / 2 / W, cy = (r.top + r.bottom) / 2 / H;
+      if (cx < 0.25 || cx > 0.75 || cy < 0.12 || cy > 0.85) continue;
+      const st = getComputedStyle(el);
+      if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') continue;
+      c.uyari = t.replace(/\s+/g, ' ').trim().slice(0, 80); break;
+    }
   }
   // beceri çubuğu: her tuşun yuvasında kalan bekleme süresi yazıyorsa o, yoksa 0 (hazır)
   const cd = {};
@@ -233,7 +245,7 @@ HUD_JS = r"""(() => {
   if (qs) { const k = qs.querySelector('.key'); qte = k ? (k.textContent || '').trim() : '?'; }
   let ibre_yazi = false;
   if (window.__oaIbreBul) { const b = window.__oaIbreBul(); ibre = !!(b && b.ok); ibre_yazi = !!window.__oaIbreYazi(); }
-  return JSON.stringify({can: can || null, hedef: hedef || null, uyari: !!c.uyari, cd, ibre, ibre_yazi, qte});
+  return JSON.stringify({can: can || null, hedef: hedef || null, uyari: c.uyari || '', cd, ibre, ibre_yazi, qte});
 })()"""
 
 
@@ -1538,7 +1550,7 @@ class OtoAtak:
                     self.durdur("Karakter öldü — durduruldu.", ses=True)
                     continue
                 if self._hud.get("uyari"):
-                    self.durdur("Ekranda kontrol/uyarı penceresi var — durduruldu. Cevapla, sonra F7.", ses=True)
+                    self.durdur("Ekranda uyarı penceresi var — durduruldu: \"%s\". Cevapla, sonra F7." % self._hud.get("uyari"), ses=True)
                     continue
 
             # 2) iksir
