@@ -17,7 +17,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.2.4"
+SURUM = "1.2.6"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -255,7 +255,10 @@ IBRE_JS = r"""
 {   // her çağrıda yeniden tanımlanır: oyun sayfası açıkken program güncellenirse eski kod kalmasın
   const yesilMi = el => { const m = getComputedStyle(el).backgroundColor.match(/\d+(\.\d+)?/g);
     if (!m) return false; const [r, g, b, a] = m.map(Number);
-    return (a === undefined || a > 0.3) && g > 120 && g > r + 40 && g > b + 30; };
+    if (!(a === undefined || a > 0.3)) return false;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (mx !== g || mx < 55 || (mx - mn) / mx < 0.28) return false;
+    const h = 60 * (2 + (b - r) / (mx - mn)); return h >= 70 && h <= 170; };
   window.__oaIbreBul = () => {
     let yazi = null;
     for (const el of document.querySelectorAll('div,span,p')) {
@@ -383,10 +386,14 @@ IBRE_JS = r"""
     {
       // yeşil bölge: en çok parlak yeşil piksel içeren satır
       let enSatir = -1, enSay = 0;
-      const yesil = i => d[i + 1] > 150 && d[i + 1] - d[i] > 50 && d[i + 1] - d[i + 2] > 40;
+      // yeşilin bütün tonları (açık, koyu, fosforlu, çimen, zümrüt, yarı saydam): renk tonu 70°–170°, yeterince doygun
+      const yesil = i => { const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        if (mx !== g || mx < 55 || mx - mn < 30 || (mx - mn) / mx < 0.28) return false;
+        const h = 60 * (2 + (b - r) / (mx - mn));   // g en büyükken ton açısı
+        return h >= 70 && h <= 170; };
       for (let y = 0; y < H; y++) { let n = 0; for (let xx = 0; xx < W; xx++) if (yesil(4 * (y * W + xx))) n++;
         if (n > enSay) { enSay = n; enSatir = y; } }
-      if (enSay < 6) return res({ok: false});
+      if (enSay < 6) return res({ok: false, yesil: enSay});
       let yl = W, yr = -1;
       for (let xx = 0; xx < W; xx++) if (yesil(4 * (enSatir * W + xx))) { yl = Math.min(yl, xx); yr = Math.max(yr, xx); }
       if (yr - yl > W * 0.5) return res({ok: false});
@@ -400,9 +407,10 @@ IBRE_JS = r"""
       let ibre = -1, enB = 0;
       for (let xx = 0; xx < W; xx++) { let n = 0;
         for (let y = Math.max(0, yu - 4); y <= Math.min(H - 1, ya + 4); y++) { const i = 4 * (y * W + xx);
-          if (d[i] > 200 && d[i + 1] > 195 && d[i + 2] > 170) n++; }
+          const r = d[i], g = d[i + 1], b = d[i + 2];
+          if ((r > 190 && g > 185 && b > 160) || (r > 200 && g > 160 && b < 130 && r >= g)) n++; }   // beyaz veya sarı ibre
         if (n > enB) { enB = n; ibre = xx; } }
-      if (enB < boy * 0.6) return res({ok: false, yl, yr});
+      if (enB < boy * 0.6) return res({ok: false, yl, yr, yesil: enSay, ibre: enB});
       return res({ok: true, yl, yr, x: ibre, yu, ya});
     }
   };
@@ -431,9 +439,16 @@ IBRE_JS = r"""
     const x = S.c.getContext('2d', {willReadFrequently: true});
     x.clearRect(0, 0, W, H);
     x.drawImage(gl, (b.x - r.left) * sx, (b.y - r.top) * sy, b.width * sx, b.height * sy, 0, 0, W, H);
-    const o = window.__oaAnaliz(x.getImageData(0, 0, W, H).data, W, H);
+    const veri = x.getImageData(0, 0, W, H).data;
+    const o = window.__oaAnaliz(veri, W, H);
     o.t = performance.now();
     S.son = o;
+    // özet (mesaj kutusu için): kare sayısı, en çok yeşil, ortalama renk
+    const ist = S.istat || (S.istat = {kare: 0, yesil: 0, ibre: 0, r: 0, g: 0, b: 0});
+    ist.kare++; ist.yesil = Math.max(ist.yesil, o.yesil || (o.ok ? 99 : 0)); ist.ibre = Math.max(ist.ibre, o.ibre || 0);
+    if (ist.kare % 10 === 1) { let r = 0, g = 0, bb = 0, n = 0;
+      for (let i = 0; i < veri.length; i += 4 * 97) { r += veri[i]; g += veri[i + 1]; bb += veri[i + 2]; n++; }
+      ist.r = Math.round(r / n); ist.g = Math.round(g / n); ist.b = Math.round(bb / n); }
     if (o.ok) { S.gecmis.push([o.x, o.t]); if (S.gecmis.length > 6) S.gecmis.shift(); }
   };
   // Kendi döngümüz: oyun kare döngüsünü kendi kopyasıyla çalıştırıyorsa da her karenin ardından okur
@@ -449,7 +464,9 @@ IBRE_JS = r"""
     window.__oaGLOrj(adim);
   };
   // çubuk izlemeyi başlat/uzat; son ölçümü döndür
-  window.__oaGLIzle = (b, sure) => { const S = window.__oaGL; S.bolge = b; S.aktif = performance.now() + sure;
+  window.__oaGLIzle = (b, sure) => { const S = window.__oaGL; S.bolge = b;
+    if (S.aktif <= performance.now()) S.istat = {kare: 0, yesil: 0, ibre: 0, r: 0, g: 0, b: 0};   // yeni izleme
+    S.aktif = performance.now() + sure;
     window.__oaGLDongu(); return JSON.stringify(S.son || null); };
   // ibre yeşilin ortasına girerken (hızına göre önceden) döner
   window.__oaGLBekle = (lead) => new Promise(res => {
@@ -819,6 +836,14 @@ class ArkaPlanGonderici:
                     with open(os.path.join(klasor, f"gorulmedi_{ad}_bolge.png"), "wb") as f:
                         f.write(png)
         return ad
+
+    def cubuk_istat(self) -> dict:
+        try:
+            v = self.istek("Runtime.evaluate", {"expression": "JSON.stringify(window.__oaGL ? (window.__oaGL.istat || {}) : null)",
+                                                 "returnByValue": True})
+            return json.loads(v["result"]["value"]) or {"yok": True}
+        except Exception as e:
+            return {"hata": repr(e)}
 
     def cubuk_yokla_bitir(self) -> None:
         self._yokla_kareler = []
@@ -1879,7 +1904,16 @@ class OtoAtak:
                 if not a.get("ibre_aktif", True) or time.monotonic() >= self._ibre_izle:
                     if time.monotonic() >= self._ibre_izle:
                         self._gorulmedi_ust_uste += 1
-                        self.log("İbreli çubuk 1,6 sn içinde görülmedi (beceri boşa gitmiş olabilir).", rutin=True)
+                        if self._gorulmedi_ust_uste <= 3:
+                            i = self.arka.cubuk_istat()
+                            if i.get("yok"):
+                                ozet = "okuma kodu sayfada yok"
+                            elif "hata" in i:
+                                ozet = "hata: " + i["hata"]
+                            else:
+                                ozet = "çizim döngüsü: %s kare · en çok yeşil piksel: %s · ibre: %s · ortalama renk: (%s,%s,%s)" % (
+                                    i.get("kare"), i.get("yesil"), i.get("ibre"), i.get("r"), i.get("g"), i.get("b"))
+                            self.log("Çubuk görülmedi · " + ozet)
                         if self._gorulmedi_ust_uste >= 3 and not self._ibre_kapali:
                             self._ibre_kapali = True
                             self.log("Çubuk üst üste 3 kez görülemedi: bu oturumda çubuk izlenmeyecek, "
