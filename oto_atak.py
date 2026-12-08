@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.4.5"
+SURUM = "1.4.6"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -156,9 +156,8 @@ def ayar_yukle() -> dict:
     for g in a.get("guclendirmeler", []):
         if g.get("tus") == "7" and not g.get("aktif"):
             g["tus"] = "9" if all(x.get("tus") != "9" for x in a["guclendirmeler"]) else "0"
-    if not a.get("_ibre_kapatildi"):          # ibreli çubuk denemesi bırakıldı: kapalı başlasın
-        a["ibre_aktif"] = False
-        a["_ibre_kapatildi"] = True
+    a["ibre_aktif"] = False                    # ibreli çubuk özelliği kaldırıldı (beceri basışlarını bekletiyordu)
+    a["_ibre_kapatildi"] = True
     if float(a.get("tus_arasi", 0)) == 0.35:
         a["tus_arasi"] = 0.12
     return a
@@ -263,7 +262,8 @@ HUD_JS = r"""(() => {
   const qs = document.querySelector('.qte-slot');
   if (qs) { const k = qs.querySelector('.key'); qte = k ? (k.textContent || '').trim() : '?'; }
   let ibre_yazi = false;
-  if (window.__oaIbreBul) { const b = window.__oaIbreBul(); ibre = !!(b && b.ok); ibre_yazi = !!window.__oaIbreYazi(); }
+  // ibreli çubuk araması ağırdır (bütün arayüzü tarar): yalnızca o seçenek açıkken
+  if (window.__oaIbreAc && window.__oaIbreBul) { const b = window.__oaIbreBul(); ibre = !!(b && b.ok); ibre_yazi = !!window.__oaIbreYazi(); }
   return JSON.stringify({can: can || null, hedef: hedef || null, uyari: c.uyari || '', cd, ibre, ibre_yazi, qte});
 })()"""
 
@@ -1255,8 +1255,9 @@ class ArkaPlanGonderici:
         except (KeyError, TypeError):
             return {}
 
-    def hud_oku(self) -> dict:
-        r = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";" + HUD_JS, "returnByValue": True})
+    def hud_oku(self, ibre: bool = False) -> dict:
+        on = (IBRE_JS + ";window.__oaIbreAc = true;") if ibre else "window.__oaIbreAc = false;"
+        r = self.istek("Runtime.evaluate", {"expression": on + HUD_JS, "returnByValue": True})
         try:
             return json.loads(r["result"]["value"])
         except (KeyError, TypeError, ValueError):
@@ -2031,7 +2032,7 @@ class OtoAtak:
             return
         self._hud_zaman = time.monotonic()
         try:
-            self._hud = self.arka.hud_oku()
+            self._hud = self.arka.hud_oku(bool(self.ayar.get("ibre_aktif")))
         except Exception:
             self._hud = {}
         can, hedef = self._hud.get("can"), self._hud.get("hedef")
@@ -2214,7 +2215,7 @@ class OtoAtak:
                         continue
 
             # 2a) çubuk yazısı var ama yeşil/ibre bulunamıyor: tanı kaydı al (oturum başına en çok 2)
-            if (self.arka is not None and self._hud.get("ibre_yazi") and not self._hud.get("ibre")
+            if (a.get("ibre_aktif") and self.arka is not None and self._hud.get("ibre_yazi") and not self._hud.get("ibre")
                     and self._ibre_tani_sayi < 2):
                 self._ibre_tani_sayi += 1
                 try:
@@ -2307,7 +2308,7 @@ class OtoAtak:
                     if cd[tus_b.upper()] == 0 and simdi >= self._sonraki.get(k + "_cd", 0):
                         self._bas(tus_b)
                         self._son_beceri = tus_b
-                        if tus_b == tus_adi(a.get("ibre_beceri", "4")) and not self._ibre_kapali:
+                        if a.get("ibre_aktif") and tus_b == tus_adi(a.get("ibre_beceri", "4")) and not self._ibre_kapali:
                             self._ibre_izle = time.monotonic() + 1.6
                         self._sonraki[k + "_cd"] = time.monotonic() + 0.45   # çubuk güncellensin
                         self._tekrar.pop(k, None)
@@ -2319,7 +2320,7 @@ class OtoAtak:
                     tus = tus_adi(b["tus"])
                     self._bas(tus)
                     self._son_beceri = tus
-                    if tus == tus_adi(a.get("ibre_beceri", "4")) and not self._ibre_kapali:
+                    if a.get("ibre_aktif") and tus == tus_adi(a.get("ibre_beceri", "4")) and not self._ibre_kapali:
                         self._ibre_izle = time.monotonic() + 1.6
                     self._sonraki[k] = simdi + float(b["bekleme"]) + random.uniform(0.02, 0.08)
                     n = min(1, int(a.get("beceri_tekrar", 1)))   # çok tekrar döngüyü yavaşlatıyordu
@@ -2619,9 +2620,6 @@ class Pencere:
         self._alan(s2, r, "  Can şu yüzdenin altına inince", a, "iksir_yuzde", "sayi"); r += 1
         self._alan(s2, r, "  İki iksir arası en az (sn)", a, "iksir_bekleme", "sayi"); r += 1
         self._onay(s2, r, "Akıllı hedef (hedef ölünce hemen yenisi)", a, "akilli_hedef"); r += 1
-        self._onay(s2, r, "İbreli hasar çubuğu: yeşilde bas", a, "ibre_aktif"); r += 1
-        self._alan(s2, r, "  Çubuğu açan beceri", a, "ibre_beceri", "tus"); r += 1
-        self._alan(s2, r, "  İkinci basış tuşu (boş = çubuğu açan beceri)", a, "ibre_tus", "yazi"); r += 1
         self._onay(s2, r, "Ölünce diril · kontrol penceresinde bekle ve ses çal", a, "uyari_aktif"); r += 1
         self._onay(s2, r, "Ölünce yeniden doğ ve devam et", a, "olunce_diril"); r += 1
         v_yer = tk.StringVar(value=a.get("dirilis_yer", "burada"))
