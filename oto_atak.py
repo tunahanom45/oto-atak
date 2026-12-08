@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.4.3"
+SURUM = "1.4.4"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -2944,10 +2944,42 @@ class Pencere:
         self.kok.destroy()
 
 
+_KILIT = None
+
+
+def tek_kopya() -> bool:
+    """Aynı Oto Atak'ın ikinci kez açılmasını engeller (iki kopya aynı ayar dosyasına yazıp birbirinin
+    ayarlarını değiştiriyor, ikisi birden tuşa basıyordu). Bilgisayarın içinde küçük bir kapı tutar."""
+    global _KILIT
+    import socket
+    k = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        k.bind(("127.0.0.1", 47223 if IKINCI else 47222))
+        k.listen(1)
+    except OSError:
+        k.close()
+        return False
+    _KILIT = k
+    return True
+
+
 def main() -> None:
     if "--guncelleme-yok" not in sys.argv and kendini_guncelle():
         import subprocess
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "--guncelleme-yok"] + (["--ikinci"] if IKINCI else []))
+        return
+    for _ in range(20):                    # güncelleme sonrası yeniden açılışta eski kopyanın kapanmasını bekle
+        if tek_kopya():
+            break
+        time.sleep(0.25)
+    else:
+        k = tk.Tk()
+        k.withdraw()
+        from tkinter import messagebox
+        messagebox.showwarning("Oto Atak", ("Oto Atak 2" if IKINCI else "Oto Atak") + " zaten açık.\n\n"
+                               "Aynı programdan iki tane açık olursa ayarlar birbirine karışır ve tuşlar iki kez basılır. "
+                               "Açık olan pencereyi kullan (görev çubuğuna bak).")
+        k.destroy()
         return
     bot = OtoAtak()
     bot.log("Oto Atak v%s açıldı." % SURUM)
