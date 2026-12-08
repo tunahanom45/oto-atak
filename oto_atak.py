@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.4.1"
+SURUM = "1.4.2"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -2341,6 +2341,9 @@ class OtoAtak:
             time.sleep(0.02)
 
 
+DUNYA_BOSS = "Dünya Boss'u"
+
+
 def sure_yazi(sn) -> str:
     sn = int(max(0, sn))
     return "%d:%02d:%02d" % (sn // 3600, sn % 3600 // 60, sn % 60) if sn >= 3600 else "%d:%02d" % (sn // 60, sn % 60)
@@ -2361,6 +2364,8 @@ class BossTakip:
                 self.bosslar = json.load(f)
         except (OSError, ValueError):
             self.bosslar = {}
+        for ad in [k for k, v in self.bosslar.items() if "Kadim Sunak" in str(v.get("yer", "")) + str(v.get("harita", "")) and k != DUNYA_BOSS]:
+            self.bosslar.setdefault(DUNYA_BOSS, {}).update({k: v for k, v in self.bosslar.pop(ad).items() if k not in ("sureler",)})
         self._uyarilan = {}
         self.bildirimler = []          # (başlık, metin): pencere ayrı bir uyarı kutusu olarak gösterir
         self._yer = {}                 # pencereden okunan yer adları (bağlantı verisinde yalnızca harita kimliği var)
@@ -2415,13 +2420,15 @@ class BossTakip:
                     self._yer[x["ad"]] = x["yer"]
                     if x["ad"] in self.bosslar:
                         self.bosslar[x["ad"]]["yer"] = x["yer"]
-            liste = [x for x in liste if x.get("dunya")]
-            if not liste:
-                return
+            return
         simdi = time.time()
         pencere = any(not x.get("dunya") for x in liste)
         degisti = False
         for x in liste:
+            if "Kadim Sunak" in x.get("yer", ""):
+                x["ad"], x["dunya"] = DUNYA_BOSS, False
+            elif x.get("dunya") and DUNYA_BOSS in self.bosslar and self.bosslar[DUNYA_BOSS].get("harita"):
+                continue                           # pencereden zaten okundu; sağ üst sayaç fazlalık
             b = self.bosslar.setdefault(x["ad"], {"sureler": []})
             b["sv"], b["yer"] = x.get("sv", 0), x.get("yer", "")
             if x.get("yer") and not b.get("harita"):
@@ -2471,6 +2478,8 @@ class BossTakip:
             ad = str(x.get("name") or x.get("id") or "?")
             if x.get("off"):
                 continue
+            if x.get("map") == "worldboss":       # Kadim Sunak'taki boss = Dünya Boss'u (tek satır)
+                ad = DUNYA_BOSS
             b = self.bosslar.setdefault(ad, {"sureler": []})
             b["sv"] = x.get("level", 0)
             b["harita"] = HARITA_ADI.get(str(x.get("map", "")), str(x.get("map", "")))
