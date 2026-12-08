@@ -1,11 +1,11 @@
 {
- "surum": "1.4.7",
+ "surum": "1.4.8",
  "dosyalar": {
-  "oto_atak.py": "3fdd579605c62ca0847d064374fa8b3db46e52c3161a11da7408d2a296645b6d",
-  "OtoAtak_Baslat.bat": "5d30ced54fa3587dbb4926e3e7ae05b11d232fb6a7b05a91c10f2d48ece757b7",
+  "oto_atak.py": "82385e8d22866dcfbf59f862aa834738558d413dfc617b8a239463bfc313a594",
+  "OtoAtak_Baslat.bat": "d973220fea78ca19dcfc8cbd928c3f25d781f0a66ad447dbaf468c37bbb5beff",
   "OtoAtak_Tarayici.bat": "258b779e84d8b7cb5542eba3076ed0394749a92895830248952b3e6625e08f9f",
   "OtoAtak_Uygulama.bat": "2e895e534cb50965bcb95f9e3fef968f939ac806ad00adf4049cfec231f245a7",
-  "OtoAtak_Baslat2.bat": "81b8f25d332ea107dce7eac32034d3440e2d99f1639063526cfbcce71e36abe9",
+  "OtoAtak_Baslat2.bat": "1c8f5ab442f0e81b4f907b4b0b970289a19978dcc763509f8e7c30265804f3b6",
   "OtoAtak_Tarayici2.bat": "8cdcb7ee5e70eb8a8f7592a24f5aa5741c6926bab8d9967368d9cd752ac4ede7",
   "OtoAtak_Uygulama2.bat": "025f37c64234620bd462d315481c1292068abfa0db618e995cf2f47b6f0a47a2"
  }
