@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.3.7"
+SURUM = "1.4.0"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -82,9 +82,16 @@ def kendini_guncelle() -> bool:
         return False
 
 
-AYAR_DOSYA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_ayar.json")
-BOSS_DOSYA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_bosslar.json")
-ROTA_DOSYA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_rota.json")   # mini harita rotası
+# İkinci oyun için ikinci kopya (OtoAtak_Baslat2.bat → --ikinci): ayrı tarayıcı (port 9223), ayrı ayarlar, ayrı kısayollar
+IKINCI = "--ikinci" in sys.argv
+_EK = "_2" if IKINCI else ""
+_KLASOR = os.path.dirname(os.path.abspath(__file__))
+AYAR_DOSYA = os.path.join(_KLASOR, "oto_atak_ayar%s.json" % _EK)
+BOSS_DOSYA = os.path.join(_KLASOR, "oto_atak_bosslar.json")
+ROTA_DOSYA = os.path.join(_KLASOR, "oto_atak_rota%s.json" % _EK)
+# kısayollar: (ad, Windows tuş kodu)
+K_ROTA, K_BASLA, K_KAPAT = (("F4", 0x73), ("F8", 0x77), ("F10", 0x79)) if IKINCI else (("F6", 0x75), ("F7", 0x76), ("F9", 0x78))
+K_TANI = (None, None) if IKINCI else ("F5", 0x74)   # mini harita rotası
 
 VARSAYILAN = {
     "hedef_aktif": True, "hedef_aralik": 4.0, "hedef_tus": "Tab",
@@ -129,11 +136,14 @@ VARSAYILAN = {
 
 
 def ayar_yukle() -> dict:
-    try:
-        with open(AYAR_DOSYA, encoding="utf-8") as f:
-            a = json.load(f)
-    except (OSError, ValueError):
-        a = {}
+    a = {}
+    for yol in ([AYAR_DOSYA, os.path.join(_KLASOR, "oto_atak_ayar.json")] if IKINCI else [AYAR_DOSYA]):
+        try:
+            with open(yol, encoding="utf-8") as f:
+                a = json.load(f)
+            break
+        except (OSError, ValueError):
+            pass
     v = json.loads(json.dumps(VARSAYILAN))
     for k, d in v.items():
         a.setdefault(k, d)
@@ -700,7 +710,7 @@ BOSS_ISTE_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyStat
 class ArkaPlanGonderici:
     """Tuşları Chrome/Edge'in uzaktan hata ayıklama bağlantısıyla (CDP) doğrudan oyun sekmesine gönderir.
     Tarayıcı OtoAtak_Tarayici.bat ile (port 9222) açılmış olmalı. Pencere arkadayken de çalışır."""
-    PORT = 9222
+    PORT = 9223 if IKINCI else 9222
 
     def __init__(self):
         self.ws = None
@@ -2518,7 +2528,7 @@ class Pencere:
     def __init__(self, bot: OtoAtak):
         self.bot = bot
         self.kok = tk.Tk()
-        self.kok.title("Oto Atak  v" + SURUM)
+        self.kok.title(("Oto Atak 2 (ikinci oyun)  v" if IKINCI else "Oto Atak  v") + SURUM)
         self.kok.attributes("-topmost", True)
         self.kok.resizable(True, True)        # kenarından tutup büyütüp küçültülebilir; boyut kaydedilir
         self.alanlar = []          # (sözlük, anahtar, değişken, tür)
@@ -2530,7 +2540,7 @@ class Pencere:
         dis.rowconfigure(1, weight=1)
         dis.columnconfigure(0, weight=1)
 
-        self.durum = tk.Label(dis, text="DURDU  (F7: başlat)", fg="white", bg="#a33", font=("Segoe UI", 12, "bold"), width=30)
+        self.durum = tk.Label(dis, text="DURDU  (%s: başlat)" % K_BASLA[0], fg="white", bg="#a33", font=("Segoe UI", 12, "bold"), width=30)
         self.durum.grid(row=0, column=0, pady=(0, 8))
 
         defter = ttk.Notebook(dis)
@@ -2615,7 +2625,7 @@ class Pencere:
         ttk.Radiobutton(s2, text="Kayıtlı rotayı tekrarla", value="rota", variable=self._v_tur, command=self.uygula).grid(row=r, column=0, columnspan=3, sticky="w", padx=(14, 0)); r += 1
         f = ttk.Frame(s2)
         f.grid(row=r, column=0, columnspan=3, sticky="w", padx=(28, 0)); r += 1
-        ttk.Button(f, text="Rota kaydet / bitir (F6)", command=self.rota_degistir).pack(side="left")
+        ttk.Button(f, text="Rota kaydet / bitir (%s)" % K_ROTA[0], command=self.rota_degistir).pack(side="left")
         self.rota_etiket = ttk.Label(f, text=bot.rota_ozet(), foreground="#264")
         self.rota_etiket.pack(side="left", padx=6)
         v = tk.BooleanVar(value=bool(a.get("rota_ileri_geri", True)))
@@ -2682,11 +2692,17 @@ class Pencere:
         ttk.Label(s3, text="Doğma süresi: boss öldükten kaç saat sonra yeniden doğar.",
                   foreground="#888").grid(row=5, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self._acik_bildirim = []
-        self.takip = BossTakip(bot)
-        self._boss_yenile()
+        if IKINCI:
+            for w in s3.winfo_children():
+                w.destroy()
+            ttk.Label(s3, text="Boss takibi birinci Oto Atak penceresinde yapılır\n(iki kez uyarı gelmesin diye).",
+                      foreground="#666").grid(row=0, column=0, sticky="w")
+        else:
+            self.takip = BossTakip(bot)
+            self._boss_yenile()
 
-        ttk.Button(dis, text="Başlat / Durdur (F7)", command=self.degistir).grid(row=2, column=0, pady=(10, 2), sticky="ew")
-        ttk.Label(dis, text="F6: rota kaydı · F9: kapat · Oyuna tıklayıp F7'ye bas", foreground="#666").grid(row=3, column=0)
+        ttk.Button(dis, text="Başlat / Durdur (%s)" % K_BASLA[0], command=self.degistir).grid(row=2, column=0, pady=(10, 2), sticky="ew")
+        ttk.Label(dis, text="%s: rota kaydı · %s: kapat · %s: başlat / durdur" % (K_ROTA[0], K_KAPAT[0], K_BASLA[0]), foreground="#666").grid(row=3, column=0)
         self.bilgi = ttk.Label(dis, text="", foreground="#264", wraplength=300)
         self.bilgi.grid(row=4, column=0, pady=(6, 0))
         self.gunluk = ttk.Label(dis, text="Basılan: —", foreground="#246", wraplength=300)
@@ -2810,17 +2826,17 @@ class Pencere:
             self.mesaj_kutu.see("end")
             self.mesaj_kutu.configure(state="disabled")
         if b.kaydediyor:
-            self.durum.config(text="ROTA KAYDI  %.0f sn (F6: bitir)" % sum(x[1] for x in b._kayit), bg="#36c")
+            self.durum.config(text="ROTA KAYDI  %.0f sn (%s: bitir)" % (sum(x[1] for x in b._kayit), K_ROTA[0]), bg="#36c")
         elif b.calisiyor:
             if b.arka is not None:
-                self.durum.config(text="ÇALIŞIYOR · ARKA PLAN (F7: durdur)", bg="#2a7")
+                self.durum.config(text="ÇALIŞIYOR · ARKA PLAN (%s: durdur)" % K_BASLA[0], bg="#2a7")
             else:
-                self.durum.config(text="ÇALIŞIYOR · ÖN PLAN (F7: durdur)", bg="#b80")
+                self.durum.config(text="ÇALIŞIYOR · ÖN PLAN (%s: durdur)" % K_BASLA[0], bg="#b80")
             if b._bitis:
                 kalan = max(0, int(b._bitis - time.monotonic()))
                 self.durum.config(text="ÇALIŞIYOR  %d:%02d kaldı" % (kalan // 60, kalan % 60))
         else:
-            self.durum.config(text="DURDU  (F7: başlat)", bg="#a33")
+            self.durum.config(text="DURDU  (%s: başlat)" % K_BASLA[0], bg="#a33")
         if b.calisiyor and b.arka is None:
             self.bilgi.config(text="Ön plan modu: tuşlar öndeki pencereye gider. Oyunu OtoAtak_Tarayici.bat ile aç.")
         else:
@@ -2900,7 +2916,7 @@ class Pencere:
 def main() -> None:
     if "--guncelleme-yok" not in sys.argv and kendini_guncelle():
         import subprocess
-        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--guncelleme-yok"])
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--guncelleme-yok"] + (["--ikinci"] if IKINCI else []))
         return
     bot = OtoAtak()
     bot.log("Oto Atak v%s açıldı." % SURUM)
@@ -2914,7 +2930,9 @@ def main() -> None:
     threading.Thread(target=bot.dongu, daemon=True).start()
     threading.Thread(target=bot.hareket_dongu, daemon=True).start()
 
-    VK_F5, VK_F6, VK_F7, VK_F9 = 0x74, 0x75, 0x76, 0x78
+    KISA = {K_ROTA[1]: lambda: pencere.rota_degistir(), K_BASLA[1]: lambda: pencere.degistir(), K_KAPAT[1]: lambda: pencere.cikis()}
+    if K_TANI[1]:
+        KISA[K_TANI[1]] = lambda: pencere.tani()
     WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP = 0x0100, 0x0104, 0x0101, 0x0105
     WASD = {0x57: "w", 0x41: "a", 0x53: "s", 0x44: "d"}
     LLKHF_INJECTED = 0x10
@@ -2922,10 +2940,9 @@ def main() -> None:
 
     def windows_suzgec(msg, data):
         # F7 / F9 tarayıcıya gitmesin (Chrome/Edge'de F7 "imleç ile gezinme" penceresini açar)
-        if data.vkCode in (VK_F5, VK_F6, VK_F7, VK_F9):
+        if data.vkCode in KISA:
             if msg in (WM_KEYDOWN, WM_SYSKEYDOWN):
-                is_ = {VK_F5: pencere.tani, VK_F6: pencere.rota_degistir, VK_F7: pencere.degistir, VK_F9: pencere.cikis}[data.vkCode]
-                pencere.kok.after(0, is_)
+                pencere.kok.after(0, KISA[data.vkCode])
             dinleyici.suppress_event()
         # rota kaydı: yalnızca oyuncunun gerçek basışları (programın kendi bastıkları değil)
         if data.vkCode in WASD and not (data.flags & LLKHF_INJECTED):
@@ -2944,13 +2961,14 @@ def main() -> None:
         c = getattr(tus, "char", None)
         if c and c.lower() in "wasd":
             bot.kayit_tus(c.lower(), True)
-        if tus == keyboard.Key.f6:
+        ad = str(getattr(tus, "name", "") or "").upper()
+        if ad == K_ROTA[0]:
             pencere.kok.after(0, pencere.rota_degistir)
-        elif tus == keyboard.Key.f5:
+        elif K_TANI[0] and ad == K_TANI[0]:
             pencere.kok.after(0, pencere.tani)
-        elif tus == keyboard.Key.f7:
+        elif ad == K_BASLA[0]:
             pencere.kok.after(0, pencere.degistir)
-        elif tus == keyboard.Key.f9:
+        elif ad == K_KAPAT[0]:
             pencere.kok.after(0, pencere.cikis)
             return False
 

@@ -1,0 +1,14 @@
+@echo off
+chcp 65001 >nul
+rem IKINCI OYUN: Oto Atak 2 icin ayri tarayici (port 9223, ayri profil). Birinci oyunla karismaz.
+rem Ayri profil kullanir: oyuna bu pencerede bir kez yeniden giris yapman gerekir.
+set PROFIL=%LOCALAPPDATA%\OtoAtakTarayici2
+set BAYRAK=--remote-debugging-port=9223 --remote-allow-origins=* --user-data-dir="%PROFIL%" --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=CalculateNativeWinOcclusion --no-first-run
+set T=
+if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" set T="%ProgramFiles%\Google\Chrome\Application\chrome.exe"
+if not defined T if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" set T="%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
+if not defined T if exist "%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe" set T="%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"
+if not defined T if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" set T="%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
+if not defined T if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" set T="%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
+if not defined T (echo Chrome ya da Edge bulunamadi. & pause & exit /b)
+start "" %T% %BAYRAK%
