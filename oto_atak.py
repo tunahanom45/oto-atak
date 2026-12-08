@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.4.0"
+SURUM = "1.4.1"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -112,6 +112,7 @@ VARSAYILAN = {
     "akilli_hedef": True,          # hedefin canına bakarak seç (arka plan modu)
     "uyari_aktif": True,           # ölünce / bot kontrolü çıkınca dur + ses
     "olunce_diril": True,          # ölünce yeniden doğ düğmesine bas ve devam et
+    "dirilis_yer": "burada",       # "burada": öldüğün yerde doğ (geri sayımı bekler) · "sehir": köyde/şehirde doğ
     "dur_dk": 0.0,                 # 0 = zamanlayıcı kapalı
     "toplama_aktif": False,        # etraftaki canavarları sırayla çekip üstüne topla
     "toplama_sayi": 4,             # kaç canavar çekilsin
@@ -625,14 +626,28 @@ IBRE_JS = r"""
 
 # Ölünce: "Yeniden doğ / Canlan / Diril" gibi bir düğme ara. Bulamazsa görünen düğmelerin adlarını döndür.
 DIRIL_JS = r"""(() => {
-  const re = /(yeniden\s*do[ğg]|yeniden\s*ba[şs]la|canlan|diril|respawn|revive|[şs]ehirde\s*do[ğg]|k[öo]yde\s*do[ğg]|ba[şs]lang[ıi][çc]ta\s*do[ğg]|do[ğg]\b)/i;
+  // ölüm penceresi: "Burada doğ (5)" (geri sayım bitene kadar kapalı) ve "Pazar Köyü'nde doğ" gibi düğmeler
+  const TERCIH = '__YER__';
+  const re = /(yeniden\s*do[ğg]|yeniden\s*ba[şs]la|canlan|diril|respawn|revive|do[ğg](?!\p{L})|yere\s*d[öo]n)/iu;
+  const burada = /(burada\s*do[ğg]|yerinde\s*do[ğg]|girdi[ğg]in\s*yere\s*d[öo]n)/i;
   const gorunur = el => { const r = el.getBoundingClientRect(); if (!r.width || !r.height) return null;
     const st = getComputedStyle(el); if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') return null; return r; };
+  const adaylar = [];
   for (const el of document.querySelectorAll('button,a,[role=button],div,span')) {
-    if (el.childElementCount > 3) continue;
+    if (el.childElementCount > 3 || el.querySelector('button,a,[role=button]')) continue;   // düğmeyi içeren pencere değil, düğmenin kendisi
     const t = (el.innerText || '').trim(); if (!t || t.length > 40 || !re.test(t)) continue;
     const r = gorunur(el); if (!r) continue;
-    return JSON.stringify({ok: true, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, yazi: t});
+    const d = el.closest('button'); const kapali = !!(d && d.disabled) || el.getAttribute('aria-disabled') === 'true';
+    adaylar.push({ok: true, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, yazi: t, burada: burada.test(t), kapali});
+  }
+  if (adaylar.length) {
+    const ist = adaylar.filter(a => TERCIH === 'burada' ? a.burada : !a.burada);
+    const sec = ist[0];
+    if (sec && sec.kapali) return JSON.stringify({ok: false, bekle: true, yazi: sec.yazi});   // geri sayım: bekle
+    if (sec) return JSON.stringify(sec);
+    const acik = adaylar.find(a => !a.kapali);
+    if (acik) return JSON.stringify(acik);
+    return JSON.stringify({ok: false, bekle: true, yazi: adaylar[0].yazi});
   }
   const d = [...document.querySelectorAll('button')].filter(b => gorunur(b)).map(b => (b.innerText || '').trim()).filter(Boolean);
   return JSON.stringify({ok: false, dugmeler: [...new Set(d)].slice(0, 10)});
@@ -1258,8 +1273,9 @@ class ArkaPlanGonderici:
             self.istek("Input.dispatchMouseEvent", p)
             time.sleep(0.03)
 
-    def dirilis_bul(self) -> dict:
-        r = self.istek("Runtime.evaluate", {"expression": DIRIL_JS, "returnByValue": True})
+    def dirilis_bul(self, yer: str = "burada") -> dict:
+        r = self.istek("Runtime.evaluate", {"expression": DIRIL_JS.replace("__YER__", "sehir" if yer == "sehir" else "burada"),
+                                             "returnByValue": True})
         try:
             return json.loads(r["result"]["value"])
         except (KeyError, TypeError, ValueError):
@@ -2045,8 +2061,10 @@ class OtoAtak:
         dugmeler_yazildi = False
         while time.monotonic() < bitis and self.calisiyor and not self.kapat:
             try:
-                d = self.arka.dirilis_bul()
-                if d.get("ok"):
+                d = self.arka.dirilis_bul(self.ayar.get("dirilis_yer", "burada"))
+                if d.get("bekle"):
+                    pass                                   # "Burada doğ (5)": geri sayımın bitmesini bekle
+                elif d.get("ok"):
                     self.arka.tikla(d["x"], d["y"])
                     self.log("'%s' düğmesine basıldı." % d.get("yazi", ""), rutin=True)
                     time.sleep(2.0)
@@ -2593,6 +2611,12 @@ class Pencere:
         self._alan(s2, r, "  İkinci basış tuşu (boş = çubuğu açan beceri)", a, "ibre_tus", "yazi"); r += 1
         self._onay(s2, r, "Ölünce diril · kontrol penceresinde bekle ve ses çal", a, "uyari_aktif"); r += 1
         self._onay(s2, r, "Ölünce yeniden doğ ve devam et", a, "olunce_diril"); r += 1
+        v_yer = tk.StringVar(value=a.get("dirilis_yer", "burada"))
+        ttk.Radiobutton(s2, text="Burada doğ (öldüğün yerde, geri sayımı bekler)", value="burada", variable=v_yer,
+                        command=self.uygula).grid(row=r, column=0, columnspan=3, sticky="w", padx=(14, 0)); r += 1
+        ttk.Radiobutton(s2, text="Şehirde doğ (Pazar Köyü)", value="sehir", variable=v_yer,
+                        command=self.uygula).grid(row=r, column=0, columnspan=3, sticky="w", padx=(14, 0)); r += 1
+        self.alanlar.append((a, "dirilis_yer", v_yer, "yazi"))
         ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
         ttk.Label(s2, text="Güçlendirme (buff)").grid(row=r, column=0, sticky="w")
         ttk.Label(s2, text="Açık").grid(row=r, column=1)
