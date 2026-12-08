@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.4.4"
+SURUM = "1.4.5"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -672,9 +672,10 @@ BOSS_JS = r"""
     liste.push({ad, sv: m ? +m[1] : 0, yer: m ? m[2].trim() : '', kalan: d ? sure(d[1]) : null});
   }
   // sağ üstteki "Dünya Boss'u 2:48:09"
+  if (window.__oaDunyaYok) return JSON.stringify(liste);      // bağlantı verisi varken sayaç gerekmez
   for (const el of document.querySelectorAll('div,span')) {
-    if (el.childElementCount > 4) continue;
-    const t = (el.innerText || '').replace(/\s+/g, ' ');
+    if (el.childElementCount > 4 || el.childElementCount === 0) continue;
+    const t = (el.textContent || '').replace(/\s+/g, ' ');
     const d = /Dünya Boss'?u\s*((\d+:)?\d+:\d+)/i.exec(t);
     if (d && t.length < 40) { liste.push({ad: "Dünya Boss'u", sv: 0, yer: '', kalan: sure(d[1]), dunya: true}); break; }
   }
@@ -696,7 +697,10 @@ BOSS_WS_JS = r"""
         S.ws = this;
         this.addEventListener('message', ev => {
           let t = ev.data;
-          if (typeof t !== 'string') { try { t = new TextDecoder().decode(t); } catch (e) { return; } }
+          if (typeof t !== 'string') {      // ikili mesaj: yalnızca '{' ile başlıyorsa çöz (her kareyi çözmek oyunu yavaşlatır)
+            try { if (!(t instanceof ArrayBuffer) || t.byteLength < 12 || new Uint8Array(t, 0, 1)[0] !== 123) return;
+              const bas = new TextDecoder().decode(new Uint8Array(t, 0, 12)); if (!/"t"\s*:\s*"(bosses|pong)/.test(bas)) return;
+              t = new TextDecoder().decode(t); } catch (e) { return; } }
           if (t.charCodeAt(0) !== 123) return;
           if (/^\{\s*"t"\s*:\s*"bosses"/.test(t)) { try { const m = JSON.parse(t); if (Array.isArray(m.list)) { S.list = m.list; S.at = Date.now(); } } catch (e) { } }
           else if (/^\{\s*"t"\s*:\s*"pong"/.test(t)) { try { const m = JSON.parse(t); const k = m.s - (m.c + Date.now()) / 2;
@@ -2391,7 +2395,7 @@ class BossTakip:
                 self._uyar()
             except Exception:
                 pass
-            time.sleep(2.0)
+            time.sleep(4.0)
 
     def _oku(self) -> None:
         if self.g is None:
@@ -2403,7 +2407,9 @@ class BossTakip:
             self.g = g
             self.durum = "Bağlandı. Oyunda Bosslar penceresini aç."
         self._ag_oku()
-        u = self.g.istek("Runtime.evaluate", {"expression": BOSS_JS, "returnByValue": True})
+        taze = time.time() - self._ag_zaman < 120
+        u = self.g.istek("Runtime.evaluate", {"expression": "window.__oaDunyaYok = %s;" % ("true" if taze else "false") + BOSS_JS,
+                                               "returnByValue": True})
         liste = json.loads((u.get("result") or {}).get("value") or "[]")
         if not liste:
             return
