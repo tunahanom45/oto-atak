@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.4.2"
+SURUM = "1.4.3"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -658,23 +658,17 @@ DIRIL_JS = r"""(() => {
 BOSS_JS = r"""
 (() => {
   const sure = t => { const p = t.split(':').map(Number); return p.reduce((a, b) => a * 60 + b, 0); };
-  const ady = [];
-  for (const el of document.querySelectorAll('div,li,section,article,button,a')) {
-    const t = el.innerText || ''; if (t.length > 300 || !/Sv\.\s*\d+/.test(t)) continue;
-    const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue;
-    if ((t.match(/Sv\./g) || []).length !== 1) continue;
-    ady.push(el);
-  }
-  // her boss için en dıştaki satır (adı, seviyeyi ve süreyi birlikte içeren)
-  const satirlar = ady.filter(e => !ady.some(o => o !== e && o.contains(e)));
+  // yalnızca oyunun Bosslar penceresindeki satırlar (.boss-row: b = ad, small = "Sv. 20 · yer", .br-cd = geri sayım)
   const liste = [];
-  for (const el of satirlar) {
-    const sat = (el.innerText || '').split('\n').map(x => x.trim()).filter(Boolean);
-    const i = sat.findIndex(x => /Sv\.\s*\d+/.test(x)); if (i < 0) continue;
-    const ad = sat.slice(0, i).filter(x => !/^(git|yol göster)$/i.test(x)).join(' ').replace(/^[^\p{L}\d]+/u, '').trim();
-    if (!ad) continue;
-    const m = /Sv\.\s*(\d+)\s*[·•\-|]?\s*(.*)/.exec(sat[i]);
-    const d = /do[gğ]mas[ıi]na\s*:?\s*((\d+:)?\d+:\d+)/i.exec(el.innerText);
+  for (const el of document.querySelectorAll('.boss-row')) {
+    const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue;
+    const adEl = el.querySelector('b');
+    const svEl = [...el.querySelectorAll('small')].find(x => /Sv\.\s*\d+/.test(x.textContent || ''));
+    const ad = (adEl ? adEl.textContent : '').replace(/^[^\p{L}\d]+/u, '').trim();
+    if (!ad || !svEl) continue;
+    const m = /Sv\.\s*(\d+)\s*[·•\-|]?\s*(.*)/.exec(svEl.textContent.trim());
+    const cd = el.querySelector('.br-cd');
+    const d = /do[gğ]mas[ıi]na\s*:?\s*((\d+:)?\d+:\d+)/i.exec(cd ? cd.textContent : el.textContent);
     liste.push({ad, sv: m ? +m[1] : 0, yer: m ? m[2].trim() : '', kalan: d ? sure(d[1]) : null});
   }
   // sağ üstteki "Dünya Boss'u 2:48:09"
@@ -2502,6 +2496,10 @@ class BossTakip:
                     degisti = True
                 b["dogus"], b["canli"] = dogus, False
             b["okuma"] = simdi
+        gecerli = {DUNYA_BOSS if x.get("map") == "worldboss" else str(x.get("name") or x.get("id") or "?") for x in liste}
+        for ad in [k for k in self.bosslar if k not in gecerli]:
+            del self.bosslar[ad]
+            degisti = True
         self._ag_zaman = simdi
         self.durum = "Oyun verisinden okunuyor (pencere açmana gerek yok) · " + time.strftime("%H:%M:%S")
         if degisti:
