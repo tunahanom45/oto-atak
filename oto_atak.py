@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.4.9"
+SURUM = "1.5.0"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -133,6 +133,7 @@ VARSAYILAN = {
     "rastgele": 0.15,
     "boss_uyari": True,            # boss doğmadan önce ses + mesaj
     "boss_uyari_dk": 5.0,          # kaç dakika önce uyarsın
+    "boss_uyari_sn": 20.0,         # ikinci (son) uyarı: kaç saniye önce (0 = kapalı)
 }
 
 
@@ -2391,11 +2392,12 @@ class BossTakip:
                         pass
                 self.g = None
                 self.durum = "Oyun sekmesine bağlanılamadı (OtoAtak_Tarayici.bat ile açık mı?)"
-            try:
-                self._uyar()
-            except Exception:
-                pass
-            time.sleep(4.0)
+            for _ in range(4):               # okuma 4 sn'de bir; uyarı kontrolü saniyede bir (20 sn uyarısı geç kalmasın)
+                try:
+                    self._uyar()
+                except Exception:
+                    pass
+                time.sleep(1.0)
 
     def _oku(self) -> None:
         if self.g is None:
@@ -2512,25 +2514,37 @@ class BossTakip:
             self.kaydet()
 
     def _uyar(self) -> None:
+        """Her boss doğuşu için üç uyarı: X dakika kala, Y saniye kala ve doğduğu an (her biri bir kez)."""
         a = self.bot.ayar
         if not a.get("boss_uyari", True):
             return
-        esik = float(a.get("boss_uyari_dk", 5.0)) * 60
+        esik_dk = float(a.get("boss_uyari_dk", 5.0)) * 60
+        esik_sn = float(a.get("boss_uyari_sn", 20.0))
         simdi = time.time()
         for ad, b in self.bosslar.items():
             d = b.get("dogus")
             if not d or b.get("canli"):
                 continue
             kalan = d - simdi
-            anahtar = (ad, round(d / 30))
-            if 0 < kalan <= esik and self._uyarilan.get(ad) != ("once", anahtar):
-                self._uyarilan[ad] = ("once", anahtar)
-                self.bildirimler.append(("%s yakında doğuyor" % ad, "%s %s sonra doğuyor.\n%s" % (ad, sure_yazi(kalan), b.get("yer", ""))))
-                bip(2)
-            elif -60 < kalan <= 0 and self._uyarilan.get(ad) != ("dogdu", anahtar):
-                self._uyarilan[ad] = ("dogdu", anahtar)
-                self.bildirimler.append(("%s doğdu" % ad, "%s şimdi doğuyor!\n%s" % (ad, b.get("yer", ""))))
-                bip(3)
+            u = self._uyarilan.get(ad)
+            if not isinstance(u, dict) or abs(u["d"] - d) > 90:      # yeni doğuş: uyarılar sıfırlanır
+                u = self._uyarilan[ad] = {"d": d, "asama": set()}
+            yer = b.get("yer", "")
+            if -60 < kalan <= 0:
+                if "dogdu" not in u["asama"]:
+                    u["asama"].update({"dogdu", "sn", "dk"})
+                    self.bildirimler.append(("%s doğdu" % ad, "%s şimdi doğuyor!\n%s" % (ad, yer)))
+                    bip(3)
+            elif esik_sn > 0 and 0 < kalan <= esik_sn:
+                if "sn" not in u["asama"]:
+                    u["asama"].update({"sn", "dk"})
+                    self.bildirimler.append(("%s %d sn sonra" % (ad, kalan), "%s %d saniye sonra doğuyor!\n%s" % (ad, round(kalan), yer)))
+                    bip(3)
+            elif esik_dk > 0 and 0 < kalan <= esik_dk:
+                if "dk" not in u["asama"]:
+                    u["asama"].add("dk")
+                    self.bildirimler.append(("%s yakında doğuyor" % ad, "%s %s sonra doğuyor.\n%s" % (ad, sure_yazi(kalan), yer)))
+                    bip(2)
 
     def satirlar(self):
         """Pencere için: (ad, harita, sv, doğuş saati, kalan, doğma süresi) — en yakın doğan üstte."""
@@ -2723,11 +2737,12 @@ class Pencere:
         s3.rowconfigure(1, weight=1)
         s3.columnconfigure(0, weight=1)
         self._onay(s3, 2, "Doğmadan önce ses çal ve uyarı penceresi aç", a, "boss_uyari")
-        self._alan(s3, 3, "  Kaç dakika önce", a, "boss_uyari_dk", "sayi")
+        self._alan(s3, 3, "  İlk uyarı: kaç dakika önce", a, "boss_uyari_dk", "sayi")
+        self._alan(s3, 4, "  Son uyarı: kaç saniye önce (0 = kapalı)", a, "boss_uyari_sn", "sayi")
         self.boss_durum = ttk.Label(s3, text="", foreground="#264", wraplength=440)
-        self.boss_durum.grid(row=4, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        self.boss_durum.grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
         ttk.Label(s3, text="Doğma süresi: boss öldükten kaç saat sonra yeniden doğar.",
-                  foreground="#888").grid(row=5, column=0, columnspan=3, sticky="w", pady=(4, 0))
+                  foreground="#888").grid(row=6, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self._acik_bildirim = []
         if IKINCI:
             for w in s3.winfo_children():
@@ -2841,7 +2856,7 @@ class Pencere:
                 kaynak[k] = v.get()
             elif tur == "sayi":
                 try:
-                    alt = 0.03 if k == "tus_arasi" else 0.0 if k in ("dur_dk", "iksir_yuzde", "beceri_tekrar") else 0.1
+                    alt = 0.03 if k == "tus_arasi" else 0.0 if k in ("dur_dk", "iksir_yuzde", "beceri_tekrar", "boss_uyari_sn", "boss_uyari_dk") else 0.1
                     kaynak[k] = max(alt, float(v.get().replace(",", ".")))
                 except ValueError:
                     v.set(str(kaynak[k]))
