@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.5.1"
+SURUM = "1.5.2"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -112,6 +112,7 @@ VARSAYILAN = {
     "akilli_hedef": True,          # hedefin canına bakarak seç (arka plan modu)
     "uyari_aktif": True,           # ölünce / bot kontrolü çıkınca dur + ses
     "olunce_diril": True,          # ölünce yeniden doğ düğmesine bas ve devam et
+    "kontrolde_one_getir": True,   # bot kontrolü çıkınca oyun penceresini öne getir
     "dirilis_yer": "burada",       # "burada": öldüğün yerde doğ (geri sayımı bekler) · "sehir": köyde/şehirde doğ
     "dur_dk": 0.0,                 # 0 = zamanlayıcı kapalı
     "toplama_aktif": False,        # etraftaki canavarları sırayla çekip üstüne topla
@@ -184,6 +185,54 @@ def bip(kez: int = 3) -> None:
                 print("\a", end="", flush=True)
             time.sleep(0.15)
     threading.Thread(target=cal, daemon=True).start()
+
+
+def pencere_one_getir(baslik: str) -> bool:
+    """Windows: başlığında `baslik` geçen tarayıcı penceresini diğer programların üstüne getirir.
+    (Windows başka programın öne geçmesini engeller; öndeki pencerenin girdi kuyruğuna bağlanarak izin alınır.)"""
+    if sys.platform != "win32" or not baslik:
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        k = ctypes.windll.kernel32
+        bulunan = []
+        anahtar = baslik.strip().lower()[:40]
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def tara(hwnd, _):
+            if u.IsWindowVisible(hwnd) or u.IsIconic(hwnd):
+                n = u.GetWindowTextLengthW(hwnd)
+                if n:
+                    tampon = ctypes.create_unicode_buffer(n + 1)
+                    u.GetWindowTextW(hwnd, tampon, n + 1)
+                    if anahtar in tampon.value.lower():
+                        bulunan.append(hwnd)
+                        return False
+            return True
+        u.EnumWindows(tara, 0)
+        if not bulunan:
+            return False
+        hwnd = bulunan[0]
+        if u.IsIconic(hwnd):
+            u.ShowWindow(hwnd, 9)                      # SW_RESTORE
+        on = u.GetForegroundWindow()
+        on_is = u.GetWindowThreadProcessId(on, None)
+        ben = k.GetCurrentThreadId()
+        bagli = on_is and on_is != ben and u.AttachThreadInput(ben, on_is, True)
+        try:
+            u.BringWindowToTop(hwnd)
+            u.SetForegroundWindow(hwnd)
+            u.ShowWindow(hwnd, 5)                      # SW_SHOW
+        finally:
+            if bagli:
+                u.AttachThreadInput(ben, on_is, False)
+        if u.GetForegroundWindow() != hwnd:
+            u.FlashWindow(hwnd, True)                  # izin verilmediyse görev çubuğunda yanıp sönsün
+        return u.GetForegroundWindow() == hwnd
+    except Exception:
+        return False
 
 
 def sayi_yaz(v) -> str:
@@ -756,6 +805,8 @@ class ArkaPlanGonderici:
         if not sekmeler:
             raise RuntimeError("oyun sekmesi bulunamadı")
         hedef = sekmeler[0]
+        self.hedef_id = hedef.get("id", "")
+        self.baslik = hedef.get("title", "")
         self.ws = websocket.create_connection(hedef["webSocketDebuggerUrl"], timeout=5, suppress_origin=True)
         self.istek("Emulation.setFocusEmulationEnabled", {"enabled": True})
         return hedef.get("title") or hedef.get("url", "")
@@ -1265,6 +1316,21 @@ class ArkaPlanGonderici:
             return r["result"]["value"] or {}
         except (KeyError, TypeError):
             return {}
+
+    def one_getir(self) -> bool:
+        """Oyun penceresini öne getirir: küçültülmüşse açar, oyun sekmesini seçer, Windows'ta diğer pencerelerin üstüne alır."""
+        try:
+            w = self.istek("Browser.getWindowForTarget", {"targetId": self.hedef_id} if self.hedef_id else {})
+            if w.get("windowId"):
+                b = self.istek("Browser.getWindowBounds", {"windowId": w["windowId"]}).get("bounds", {})
+                if b.get("windowState") == "minimized":
+                    self.istek("Browser.setWindowBounds", {"windowId": w["windowId"], "bounds": {"windowState": "normal"}})
+            self.istek("Page.bringToFront", {})
+            u = self.istek("Runtime.evaluate", {"expression": "document.title", "returnByValue": True})
+            self.baslik = (u.get("result") or {}).get("value") or self.baslik
+        except Exception:
+            pass
+        return pencere_one_getir(self.baslik)
 
     def hud_oku(self) -> dict:
         r = self.istek("Runtime.evaluate", {"expression": IBRE_JS + ";" + HUD_JS, "returnByValue": True})
@@ -2205,6 +2271,11 @@ class OtoAtak:
                         self._uyari_bekliyor = True
                         self.log("Ekranda kontrol penceresi var: \"%s\" — beklemede. Sen cevaplayınca kendiliğinden devam edecek." % self._hud.get("uyari"))
                         bip()
+                        if a.get("kontrolde_one_getir", True):
+                            try:
+                                self.arka.one_getir()
+                            except Exception:
+                                pass
                     self._uyari_gitti = None
                     time.sleep(0.3)
                     continue
@@ -2729,6 +2800,7 @@ class Pencere:
         self._alan(s2, r, "  Çubuğu açan beceri", a, "ibre_beceri", "tus"); r += 1
         self._alan(s2, r, "  İkinci basış tuşu (boş = çubuğu açan beceri)", a, "ibre_tus", "yazi"); r += 1
         self._onay(s2, r, "Ölünce diril · kontrol penceresinde bekle ve ses çal", a, "uyari_aktif"); r += 1
+        self._onay(s2, r, "  Kontrol gelince oyun penceresini öne getir", a, "kontrolde_one_getir"); r += 1
         self._onay(s2, r, "Ölünce yeniden doğ ve devam et", a, "olunce_diril"); r += 1
         v_yer = tk.StringVar(value=a.get("dirilis_yer", "burada"))
         ttk.Radiobutton(s2, text="Burada doğ (öldüğün yerde, geri sayımı bekler)", value="burada", variable=v_yer,
