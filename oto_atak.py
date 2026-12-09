@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.5.2"
+SURUM = "1.5.3"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -2753,11 +2753,9 @@ class Pencere:
 
         defter = ttk.Notebook(dis)
         defter.grid(row=1, column=0, sticky="nsew")
-        s1 = ttk.Frame(defter, padding=8)
-        defter.add(s1, text="Saldırı")
+        s1 = self._kaydirmali(defter, "Saldırı")
         s2 = self._kaydirmali(defter, "Ek özellikler")
-        s3 = ttk.Frame(defter, padding=8)
-        defter.add(s3, text="Bosslar")
+        s3 = self._kaydirmali(defter, "Bosslar")
 
         # ---- Saldırı sekmesi
         ttk.Label(s1, text="Tuş").grid(row=0, column=0, sticky="w")
@@ -2934,7 +2932,7 @@ class Pencere:
             self.kok.geometry(boyut)
 
     # --- alan yardımcıları
-    YUKSEKLIK = 430        # sekmelerin en fazla yüksekliği (piksel); uzun sekme kaydırılır
+    YUKSEKLIK = 470        # sekmelerin en fazla yüksekliği (piksel); uzun sekme kaydırılır
 
     def _kaydirmali(self, defter, baslik):
         """Kaydırma çubuklu sekme: içeriği bu yükseklikten uzunsa fare tekerleği / çubukla kaydırılır."""
@@ -2946,12 +2944,27 @@ class Pencere:
         tuval.pack(side="left", fill="both", expand=True)
         kay.pack(side="right", fill="y")
         ic = ttk.Frame(tuval, padding=8)
-        tuval.create_window((0, 0), window=ic, anchor="nw")
-        ic.bind("<Configure>", lambda _e: tuval.configure(scrollregion=tuval.bbox("all"), width=ic.winfo_reqwidth()))
+        pid = tuval.create_window((0, 0), window=ic, anchor="nw")
+
+        def boyutla(_e=None):
+            # içerik en az görünen alan kadar büyük olsun (pencere büyüyünce mesaj kutusu/tablo da büyür);
+            # görünen alandan büyükse kaydırılır
+            gw, gh = tuval.winfo_width(), tuval.winfo_height()
+            iw, ih = ic.winfo_reqwidth(), ic.winfo_reqheight()
+            tuval.itemconfigure(pid, width=max(gw, iw), height=max(gh, ih))
+            tuval.configure(scrollregion=(0, 0, max(gw, iw), max(gh, ih)))
+        ic.bind("<Configure>", lambda _e: boyutla())
+        tuval.bind("<Configure>", boyutla)
+        self.kok.after_idle(lambda: tuval.configure(width=ic.winfo_reqwidth(), height=min(self.YUKSEKLIK, ic.winfo_reqheight())))
 
         def teker(e):
             if not tuval.winfo_ismapped() or not str(e.widget).startswith(str(dis)):
                 return
+            try:
+                if e.widget.winfo_class() in ("Text", "Treeview"):     # mesaj kutusu ve boss tablosu kendi kayar
+                    return
+            except Exception:
+                pass
             if e.num == 4 or getattr(e, "delta", 0) > 0:
                 tuval.yview_scroll(-2, "units")
             else:
