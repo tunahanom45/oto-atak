@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.7.0"
+SURUM = "1.7.1"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -82,16 +82,24 @@ def kendini_guncelle() -> bool:
         return False
 
 
-# İkinci oyun için ikinci kopya (OtoAtak_Baslat2.bat → --ikinci): ayrı tarayıcı (port 9223), ayrı ayarlar, ayrı kısayollar
-IKINCI = "--ikinci" in sys.argv
-_EK = "_2" if IKINCI else ""
+# Birden çok oyun için ayrı kopyalar: OtoAtak_Baslat2.bat → --ikinci (2), OtoAtak_Baslat3.bat → --kopya=3 (3).
+# Her kopyanın ayrı tarayıcısı (port 9222/9223/9224), ayrı ayar ve rota dosyası, ayrı kısayolları var.
+KOPYA = 2 if "--ikinci" in sys.argv else 1
+for _a in sys.argv:
+    if _a.startswith("--kopya=") and _a[8:].isdigit():
+        KOPYA = max(1, min(3, int(_a[8:])))
+IKINCI = KOPYA > 1                 # birinci değil (boss takibi yalnızca birincide)
+_EK = "" if KOPYA == 1 else "_%d" % KOPYA
 _KLASOR = os.path.dirname(os.path.abspath(__file__))
 AYAR_DOSYA = os.path.join(_KLASOR, "oto_atak_ayar%s.json" % _EK)
 BOSS_DOSYA = os.path.join(_KLASOR, "oto_atak_bosslar.json")
 ROTA_DOSYA = os.path.join(_KLASOR, "oto_atak_rota%s.json" % _EK)
 # kısayollar: (ad, Windows tuş kodu)
-K_ROTA, K_BASLA, K_KAPAT = (("F4", 0x73), ("F8", 0x77), ("F10", 0x79)) if IKINCI else (("F6", 0x75), ("F7", 0x76), ("F9", 0x78))
-K_TANI = (None, None) if IKINCI else ("F5", 0x74)   # mini harita rotası
+K_ROTA, K_BASLA, K_KAPAT = {1: (("F6", 0x75), ("F7", 0x76), ("F9", 0x78)),
+                            2: (("F4", 0x73), ("F8", 0x77), ("F10", 0x79)),
+                            3: (("F3", 0x72), ("F11", 0x7A), ("F12", 0x7B))}[KOPYA]
+K_TANI = ("F5", 0x74) if KOPYA == 1 else (None, None)
+KOPYA_ARG = [] if KOPYA == 1 else (["--ikinci"] if KOPYA == 2 else ["--kopya=%d" % KOPYA])   # mini harita rotası
 
 VARSAYILAN = {
     "hedef_aktif": True, "hedef_aralik": 4.0, "hedef_tus": "Tab",
@@ -895,7 +903,7 @@ BAHCE_OTLAR = {"herb_wind": "Rüzgâr Otu", "herb_blood": "Avcı Yaprağı", "he
 class ArkaPlanGonderici:
     """Tuşları Chrome/Edge'in uzaktan hata ayıklama bağlantısıyla (CDP) doğrudan oyun sekmesine gönderir.
     Tarayıcı OtoAtak_Tarayici.bat ile (port 9222) açılmış olmalı. Pencere arkadayken de çalışır."""
-    PORT = 9223 if IKINCI else 9222
+    PORT = 9221 + KOPYA
 
     def __init__(self):
         self.ws = None
@@ -3072,7 +3080,7 @@ class Pencere:
     def __init__(self, bot: OtoAtak):
         self.bot = bot
         self.kok = tk.Tk()
-        self.kok.title(("Oto Atak 2 (ikinci oyun)  v" if IKINCI else "Oto Atak  v") + SURUM)
+        self.kok.title({1: "Oto Atak  v", 2: "Oto Atak 2 (ikinci oyun)  v", 3: "Oto Atak 3 (üçüncü oyun)  v"}[KOPYA] + SURUM)
         self.kok.attributes("-topmost", True)
         self.kok.resizable(True, True)        # kenarından tutup büyütüp küçültülebilir; boyut kaydedilir
         self.alanlar = []          # (sözlük, anahtar, değişken, tür)
@@ -3533,7 +3541,7 @@ def tek_kopya() -> bool:
     import socket
     k = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        k.bind(("127.0.0.1", 47223 if IKINCI else 47222))
+        k.bind(("127.0.0.1", 47221 + KOPYA))
         k.listen(1)
     except OSError:
         k.close()
@@ -3545,7 +3553,7 @@ def tek_kopya() -> bool:
 def main() -> None:
     if "--guncelleme-yok" not in sys.argv and kendini_guncelle():
         import subprocess
-        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--guncelleme-yok"] + (["--ikinci"] if IKINCI else []))
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--guncelleme-yok"] + KOPYA_ARG)
         return
     for _ in range(20):                    # güncelleme sonrası yeniden açılışta eski kopyanın kapanmasını bekle
         if tek_kopya():
@@ -3555,7 +3563,7 @@ def main() -> None:
         k = tk.Tk()
         k.withdraw()
         from tkinter import messagebox
-        messagebox.showwarning("Oto Atak", ("Oto Atak 2" if IKINCI else "Oto Atak") + " zaten açık.\n\n"
+        messagebox.showwarning("Oto Atak", ("Oto Atak %d" % KOPYA if KOPYA > 1 else "Oto Atak") + " zaten açık.\n\n"
                                "Aynı programdan iki tane açık olursa ayarlar birbirine karışır ve tuşlar iki kez basılır. "
                                "Açık olan pencereyi kullan (görev çubuğuna bak).")
         k.destroy()
