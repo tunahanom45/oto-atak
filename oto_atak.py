@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.7.1"
+SURUM = "1.7.2"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -119,6 +119,7 @@ VARSAYILAN = {
     "iksir_aktif": False, "iksir_tus": "0", "iksir_yuzde": 50.0, "iksir_bekleme": 3.0,
     "akilli_hedef": True,          # hedefin canına bakarak seç (arka plan modu)
     "uyari_aktif": True,           # ölünce / bot kontrolü çıkınca dur + ses
+    "hep_ustte": True,             # program penceresi her zaman diğer pencerelerin üstünde
     "mod": "saldiri",              # başlatınca: "saldiri" (oto atak) ya da "balik" (balık tutma)
     "balik_ara": 1.5,              # iki olta atışı arası bekleme (sn)
     "bahce_siralar": [True, True, True, True],   # Şifa Bahçesi: hangi sıralar toplansın
@@ -3081,7 +3082,7 @@ class Pencere:
         self.bot = bot
         self.kok = tk.Tk()
         self.kok.title({1: "Oto Atak  v", 2: "Oto Atak 2 (ikinci oyun)  v", 3: "Oto Atak 3 (üçüncü oyun)  v"}[KOPYA] + SURUM)
-        self.kok.attributes("-topmost", True)
+        self.kok.attributes("-topmost", bool(bot.ayar.get("hep_ustte", True)))
         self.kok.resizable(True, True)        # kenarından tutup büyütüp küçültülebilir; boyut kaydedilir
         self.alanlar = []          # (sözlük, anahtar, değişken, tür)
         a = bot.ayar
@@ -3131,6 +3132,7 @@ class Pencere:
         # ---- Ek özellikler sekmesi
         r = 0
         ttk.Label(s2, text="Bunlar arka plan modunda çalışır (ekrandaki can yazısını okur).", foreground="#666").grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
+        self._onay(s2, r, "Bu pencere her zaman en üstte kalsın", a, "hep_ustte"); r += 1
         self._onay(s2, r, "Arka planda çalış (tarayıcı)", a, "arka_plan"); r += 1
         self._alan(s2, r, "Oyun sekmesi (adresten bir kelime)", a, "sekme_ara", "yazi"); r += 1
         ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
@@ -3458,6 +3460,18 @@ class Pencere:
         else:
             self.gunluk.config(text="Basılan (%d): %s" % (b.basis_sayisi, " ".join(b.son_tuslar) or "—"), foreground="#246")
         self.ozet_etiket.config(text=b.ozet_yazi())
+        self._ustte_t = getattr(self, "_ustte_t", 0) + 1
+        if self._ustte_t >= 10:                      # 2 saniyede bir
+            self._ustte_t = 0
+            ust = bool(b.ayar.get("hep_ustte", True))
+            try:
+                if ust:
+                    self.kok.attributes("-topmost", False)   # Windows'ta yeniden en üste çıkması için kapatıp aç
+                    self.kok.attributes("-topmost", True)
+                elif self.kok.attributes("-topmost"):
+                    self.kok.attributes("-topmost", False)
+            except Exception:
+                pass
         self.balik_etiket.config(text=b.balik_ozet() + ("\nŞu an: " + {"hazir": "olta atılıyor", "bekle": "şamandıra suda, bekleniyor",
                                  "vurdu": "vurdu!", "tut": "balık çekiliyor", "sonuc": "sonuç", "yok": "\"Olta At\" düğmesi yok"}.get(b._balik_faz, "—")
                                  if b.calisiyor and b.ayar.get("mod") == "balik" else ""))
