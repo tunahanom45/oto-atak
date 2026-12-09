@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.5.3"
+SURUM = "1.6.0"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -111,6 +111,8 @@ VARSAYILAN = {
     "iksir_aktif": False, "iksir_tus": "0", "iksir_yuzde": 50.0, "iksir_bekleme": 3.0,
     "akilli_hedef": True,          # hedefin canına bakarak seç (arka plan modu)
     "uyari_aktif": True,           # ölünce / bot kontrolü çıkınca dur + ses
+    "mod": "saldiri",              # başlatınca: "saldiri" (oto atak) ya da "balik" (balık tutma)
+    "balik_ara": 1.5,              # iki olta atışı arası bekleme (sn)
     "olunce_diril": True,          # ölünce yeniden doğ düğmesine bas ve devam et
     "kontrolde_one_getir": True,   # bot kontrolü çıkınca oyun penceresini öne getir
     "dirilis_yer": "burada",       # "burada": öldüğün yerde doğ (geri sayımı bekler) · "sehir": köyde/şehirde doğ
@@ -778,6 +780,55 @@ HARITA_ADI = {"arena": "Savaş Arenası", "autumn": "Hazan Vadisi", "bazaar": "P
               "frozen": "Donmuş Çam Geçidi", "guildwar": "Lonca Savaş Meydanı", "lake": "Şelale Gölü", "tower": "Kadim Kule",
               "worldboss": "Kadim Sunak"}
 BOSS_ISTE_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"bosses\"}'); return true; } return false; })()"
+
+
+# Balık tutma (Şelale Gölü): "Olta At" düğmesi, bekleme, "Vurdu!", tutma oyunu (.fish-game canvas) ve sonuç yazısı.
+# Tutma oyununda yeşil alan Boşluk basılıyken yukarı çıkar, bırakınca iner; balık (turuncu) yukarı aşağı kaçar.
+# Sayfa her karede çubuğu okur, yeşil alanın ve balığın hızına göre "basılı tut / bırak" kararını verir.
+BALIK_JS = r"""
+(() => {
+  const gor = el => { if (!el) return null; const r = el.getBoundingClientRect(); return (r.width && r.height) ? r : null; };
+  const cv = document.querySelector('.fish-game canvas');
+  if (gor(cv)) {
+    const S = window.__oaBalik || (window.__oaBalik = {});
+    let ok = false;
+    try {
+      const x = cv.getContext('2d', {willReadFrequently: true});
+      const W = cv.width, H = cv.height, k = W / 46;            // tuval 2 kat çözünürlükte çizilir
+      const kol = (cx) => x.getImageData(Math.round(cx * k), 0, 1, H).data;
+      const a = kol(8.5), b = kol(23);
+      let zu = -1, za = -1, fu = -1, fa = -1;
+      for (let y = 0; y < H; y++) {
+        const i = 4 * y;
+        const r = a[i], g = a[i + 1], bb = a[i + 2];
+        if (g > bb + 15 && g > r + 45) { if (zu < 0) zu = y; za = y; }         // yeşil alan
+        const r2 = b[i], g2 = b[i + 1], b2 = b[i + 2];
+        if (r2 > 200 && g2 > 120 && b2 < 140 && r2 > g2 + 40) { if (fu < 0) fu = y; fa = y; }   // turuncu balık
+      }
+      if (zu >= 0 && fu >= 0) {
+        ok = true;
+        const zm = (zu + za) / 2 / k, fm = (fu + fa) / 2 / k, t = performance.now();
+        if (S.zm !== zm || S.fm !== fm) {                           // yeni kare
+          if (S.t && t > S.t) { const dt = (t - S.t) / 1000;
+            S.vz = 0.5 * (S.vz || 0) + 0.5 * (zm - S.zm) / dt; S.vf = 0.5 * (S.vf || 0) + 0.5 * (fm - S.fm) / dt; }
+          S.zm = zm; S.fm = fm; S.t = t;
+        }
+        const ufuk = 0.2;                                           // kaç saniye ileriyi tahmin etsin
+        S.tut = (S.zm + (S.vz || 0) * ufuk) > (S.fm + (S.vf || 0) * ufuk);   // yeşil balığın altında kalacak: yukarı
+      }
+    } catch (e) { }
+    return JSON.stringify({faz: 'tut', ok, tut: !!(ok && window.__oaBalik.tut)});
+  }
+  window.__oaBalik = null;
+  const sonuc = document.querySelector('.fish-result');
+  if (gor(sonuc)) return JSON.stringify({faz: 'sonuc', ok: sonuc.classList.contains('ok'), yazi: (sonuc.textContent || '').trim().slice(0, 60)});
+  if (gor(document.querySelector('.fish-hit'))) return JSON.stringify({faz: 'vurdu'});
+  if (gor(document.querySelector('.fish-wait'))) return JSON.stringify({faz: 'bekle'});
+  const d = gor(document.querySelector('button.fish-btn'));
+  if (d) return JSON.stringify({faz: 'hazir', x: (d.left + d.right) / 2, y: (d.top + d.bottom) / 2});
+  return JSON.stringify({faz: 'yok'});
+})()
+"""
 
 
 class ArkaPlanGonderici:
@@ -1587,6 +1638,13 @@ class OtoAtak:
         self.calisiyor = False
         self.kapat = False
         self._kopuk = False              # tarayıcı bağlantısı koptu: döngü yeniden bağlanır
+        self.balik = {"tutulan": {}, "kacan": 0}     # bu açılıştan beri
+        self._balik_faz = ""
+        self._balik_sonraki = 0.0
+        self._balik_son_sonuc = ""
+        self._balik_sonuc_t = 0.0
+        self._balik_yok_t = 0.0
+        self._balik_yok_yazildi = False
         self._xp_son = None
         self.ozet = {"tp": 0, "seviye": 0, "olum": 0, "sure": 0.0, "bas": 0.0}   # bu açılıştan beri
         self._kilit = threading.Lock()
@@ -1669,7 +1727,7 @@ class OtoAtak:
             self._tus_durum(t, True)
         try:
             while time.monotonic() - bas < sn:
-                if not self.calisiyor or self.kapat or not self.ayar.get("hareket_aktif"):
+                if not self.calisiyor or self.kapat or not self._hareket_acik():
                     break
                 time.sleep(0.03)
         finally:
@@ -1887,7 +1945,7 @@ class OtoAtak:
             self.yuruyor = bool(tuslar)
 
         try:
-            while self.calisiyor and self.ayar.get("hareket_aktif") and not self.kapat:
+            while self.calisiyor and self._hareket_acik() and not self.kapat:
                 time.sleep(0.12)
                 yeni = nav.konum()
                 son = getattr(nav, "son", {}) or {}
@@ -1983,7 +2041,7 @@ class OtoAtak:
 
     def _rota_yuru(self) -> None:
         for tuslar, sure in self._rota_sirasi():
-            if not (self.calisiyor and self.ayar.get("hareket_aktif")) or self.kapat:
+            if not (self.calisiyor and self._hareket_acik()) or self.kapat:
                 return
             if tuslar:
                 self._yuru(tuple(tuslar), float(sure))
@@ -2003,7 +2061,7 @@ class OtoAtak:
         onceki = None
         calisti = False
         while not self.kapat:
-            if not (self.calisiyor and self.ayar.get("hareket_aktif")):
+            if not (self.calisiyor and self._hareket_acik()):
                 calisti = False
                 time.sleep(0.1)
                 continue
@@ -2086,7 +2144,11 @@ class OtoAtak:
             self._kopuk = False
             self.ozet["bas"] = simdi
             self.calisiyor = True
-        self.log("Başladı · %s modu." % ("ARKA PLAN" if self.arka is not None else "ÖN PLAN (tuşlar öndeki pencereye gider)"))
+        self.log("Başladı · %s modu%s." % ("ARKA PLAN" if self.arka is not None else "ÖN PLAN (tuşlar öndeki pencereye gider)",
+                                            " · BALIK TUTMA" if self.ayar.get("mod") == "balik" else ""))
+        if self.ayar.get("mod") == "balik" and self.arka is None:
+            self.log("Balık tutma yalnızca arka plan modunda çalışır: oyunu OtoAtak_Tarayici.bat ile aç.")
+        self._balik_yok_t, self._balik_yok_yazildi, self._balik_sonraki = 0.0, False, 0.0
         return True
 
     def log(self, t: str, rutin: bool = False) -> None:
@@ -2098,6 +2160,98 @@ class OtoAtak:
         self.mesaj_no += 1
         if len(self.mesajlar) > 300:
             del self.mesajlar[:100]
+
+    def _hareket_acik(self) -> bool:
+        """Gezinme açık mı (balık tutarken yürünmez: sudan uzaklaşır)."""
+        return bool(self.ayar.get("hareket_aktif")) and self.ayar.get("mod") != "balik"
+
+    # ---- balık tutma ----
+    def _balik_oku(self) -> dict:
+        u = self.arka.istek("Runtime.evaluate", {"expression": BALIK_JS, "returnByValue": True})
+        return json.loads((u.get("result") or {}).get("value") or "{}")
+
+    def _balik_adim(self) -> None:
+        """Olta At → bekle → tutma oyunu (Boşluk ile) → sonucu say → biraz bekle → yeniden at."""
+        try:
+            d = self._balik_oku()
+        except Exception:
+            self._kopuk = True
+            return
+        faz = d.get("faz")
+        simdi = time.monotonic()
+        self._balik_faz = faz
+        if faz == "tut":
+            self._balik_oyna()
+            return
+        if faz == "sonuc":
+            anahtar = d.get("yazi", "")
+            if self._balik_son_sonuc != anahtar or simdi - self._balik_sonuc_t > 4:
+                self._balik_son_sonuc, self._balik_sonuc_t = anahtar, simdi
+                if d.get("ok"):
+                    ad = anahtar.split(" tuttun")[0].strip() or "Balık"
+                    adet = 1
+                    if "×" in anahtar:
+                        try:
+                            adet = int(anahtar.split("×")[-1].strip())
+                        except ValueError:
+                            pass
+                    self.balik["tutulan"][ad] = self.balik["tutulan"].get(ad, 0) + adet
+                else:
+                    self.balik["kacan"] += 1
+                self._balik_sonraki = simdi + self._oynat(float(self.ayar.get("balik_ara", 1.5)))
+            time.sleep(0.2)
+            return
+        if faz in ("bekle", "vurdu"):
+            self._balik_yok_t = 0.0
+            time.sleep(0.05)
+            return
+        if faz == "hazir":
+            self._balik_yok_t = 0.0
+            if simdi >= self._balik_sonraki:
+                self.arka.tikla(d["x"], d["y"])
+                self.son_tuslar = (self.son_tuslar + ["Olta"])[-8:]
+                self.basis_sayisi += 1
+                self._balik_sonraki = simdi + 3.0      # sonuç gelmezse 3 sn sonra yeniden dene
+            time.sleep(0.1)
+            return
+        # düğme yok: suya uzak, olta yok ya da başka pencere açık
+        if not self._balik_yok_t:
+            self._balik_yok_t = simdi
+        elif simdi - self._balik_yok_t > 20 and not self._balik_yok_yazildi:
+            self._balik_yok_yazildi = True
+            self.log("\"Olta At\" düğmesi görünmüyor: Şelale Gölü'nde suya yakın dur, oltan olsun, açık pencereleri kapat.")
+        time.sleep(0.3)
+
+    def _balik_oyna(self) -> None:
+        """Tutma oyunu: sayfanın kararına göre Boşluk'u basılı tut / bırak (çubuk kapanana kadar)."""
+        basili = False
+        bas = time.monotonic()
+        try:
+            while self.calisiyor and not self.kapat and time.monotonic() - bas < 95:
+                d = self._balik_oku()
+                if d.get("faz") != "tut":
+                    break
+                tut = bool(d.get("tut"))
+                if tut != basili:
+                    self.arka.tus("Space", tut)
+                    basili = tut
+                time.sleep(0.004)
+        except Exception:
+            self._kopuk = True
+        finally:
+            if basili:
+                try:
+                    self.arka.tus("Space", False)
+                except Exception:
+                    pass
+
+    def balik_ozet(self) -> str:
+        t = self.balik["tutulan"]
+        toplam = sum(t.values())
+        if not toplam and not self.balik["kacan"]:
+            return "Henüz balık tutulmadı."
+        ayrinti = ", ".join("%s %d" % (k, v) for k, v in sorted(t.items(), key=lambda x: -x[1]))
+        return "Tutulan: %d%s · Kaçan: %d" % (toplam, (" (" + ayrinti + ")") if ayrinti else "", self.balik["kacan"])
 
     def _xp_guncelle(self) -> None:
         """TP çubuğundaki artışı topla (yalnızca program çalışırken). Seviye atlayınca çubuk sıfırlanır: aradaki fark eklenir."""
@@ -2128,6 +2282,8 @@ class OtoAtak:
         if o["seviye"]:
             y += " · %d seviye" % o["seviye"]
         y += " · Ölüm %d" % o["olum"]
+        if sum(self.balik["tutulan"].values()):
+            y += " · Balık %d" % sum(self.balik["tutulan"].values())
         if saatlik and getattr(self, "_xp_eksik", None) and self._xp_eksik[0] > 0:
             y += " · seviyeye ~%s" % sure_yazi(self._xp_eksik[0] / saatlik * 3600)
         return y
@@ -2287,6 +2443,11 @@ class OtoAtak:
                         continue
                     self._uyari_bekliyor = False
                     self.log("Kontrol penceresi kapandı — devam ediliyor.")
+
+            # balık modu: saldırı yerine balık tut
+            if a.get("mod") == "balik" and self.arka is not None:
+                self._balik_adim()
+                continue
 
             # 2) iksir
             if a["iksir_aktif"] and can is not None and can < float(a["iksir_yuzde"]) and simdi >= self._sonraki["iksir"]:
@@ -2756,6 +2917,7 @@ class Pencere:
         s1 = self._kaydirmali(defter, "Saldırı")
         s2 = self._kaydirmali(defter, "Ek özellikler")
         s3 = self._kaydirmali(defter, "Bosslar")
+        s4 = self._kaydirmali(defter, "Balık")
 
         # ---- Saldırı sekmesi
         ttk.Label(s1, text="Tuş").grid(row=0, column=0, sticky="w")
@@ -2851,6 +3013,25 @@ class Pencere:
         self._alan(s2, r, "  Çekme tuşu", a, "toplama_tus", "tus"); r += 1
         self._alan(s2, r, "  Kaç saniyede bir (sn)", a, "toplama_aralik", "sayi"); r += 1
 
+        # ---- Balık sekmesi
+        ttk.Label(s4, text="Başlat'a (F7) basınca ne yapılsın?").grid(row=0, column=0, columnspan=3, sticky="w")
+        self._v_mod = tk.StringVar(value=a.get("mod", "saldiri"))
+        ttk.Radiobutton(s4, text="Saldırı (oto atak)", value="saldiri", variable=self._v_mod,
+                        command=self.uygula).grid(row=1, column=0, columnspan=3, sticky="w", padx=(14, 0))
+        ttk.Radiobutton(s4, text="Balık tutma", value="balik", variable=self._v_mod,
+                        command=self.uygula).grid(row=2, column=0, columnspan=3, sticky="w", padx=(14, 0))
+        self.alanlar.append((a, "mod", self._v_mod, "yazi"))
+        self._alan(s4, 3, "Olta atışları arası bekleme (sn)", a, "balik_ara", "sayi")
+        ttk.Label(s4, text="Nasıl kullanılır:\n"
+                           "1. Şelale Gölü'nde suya yakın dur (oltan olsun, binekten in).\n"
+                           "2. Yukarıda \"Balık tutma\"yı seç, F7'ye bas.\n"
+                           "3. Program \"Olta At\"a basar; balık vurunca Boşluk tuşuyla yeşil alanı balığın "
+                           "üstünde tutar, sonra yeniden atar.\n"
+                           "Oyun penceresi arkada olsa da çalışır (arka plan modu).",
+                  foreground="#555", justify="left", wraplength=380).grid(row=4, column=0, columnspan=3, sticky="w", pady=(8, 4))
+        self.balik_etiket = ttk.Label(s4, text="", foreground="#264", wraplength=380, justify="left")
+        self.balik_etiket.grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
+
         # ---- Bosslar sekmesi
         ttk.Label(s3, text="Süreler oyunun verisinden okunur; Bosslar penceresini\naçman gerekmez (oyun OtoAtak_Tarayici.bat ile açık olmalı).",
                   foreground="#666").grid(row=0, column=0, columnspan=3, sticky="w")
@@ -2930,6 +3111,8 @@ class Pencere:
         boyut = str(a.get("pencere_boyut", "") or "")
         if re.fullmatch(r"\d+x\d+", boyut):
             self.kok.geometry(boyut)
+        else:
+            self.kok.geometry("470x780")          # ilk açılış: bütün ayarlar sığsın
 
     # --- alan yardımcıları
     YUKSEKLIK = 470        # sekmelerin en fazla yüksekliği (piksel); uzun sekme kaydırılır
@@ -3077,6 +3260,9 @@ class Pencere:
         else:
             self.gunluk.config(text="Basılan (%d): %s" % (b.basis_sayisi, " ".join(b.son_tuslar) or "—"), foreground="#246")
         self.ozet_etiket.config(text=b.ozet_yazi())
+        self.balik_etiket.config(text=b.balik_ozet() + ("\nŞu an: " + {"hazir": "olta atılıyor", "bekle": "şamandıra suda, bekleniyor",
+                                 "vurdu": "vurdu!", "tut": "balık çekiliyor", "sonuc": "sonuç", "yok": "\"Olta At\" düğmesi yok"}.get(b._balik_faz, "—")
+                                 if b.calisiyor and b.ayar.get("mod") == "balik" else ""))
         self.kok.after(200, self._gunluk_yenile)
 
     def _bildirim(self, baslik: str, metin: str) -> None:
