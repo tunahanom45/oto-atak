@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.5.0"
+SURUM = "1.5.1"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -186,6 +186,11 @@ def bip(kez: int = 3) -> None:
     threading.Thread(target=cal, daemon=True).start()
 
 
+def sayi_yaz(v) -> str:
+    """1234567 → 1.234.567 (oyundaki gibi)."""
+    return "{:,}".format(int(v)).replace(",", ".")
+
+
 def tus_adi(t: str) -> str:
     """Kullanıcının yazdığı tuşu düzgün ada çevirir: tab, f1, space, a, 1 ..."""
     t = str(t).strip()
@@ -265,7 +270,12 @@ HUD_JS = r"""(() => {
   if (qs) { const k = qs.querySelector('.key'); qte = k ? (k.textContent || '').trim() : '?'; }
   let ibre_yazi = false;
   if (window.__oaIbreBul) { const b = window.__oaIbreBul(); ibre = !!(b && b.ok); ibre_yazi = !!window.__oaIbreYazi(); }
-  return JSON.stringify({can: can || null, hedef: hedef || null, uyari: c.uyari || '', cd, ibre, ibre_yazi, qte});
+  // TP çubuğu (alt: "108.689 / 4.223.546") ve seviye
+  let xp = null, lv = null;
+  const xn = document.querySelector('.xp-n'), xl = document.querySelector('.xp-lv');
+  if (xn) { const m = (xn.textContent || '').match(/([\d.,]+)\s*\/\s*([\d.,]+)/); if (m) xp = [n(m[1]), n(m[2])]; }
+  if (xl) { const v = parseInt((xl.textContent || '').replace(/\D/g, ''), 10); if (v) lv = v; }
+  return JSON.stringify({can: can || null, hedef: hedef || null, uyari: c.uyari || '', cd, ibre, ibre_yazi, qte, xp, lv});
 })()"""
 
 
@@ -1510,6 +1520,9 @@ class OtoAtak:
         self.klavye = keyboard.Controller()
         self.calisiyor = False
         self.kapat = False
+        self._kopuk = False              # tarayıcı bağlantısı koptu: döngü yeniden bağlanır
+        self._xp_son = None
+        self.ozet = {"tp": 0, "seviye": 0, "olum": 0, "sure": 0.0, "bas": 0.0}   # bu açılıştan beri
         self._kilit = threading.Lock()
         self._sonraki = {}
         self.son_tuslar = []
@@ -1564,7 +1577,7 @@ class OtoAtak:
                 time.sleep(sure)
                 self.arka.tus(ad, False)
             except Exception:
-                self.durdur("Tarayıcı bağlantısı koptu (oyun sekmesi kapandı ya da yenilendi)", ses=True)
+                self._kopuk = True             # döngü yeniden bağlanmayı dener (hemen durmaz)
                 return
         else:
             t = self._pynput_tusu(ad)
@@ -2003,6 +2016,9 @@ class OtoAtak:
             dk = float(self.ayar.get("dur_dk", 0) or 0)
             self._bitis = simdi + dk * 60 if dk > 0 else 0.0
             self._hareket_sifirla = True     # F7'ye basılan yer çemberin merkezi
+            self._xp_son = None              # elle oynanan sırada kazanılan TP sayılmasın
+            self._kopuk = False
+            self.ozet["bas"] = simdi
             self.calisiyor = True
         self.log("Başladı · %s modu." % ("ARKA PLAN" if self.arka is not None else "ÖN PLAN (tuşlar öndeki pencereye gider)"))
         return True
@@ -2017,8 +2033,44 @@ class OtoAtak:
         if len(self.mesajlar) > 300:
             del self.mesajlar[:100]
 
+    def _xp_guncelle(self) -> None:
+        """TP çubuğundaki artışı topla (yalnızca program çalışırken). Seviye atlayınca çubuk sıfırlanır: aradaki fark eklenir."""
+        xp, lv = self._hud.get("xp"), self._hud.get("lv")
+        if not xp or not xp[1]:
+            return
+        if self._xp_son and self.calisiyor:
+            pc, pm, plv = self._xp_son
+            if lv and plv and lv > plv:
+                self.ozet["tp"] += max(0, pm - pc) + xp[0]
+                self.ozet["seviye"] += lv - plv
+            elif (not lv or lv == plv) and xp[0] >= pc:
+                self.ozet["tp"] += xp[0] - pc
+        self._xp_son = (xp[0], xp[1], lv)
+        self._xp_eksik = (xp[1] - xp[0], lv)
+
+    def ozet_yazi(self) -> str:
+        """Pencere için: çalışma süresi, kazanılan TP, saatlik TP, ölüm sayısı."""
+        o = self.ozet
+        sure = o["sure"] + ((time.monotonic() - o["bas"]) if self.calisiyor and o["bas"] else 0)
+        if sure < 1:
+            return "Kazanç: henüz çalışmadı"
+        tp = o["tp"]
+        saatlik = tp * 3600 / sure if sure >= 60 else 0
+        y = "Süre %s · TP +%s" % (sure_yazi(sure), sayi_yaz(tp))
+        if saatlik:
+            y += " (saatte %s)" % sayi_yaz(saatlik)
+        if o["seviye"]:
+            y += " · %d seviye" % o["seviye"]
+        y += " · Ölüm %d" % o["olum"]
+        if saatlik and getattr(self, "_xp_eksik", None) and self._xp_eksik[0] > 0:
+            y += " · seviyeye ~%s" % sure_yazi(self._xp_eksik[0] / saatlik * 3600)
+        return y
+
     def durdur(self, neden: str = "", ses: bool = False) -> None:
         with self._kilit:
+            if self.calisiyor and self.ozet["bas"]:
+                self.ozet["sure"] += time.monotonic() - self.ozet["bas"]
+                self.ozet["bas"] = 0.0
             self.calisiyor = False
         if neden:
             self.hata = neden
@@ -2033,8 +2085,14 @@ class OtoAtak:
         self._hud_zaman = time.monotonic()
         try:
             self._hud = self.arka.hud_oku()
+            self._hud_hata = 0
         except Exception:
             self._hud = {}
+            self._hud_hata = getattr(self, "_hud_hata", 0) + 1
+            if self._hud_hata >= 3 and self.calisiyor:     # üst üste okunamıyor: bağlantı kopmuş
+                self._hud_hata = 0
+                self._kopuk = True
+        self._xp_guncelle()
         can, hedef = self._hud.get("can"), self._hud.get("hedef")
         self._hud_ok = can is not None
         if self._hud_ok:
@@ -2054,6 +2112,7 @@ class OtoAtak:
 
     def _dirilis(self) -> None:
         """Karakter öldü: yeniden doğ düğmesine bas, can gelince devam et (en çok 60 sn)."""
+        self.ozet["olum"] += 1
         self.log("Karakter öldü. Yeniden doğma düğmesi aranıyor…")
         bip(1)
         bitis = time.monotonic() + 60
@@ -2086,10 +2145,42 @@ class OtoAtak:
         if self.calisiyor:
             self.durdur("Karakter öldü ve 60 sn içinde yeniden doğulamadı.", ses=True)
 
+    def _yeniden_baglan(self) -> None:
+        """Oyun sekmesi yenilendi / kapandı / tarayıcı koptu: 10 dakika boyunca birkaç saniyede bir yeniden bağlanmayı dene."""
+        self.log("Tarayıcı bağlantısı koptu. Yeniden bağlanılıyor…")
+        bas = time.monotonic()
+        while self.calisiyor and not self.kapat and time.monotonic() - bas < 600:
+            g = ArkaPlanGonderici()
+            try:
+                g.baglan(str(self.ayar.get("sekme_ara", "")).strip())
+                g.istek("Runtime.evaluate", {"expression": "1", "returnByValue": True})
+            except Exception:
+                g.kapat()
+                time.sleep(3.0)
+                continue
+            eski, self.arka = self.arka, g
+            try:
+                if eski is not None:
+                    eski.kapat()
+            except Exception:
+                pass
+            simdi = time.monotonic()
+            self._sonraki.update({"hedef": simdi, "hedef_akilli": 0.0, "atak": simdi})
+            self._hud, self._hud_zaman, self._xp_son = {}, 0.0, None
+            self._hareket_sifirla = True
+            self.log("Yeniden bağlandı (%d sn sonra). Devam ediliyor." % (simdi - bas))
+            return
+        if self.calisiyor:
+            self.durdur("Tarayıcı bağlantısı koptu ve 10 dakika içinde yeniden bağlanılamadı.", ses=True)
+
     def dongu(self) -> None:
         while not self.kapat:
             if not self.calisiyor:
                 time.sleep(0.05)
+                continue
+            if self._kopuk:
+                self._kopuk = False
+                self._yeniden_baglan()
                 continue
             a = self.ayar
             simdi = time.monotonic()
@@ -2105,6 +2196,7 @@ class OtoAtak:
                     if a.get("olunce_diril", True):
                         self._dirilis()
                     else:
+                        self.ozet["olum"] += 1
                         self.durdur("Karakter öldü — durduruldu.", ses=True)
                     continue
                 if self._hud.get("uyari"):
@@ -2759,6 +2851,8 @@ class Pencere:
         self.bilgi.grid(row=4, column=0, pady=(6, 0))
         self.gunluk = ttk.Label(dis, text="Basılan: —", foreground="#246", wraplength=300)
         self.gunluk.grid(row=5, column=0)
+        self.ozet_etiket = ttk.Label(dis, text="", foreground="#642", wraplength=420)
+        self.ozet_etiket.grid(row=6, column=0, pady=(2, 0))
         self._gunluk_yenile()
         self.kok.protocol("WM_DELETE_WINDOW", self.cikis)
         self.kok.update_idletasks()
@@ -2897,6 +2991,7 @@ class Pencere:
             self.gunluk.config(text=b.hata, foreground="#a33")
         else:
             self.gunluk.config(text="Basılan (%d): %s" % (b.basis_sayisi, " ".join(b.son_tuslar) or "—"), foreground="#246")
+        self.ozet_etiket.config(text=b.ozet_yazi())
         self.kok.after(200, self._gunluk_yenile)
 
     def _bildirim(self, baslik: str, metin: str) -> None:
