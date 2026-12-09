@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.6.0"
+SURUM = "1.6.1"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -785,6 +785,8 @@ BOSS_ISTE_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyStat
 # Balık tutma (Şelale Gölü): "Olta At" düğmesi, bekleme, "Vurdu!", tutma oyunu (.fish-game canvas) ve sonuç yazısı.
 # Tutma oyununda yeşil alan Boşluk basılıyken yukarı çıkar, bırakınca iner; balık (turuncu) yukarı aşağı kaçar.
 # Sayfa her karede çubuğu okur, yeşil alanın ve balığın hızına göre "basılı tut / bırak" kararını verir.
+# Üstü kapalı "Olta At" düğmesine doğrudan bas (fare tıklaması üstteki pencereye giderdi)
+BALIK_BAS_JS = "(() => { const b = document.querySelector('button.fish-btn'); if (b) { b.click(); return true; } return false; })()"
 BALIK_JS = r"""
 (() => {
   const gor = el => { if (!el) return null; const r = el.getBoundingClientRect(); return (r.width && r.height) ? r : null; };
@@ -824,8 +826,16 @@ BALIK_JS = r"""
   if (gor(sonuc)) return JSON.stringify({faz: 'sonuc', ok: sonuc.classList.contains('ok'), yazi: (sonuc.textContent || '').trim().slice(0, 60)});
   if (gor(document.querySelector('.fish-hit'))) return JSON.stringify({faz: 'vurdu'});
   if (gor(document.querySelector('.fish-wait'))) return JSON.stringify({faz: 'bekle'});
-  const d = gor(document.querySelector('button.fish-btn'));
-  if (d) return JSON.stringify({faz: 'hazir', x: (d.left + d.right) / 2, y: (d.top + d.bottom) / 2});
+  const btn = document.querySelector('button.fish-btn'), d = gor(btn);
+  if (d) {
+    const x = (d.left + d.right) / 2, y = (d.top + d.bottom) / 2;
+    // tıklanacak noktada gerçekten "Olta At" mı var? (üstünde etkinlik/arena duyurusu varsa tıklama ona gider)
+    const ust = document.elementFromPoint(x, y);
+    const acik = !!(ust && (ust === btn || btn.contains(ust)));
+    let engel = '';
+    if (!acik && ust) { const e = ust.closest('button,a,[role=button],div') || ust; engel = (e.textContent || e.className || '').toString().trim().slice(0, 40); }
+    return JSON.stringify({faz: 'hazir', x, y, acik, engel});
+  }
   return JSON.stringify({faz: 'yok'});
 })()
 """
@@ -1645,6 +1655,7 @@ class OtoAtak:
         self._balik_sonuc_t = 0.0
         self._balik_yok_t = 0.0
         self._balik_yok_yazildi = False
+        self._balik_engel_yazildi = False
         self._xp_son = None
         self.ozet = {"tp": 0, "seviye": 0, "olum": 0, "sure": 0.0, "bas": 0.0}   # bu açılıştan beri
         self._kilit = threading.Lock()
@@ -2208,7 +2219,15 @@ class OtoAtak:
         if faz == "hazir":
             self._balik_yok_t = 0.0
             if simdi >= self._balik_sonraki:
-                self.arka.tikla(d["x"], d["y"])
+                if d.get("acik", True):
+                    self.arka.tikla(d["x"], d["y"])
+                else:
+                    # düğmenin üstünde başka bir şey var: oraya tıklamak onu açardı (ör. arena/etkinlik)
+                    self.arka.istek("Runtime.evaluate", {"expression": BALIK_BAS_JS, "returnByValue": True})
+                    if not self._balik_engel_yazildi:
+                        self._balik_engel_yazildi = True
+                        self.log("\"Olta At\" düğmesinin üstünde başka bir pencere var (%s); ona tıklanmadan oltaya basıldı."
+                                 % (d.get("engel") or "?"))
                 self.son_tuslar = (self.son_tuslar + ["Olta"])[-8:]
                 self.basis_sayisi += 1
                 self._balik_sonraki = simdi + 3.0      # sonuç gelmezse 3 sn sonra yeniden dene
