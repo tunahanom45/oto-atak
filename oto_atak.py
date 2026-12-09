@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.6.1"
+SURUM = "1.7.0"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -113,6 +113,7 @@ VARSAYILAN = {
     "uyari_aktif": True,           # ölünce / bot kontrolü çıkınca dur + ses
     "mod": "saldiri",              # başlatınca: "saldiri" (oto atak) ya da "balik" (balık tutma)
     "balik_ara": 1.5,              # iki olta atışı arası bekleme (sn)
+    "bahce_siralar": [True, True, True, True],   # Şifa Bahçesi: hangi sıralar toplansın
     "olunce_diril": True,          # ölünce yeniden doğ düğmesine bas ve devam et
     "kontrolde_one_getir": True,   # bot kontrolü çıkınca oyun penceresini öne getir
     "dirilis_yer": "burada",       # "burada": öldüğün yerde doğ (geri sayımı bekler) · "sehir": köyde/şehirde doğ
@@ -839,6 +840,56 @@ BALIK_JS = r"""
   return JSON.stringify({faz: 'yok'});
 })()
 """
+
+
+# Şifa Bahçesi (Pazar Köyü): 4 sıra × 10 bitki. Oyunda bitkiye tıklamak, karakteri oraya yürütüp toplatır
+# (oyunun kendi "gatherNearby(i)" işlevi). Program da olgun bitkileri en yakından başlayarak sırayla seçer.
+# Olgunluk bilgisi oyunun sunucudan aldığı {"t":"garden","ready":[ms...]} mesajından, toplananlar {"t":"gather","op":"done"} mesajından.
+BAHCE_JS = r"""
+(() => {
+  const S = window.__oaB || (window.__oaB = {list: null, at: 0, skew: 0, ws: null});
+  // bağlantıya bahçe dinleyicisi (boss dinleyicisinden ayrı; sayfa yenilenmeden de eklenir)
+  if (S.ws && S.bahceWs !== S.ws) {
+    S.bahceWs = S.ws; S.toplanan = S.toplanan || [];
+    S.ws.addEventListener('message', ev => {
+      let t = ev.data;
+      if (typeof t !== 'string') {
+        try { if (!(t instanceof ArrayBuffer) || t.byteLength < 12 || new Uint8Array(t, 0, 1)[0] !== 123) return;
+          const bas = new TextDecoder().decode(new Uint8Array(t, 0, 14)); if (!/"t"\s*:\s*"(garden|gather)/.test(bas)) return;
+          t = new TextDecoder().decode(t); } catch (e) { return; } }
+      if (t.charCodeAt(0) !== 123) return;
+      if (/^\{\s*"t"\s*:\s*"garden"/.test(t)) { try { const m = JSON.parse(t);
+        if (Array.isArray(m.ready)) { S.hazir = m.ready; S.hazirAt = performance.now(); S.orak = !!m.sickle; } } catch (e) { } }
+      else if (/^\{\s*"t"\s*:\s*"gather"/.test(t)) { try { const m = JSON.parse(t);
+        if (m.op === 'done') S.toplanan.push([m.key, m.n || 1]); else if (m.op === 'fail') S.basarisiz = (S.basarisiz || 0) + 1; } catch (e) { } }
+    });
+  }
+  // oyun nesnesi: arayüz bileşenlerine "game" olarak verilir (React)
+  let G = window.__oaOyun;
+  if (!G || typeof G.gatherNearby !== 'function') {
+    G = null;
+    for (const el of document.querySelectorAll('div,button,canvas')) {
+      const k = Object.keys(el).find(x => x.startsWith('__reactFiber$')); if (!k) continue;
+      for (let f = el[k], n = 0; f && n < 40; f = f.return, n++) {
+        const g = f.memoizedProps && f.memoizedProps.game;
+        if (g && typeof g.gatherNearby === 'function') { G = g; break; }
+      }
+      if (G) break;
+    }
+    window.__oaOyun = G;
+  }
+  if (!G) return JSON.stringify({oyun: false});
+  const simdi = performance.now();
+  const kalan = S.hazir ? S.hazir.map(v => Math.max(0, (v || 0) - (simdi - S.hazirAt))) : null;
+  const yeni = (S.toplanan || []).splice(0);
+  return JSON.stringify({oyun: true, harita: G.layout && G.layout.def ? G.layout.def.id : '', px: G.px, py: G.py,
+    kalan, orak: S.orak, yuruyor: G.pendingGather >= 0, topluyor: (G.gatherUntil || 0) > simdi, yeni,
+    basarisiz: S.basarisiz || 0, bag: !!(S.ws && S.ws.readyState === 1)});
+})()
+"""
+BAHCE_ISTE_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"garden\",\"op\":\"state\"}'); return true; } return false; })()"
+BAHCE_BITKILER = [(sira, (35 + 2 * k + .5) * 64, (y + .5) * 64) for sira, y in enumerate([44, 47, 50, 53]) for k in range(10)]
+BAHCE_OTLAR = {"herb_wind": "Rüzgâr Otu", "herb_blood": "Avcı Yaprağı", "herb_life": "Hayat Çiçeği", "herb_star": "Yıldız Menekşesi"}
 
 
 class ArkaPlanGonderici:
@@ -1656,6 +1707,14 @@ class OtoAtak:
         self._balik_yok_t = 0.0
         self._balik_yok_yazildi = False
         self._balik_engel_yazildi = False
+        self.bahce = {"toplanan": {}}
+        self._bahce_durum = ""
+        self._bahce_hedef = None
+        self._bahce_hedef_t = 0.0
+        self._bahce_atla = {}
+        self._bahce_iste_t = 0.0
+        self._bahce_kanca = False
+        self._bahce_son_uyari = ""
         self._xp_son = None
         self.ozet = {"tp": 0, "seviye": 0, "olum": 0, "sure": 0.0, "bas": 0.0}   # bu açılıştan beri
         self._kilit = threading.Lock()
@@ -2156,10 +2215,11 @@ class OtoAtak:
             self.ozet["bas"] = simdi
             self.calisiyor = True
         self.log("Başladı · %s modu%s." % ("ARKA PLAN" if self.arka is not None else "ÖN PLAN (tuşlar öndeki pencereye gider)",
-                                            " · BALIK TUTMA" if self.ayar.get("mod") == "balik" else ""))
-        if self.ayar.get("mod") == "balik" and self.arka is None:
-            self.log("Balık tutma yalnızca arka plan modunda çalışır: oyunu OtoAtak_Tarayici.bat ile aç.")
+                                            {"balik": " · BALIK TUTMA", "bahce": " · BAHÇE TOPLAMA"}.get(self.ayar.get("mod"), "")))
+        if self.ayar.get("mod") in ("balik", "bahce") and self.arka is None:
+            self.log("Balık / bahçe yalnızca arka plan modunda çalışır: oyunu OtoAtak_Tarayici.bat ile aç.")
         self._balik_yok_t, self._balik_yok_yazildi, self._balik_sonraki = 0.0, False, 0.0
+        self._bahce_kanca, self._bahce_son_uyari, self._bahce_atla, self._bahce_hedef = False, "", {}, None
         return True
 
     def log(self, t: str, rutin: bool = False) -> None:
@@ -2174,7 +2234,7 @@ class OtoAtak:
 
     def _hareket_acik(self) -> bool:
         """Gezinme açık mı (balık tutarken yürünmez: sudan uzaklaşır)."""
-        return bool(self.ayar.get("hareket_aktif")) and self.ayar.get("mod") != "balik"
+        return bool(self.ayar.get("hareket_aktif")) and self.ayar.get("mod") not in ("balik", "bahce")
 
     # ---- balık tutma ----
     def _balik_oku(self) -> dict:
@@ -2264,6 +2324,97 @@ class OtoAtak:
                 except Exception:
                     pass
 
+    # ---- Şifa Bahçesi ----
+    def _bahce_adim(self) -> None:
+        """Olgun bitkilerden en yakınını seç; oyun karakteri oraya yürütüp toplar. Bitince sıradakine geç."""
+        try:
+            self._bahce_hook()
+            u = self.arka.istek("Runtime.evaluate", {"expression": BAHCE_JS, "returnByValue": True})
+            d = json.loads((u.get("result") or {}).get("value") or "{}")
+        except Exception:
+            self._kopuk = True
+            return
+        simdi = time.monotonic()
+        for key, n in d.get("yeni", []):
+            ad = BAHCE_OTLAR.get(key, key)
+            self.bahce["toplanan"][ad] = self.bahce["toplanan"].get(ad, 0) + int(n)
+            self._bahce_hedef = None
+        if not d.get("oyun"):
+            self._bahce_durum = "oyun sayfası okunamadı"
+            self._bahce_uyar("Oyun bilgisine ulaşılamadı. Oyun sayfasını bir kez yenile (F5).")
+            time.sleep(1.0)
+            return
+        if d.get("harita") != "bazaar":
+            self._bahce_durum = "Pazar Köyü'nde değilsin"
+            self._bahce_uyar("Bahçe toplama için Pazar Köyü'ndeki Şifa Bahçesi'ne git.")
+            time.sleep(1.0)
+            return
+        if d.get("kalan") is None:
+            self._bahce_durum = "bahçe bilgisi bekleniyor"
+            if simdi >= self._bahce_iste_t:
+                self._bahce_iste_t = simdi + 5
+                self.arka.istek("Runtime.evaluate", {"expression": BAHCE_ISTE_JS, "returnByValue": True})
+            time.sleep(0.5)
+            return
+        if d.get("orak") is False:
+            self._bahce_durum = "orak yok"
+            self._bahce_uyar("Bitki toplamak için orak gerekir: Şifacı Reyhan'dan al.")
+            time.sleep(2.0)
+            return
+        if d.get("yuruyor") or d.get("topluyor"):
+            self._bahce_durum = "toplanıyor" if d.get("topluyor") else "bitkiye yürüyor"
+            # aynı bitkiye çok uzun süre gidemiyorsa (çite takıldı) bırak, başkasını dene
+            if self._bahce_hedef is not None and simdi - self._bahce_hedef_t > 20:
+                self._bahce_atla[self._bahce_hedef] = simdi + 60
+                self._bahce_hedef = None
+                self.arka.istek("Runtime.evaluate", {"expression": "window.__oaOyun && (window.__oaOyun.pendingGather = -1, window.__oaOyun.moveTarget = null)",
+                                                     "returnByValue": True})
+            time.sleep(0.15)
+            return
+        siralar = self.ayar.get("bahce_siralar") or [True] * 4
+        px, py = float(d.get("px") or 0), float(d.get("py") or 0)
+        kalan = d["kalan"]
+        en, en_m, en_yakin_sure = None, 1e18, None
+        for i, (sira, x, y) in enumerate(BAHCE_BITKILER):
+            if i >= len(kalan) or not (sira < len(siralar) and siralar[sira]):
+                continue
+            if kalan[i] > 0:
+                en_yakin_sure = kalan[i] if en_yakin_sure is None else min(en_yakin_sure, kalan[i])
+                continue
+            if self._bahce_atla.get(i, 0) > simdi:
+                continue
+            m = (x - px) ** 2 + (y - py) ** 2
+            if m < en_m:
+                en, en_m = i, m
+        if en is None:
+            self._bahce_durum = ("olgun bitki yok · ilki %s sonra" % sure_yazi(en_yakin_sure / 1000)) if en_yakin_sure else "olgun bitki yok"
+            time.sleep(1.0)
+            return
+        self._bahce_hedef, self._bahce_hedef_t = en, simdi
+        self._bahce_atla[en] = simdi + 6          # aynı bitkiyi hemen yeniden seçme (sonuç gelene kadar)
+        self.arka.istek("Runtime.evaluate", {"expression": "window.__oaOyun && window.__oaOyun.gatherNearby(%d)" % en, "returnByValue": True})
+        self.son_tuslar = (self.son_tuslar + ["Ot %d.%d" % (BAHCE_BITKILER[en][0] + 1, en % 10 + 1)])[-8:]
+        self.basis_sayisi += 1
+        self._bahce_durum = "%d. sıra %d. bitkiye gidiliyor" % (BAHCE_BITKILER[en][0] + 1, en % 10 + 1)
+        time.sleep(0.4)
+
+    def _bahce_hook(self) -> None:
+        """Bağlantı dinleyicisi kurulu olsun (boss takibi açık olmasa da)."""
+        if not self._bahce_kanca:
+            self.arka.istek("Runtime.evaluate", {"expression": BOSS_WS_JS, "returnByValue": True})
+            self._bahce_kanca = True
+
+    def _bahce_uyar(self, metin: str) -> None:
+        if self._bahce_son_uyari != metin:
+            self._bahce_son_uyari = metin
+            self.log(metin)
+
+    def bahce_ozet(self) -> str:
+        t = self.bahce["toplanan"]
+        if not t:
+            return "Henüz bitki toplanmadı."
+        return "Toplanan: %d (%s)" % (sum(t.values()), ", ".join("%s %d" % (k, v) for k, v in sorted(t.items(), key=lambda x: -x[1])))
+
     def balik_ozet(self) -> str:
         t = self.balik["tutulan"]
         toplam = sum(t.values())
@@ -2303,6 +2454,8 @@ class OtoAtak:
         y += " · Ölüm %d" % o["olum"]
         if sum(self.balik["tutulan"].values()):
             y += " · Balık %d" % sum(self.balik["tutulan"].values())
+        if sum(self.bahce["toplanan"].values()):
+            y += " · Ot %d" % sum(self.bahce["toplanan"].values())
         if saatlik and getattr(self, "_xp_eksik", None) and self._xp_eksik[0] > 0:
             y += " · seviyeye ~%s" % sure_yazi(self._xp_eksik[0] / saatlik * 3600)
         return y
@@ -2466,6 +2619,9 @@ class OtoAtak:
             # balık modu: saldırı yerine balık tut
             if a.get("mod") == "balik" and self.arka is not None:
                 self._balik_adim()
+                continue
+            if a.get("mod") == "bahce" and self.arka is not None:
+                self._bahce_adim()
                 continue
 
             # 2) iksir
@@ -2936,7 +3092,7 @@ class Pencere:
         s1 = self._kaydirmali(defter, "Saldırı")
         s2 = self._kaydirmali(defter, "Ek özellikler")
         s3 = self._kaydirmali(defter, "Bosslar")
-        s4 = self._kaydirmali(defter, "Balık")
+        s4 = self._kaydirmali(defter, "Balık · Bahçe")
 
         # ---- Saldırı sekmesi
         ttk.Label(s1, text="Tuş").grid(row=0, column=0, sticky="w")
@@ -3037,11 +3193,26 @@ class Pencere:
         self._v_mod = tk.StringVar(value=a.get("mod", "saldiri"))
         ttk.Radiobutton(s4, text="Saldırı (oto atak)", value="saldiri", variable=self._v_mod,
                         command=self.uygula).grid(row=1, column=0, columnspan=3, sticky="w", padx=(14, 0))
-        ttk.Radiobutton(s4, text="Balık tutma", value="balik", variable=self._v_mod,
+        ttk.Radiobutton(s4, text="Balık tutma (Şelale Gölü)", value="balik", variable=self._v_mod,
                         command=self.uygula).grid(row=2, column=0, columnspan=3, sticky="w", padx=(14, 0))
+        f_b = ttk.Frame(s4)
+        f_b.grid(row=7, column=0, columnspan=3, sticky="w", padx=(14, 0))
+        ttk.Radiobutton(f_b, text="Bahçe toplama (Şifa Bahçesi) · sıralar:", value="bahce", variable=self._v_mod,
+                        command=self.uygula).pack(side="left")
+        sir = a.setdefault("bahce_siralar", [True, True, True, True])
+        for k in range(4):
+            v_s = tk.BooleanVar(value=bool(sir[k]))
+            ttk.Checkbutton(f_b, text=str(k + 1), variable=v_s, command=self.uygula).pack(side="left")
+            self.alanlar.append((sir, k, v_s, "onay"))
+        ttk.Label(s4, text="Bahçe: Pazar Köyü'ndeki Şifa Bahçesi'nde dur, orağın olsun. Program olgun bitkileri en yakından başlayarak "
+                           "seçer, karakter yürüyüp toplar (her biri 1,8 sn). Bitkiler 10 dakikada yeniden olgunlaşır; "
+                           "olgun bitki kalmayınca bekler.", foreground="#555", justify="left", wraplength=380).grid(
+            row=8, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        self.bahce_etiket = ttk.Label(s4, text="", foreground="#264", wraplength=380, justify="left")
+        self.bahce_etiket.grid(row=9, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self.alanlar.append((a, "mod", self._v_mod, "yazi"))
         self._alan(s4, 3, "Olta atışları arası bekleme (sn)", a, "balik_ara", "sayi")
-        ttk.Label(s4, text="Nasıl kullanılır:\n"
+        ttk.Label(s4, text="Balık için:\n"
                            "1. Şelale Gölü'nde suya yakın dur (oltan olsun, binekten in).\n"
                            "2. Yukarıda \"Balık tutma\"yı seç, F7'ye bas.\n"
                            "3. Program \"Olta At\"a basar; balık vurunca Boşluk tuşuyla yeşil alanı balığın "
@@ -3282,6 +3453,8 @@ class Pencere:
         self.balik_etiket.config(text=b.balik_ozet() + ("\nŞu an: " + {"hazir": "olta atılıyor", "bekle": "şamandıra suda, bekleniyor",
                                  "vurdu": "vurdu!", "tut": "balık çekiliyor", "sonuc": "sonuç", "yok": "\"Olta At\" düğmesi yok"}.get(b._balik_faz, "—")
                                  if b.calisiyor and b.ayar.get("mod") == "balik" else ""))
+        self.bahce_etiket.config(text=b.bahce_ozet() + (("\nŞu an: " + (b._bahce_durum or "—"))
+                                 if b.calisiyor and b.ayar.get("mod") == "bahce" else ""))
         self.kok.after(200, self._gunluk_yenile)
 
     def _bildirim(self, baslik: str, metin: str) -> None:
