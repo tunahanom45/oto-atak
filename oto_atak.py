@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.9.3"
+SURUM = "1.9.4"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -84,11 +84,12 @@ def kendini_guncelle() -> bool:
 
 
 # Birden çok oyun için ayrı kopyalar: OtoAtak_Baslat2.bat → --ikinci (2), OtoAtak_Baslat3.bat → --kopya=3 (3).
-# Her kopyanın ayrı tarayıcısı (port 9222/9223/9224), ayrı ayar ve rota dosyası, ayrı kısayolları var.
+# OtoAtak_Baslat4.bat → --kopya=4 (4; kısayollar F1 / F2 / Pause).
+# Her kopyanın ayrı tarayıcısı (port 9222/9223/9224/9225), ayrı ayar ve rota dosyası, ayrı kısayolları var.
 KOPYA = 2 if "--ikinci" in sys.argv else 1
 for _a in sys.argv:
     if _a.startswith("--kopya=") and _a[8:].isdigit():
-        KOPYA = max(1, min(3, int(_a[8:])))
+        KOPYA = max(1, min(4, int(_a[8:])))
 IKINCI = KOPYA > 1                 # birinci değil (boss takibi yalnızca birincide)
 _EK = "" if KOPYA == 1 else "_%d" % KOPYA
 _KLASOR = os.path.dirname(os.path.abspath(__file__))
@@ -98,7 +99,8 @@ ROTA_DOSYA = os.path.join(_KLASOR, "oto_atak_rota%s.json" % _EK)
 # kısayollar: (ad, Windows tuş kodu)
 K_ROTA, K_BASLA, K_KAPAT = {1: (("F6", 0x75), ("F7", 0x76), ("F9", 0x78)),
                             2: (("F4", 0x73), ("F8", 0x77), ("F10", 0x79)),
-                            3: (("F3", 0x72), ("F11", 0x7A), ("F12", 0x7B))}[KOPYA]
+                            3: (("F3", 0x72), ("F11", 0x7A), ("F12", 0x7B)),
+                            4: (("F1", 0x70), ("F2", 0x71), ("PAUSE", 0x13))}[KOPYA]
 K_TANI = ("F5", 0x74) if KOPYA == 1 else (None, None)
 KOPYA_ARG = [] if KOPYA == 1 else (["--ikinci"] if KOPYA == 2 else ["--kopya=%d" % KOPYA])   # mini harita rotası
 
@@ -3746,7 +3748,7 @@ class Pencere:
     def __init__(self, bot: OtoAtak):
         self.bot = bot
         self.kok = tk.Tk()
-        self.kok.title({1: "Oto Atak  v", 2: "Oto Atak 2 (ikinci oyun)  v", 3: "Oto Atak 3 (üçüncü oyun)  v"}[KOPYA] + SURUM)
+        self.kok.title({1: "Oto Atak  v", 2: "Oto Atak 2 (ikinci oyun)  v", 3: "Oto Atak 3 (üçüncü oyun)  v", 4: "Oto Atak 4 (dördüncü oyun)  v"}[KOPYA] + SURUM)
         self.kok.attributes("-topmost", bool(bot.ayar.get("hep_ustte", True)))
         self.kok.resizable(True, True)        # kenarından tutup büyütüp küçültülebilir; boyut kaydedilir
         self.alanlar = []          # (sözlük, anahtar, değişken, tür)
