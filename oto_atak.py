@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.9.2"
+SURUM = "1.9.3"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -125,6 +125,7 @@ VARSAYILAN = {
     "balik_ara": 1.5,              # iki olta atışı arası bekleme (sn)
     "bahce_siralar": [True, True, True, True],   # Şifa Bahçesi: hangi sıralar toplansın
     "kule_yeniden": True,          # kule bitince (köye dönünce) bekleme süresi dolunca yeniden gir
+    "zindan_cik": True,            # saldırı modunda da: Azrail / Karademir ölünce kuleden kendiliğinden çık
     "kule_kadim": True,            # kule modu: Kadim Kule'ye gir
     "kule_kor": True,              # kule modu: Kor Kulesi'ne gir (ikisi açıksa hangisi hazırsa sırayla)
     "kor_bulmaca": KOPYA == 1,     # Kor Kulesi bulmacalarını bu hesap çözsün (grupta tek hesapta açık olmalı)
@@ -1913,6 +1914,8 @@ class OtoAtak:
         self.kule = {"azrail": 0, "karademir": 0}
         self._kule_bilgi_t = 0.0
         self._kule_orta_kat = 0
+        self._cik_kontrol_t = 0.0
+        self._cik_bas_t = 0.0
         self._kule_cikis_t = 0.0
         self._kule_ayril_t = 0.0
         self._kule_orta_t = 0.0
@@ -2672,6 +2675,8 @@ class OtoAtak:
             time.sleep(1.0)
             return True
         harita = d.get("harita")
+        if harita in ("tower", "forge"):
+            self._kule_koy_t = simdi                       # köye dönüş anı buradan sayılır
         if harita == "forge":
             return self._kor_adim(d, simdi)
         if harita != "tower":
@@ -2795,8 +2800,6 @@ class OtoAtak:
             self._kule_durum = "kulede değilsin"
             self._bahce_uyar("Kule modu: Pazar Köyü'ne git, Zindan Bekçisi'nin yanında dur.")
             return
-        if self._kule_koy_t > simdi or simdi - self._kule_koy_t > 600:
-            self._kule_koy_t = simdi
         if not self.ayar.get("kule_yeniden", True):
             self._kule_durum = "köydesin (yeniden giriş kapalı)"
             return
@@ -2822,6 +2825,9 @@ class OtoAtak:
         yazi = " · ".join("%s: %s" % (ad[k], "hazır" if kalan[k] is not None and kalan[k] <= 0 else
                                       ("?" if kalan[k] is None else "%d:%02d" % divmod(int(kalan[k] / 1000), 60))) for k in secili)
         self._kule_durum = "köyde bekleniyor · " + yazi
+        if hazir and simdi - self._kule_koy_t < 20:
+            self._kule_durum = "köye dönüldü, grup arkadaşları bekleniyor (%d sn) · " % (20 - (simdi - self._kule_koy_t)) + yazi
+            return
         if not hazir or simdi < self._kule_gir_t:
             return
         # sırayla: en son girilmeyen önce
@@ -2968,6 +2974,45 @@ class OtoAtak:
         self._kule_durum = "%d. kat · Döküm Kalıpları %d/%d çift · %d. taşa (%s)" % (
             f, bin(bulundu).count("1") // 2, n // 2, hedef + 1, es_ad)
         time.sleep(0.2)
+        return True
+
+    def _zindan_cik(self) -> bool:
+        """Saldırı modunda: Kadim Kule'de Azrail ya da Kor Kulesi'nde Karademir yenildiyse kapıya yürüyüp çık.
+        True: çıkış işi yapılıyor (bu tur saldırma)."""
+        try:
+            d = self._kule_oku()
+        except Exception:
+            return False
+        harita, simdi = d.get("harita"), time.monotonic()
+        if harita == "tower":
+            k = d.get("kule") or {}
+            if not (k.get("done") and k.get("puzzle") == "boss"):
+                self._cik_bas_t = 0.0
+                return False
+            f, istek, kapi = int(k.get("f") or 10), KULE_AYRIL_JS, kule_kat(int(k.get("f") or 10), "boss")["kapi"]
+        elif harita == "forge":
+            try:
+                u = self.arka.istek("Runtime.evaluate", {"expression": KOR_JS, "returnByValue": True})
+                k = (json.loads((u.get("result") or {}).get("value") or "{}").get("kor")) or {}
+            except Exception:
+                return False
+            if not (k.get("on") and k.get("stage") == "done" and int(k.get("f") or 0) >= 3):
+                self._cik_bas_t = 0.0
+                return False
+            kat = kor_kat(int(k.get("slot") or 0), 3)
+            istek = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"forge\",\"op\":\"leave\"}'); return true; } return false; })()"
+            kapi = kor_yol((float(d.get("px") or 0), float(d.get("py") or 0)), kat["kapi"], [kat["ors"]], kat["dugum"].values())
+        else:
+            self._cik_bas_t = 0.0
+            return False
+        if not self._cik_bas_t:
+            self._cik_bas_t = simdi
+            self.log("Kule bitti: kapıdan köye dönülüyor.")
+        self._kule_git(*kapi)
+        if simdi - self._cik_bas_t > 15:
+            self.arka.istek("Runtime.evaluate", {"expression": istek, "returnByValue": True})
+        self._cik_kontrol_t = simdi + 1
+        time.sleep(0.5)
         return True
 
     def kule_ozet(self) -> str:
@@ -3187,6 +3232,12 @@ class OtoAtak:
             if a.get("mod") == "bahce" and self.arka is not None:
                 self._bahce_adim()
                 continue
+            # saldırı modunda (ör. kuleye grupla giren yan karakter): kule bitince kendiliğinden çık
+            if a.get("mod") == "saldiri" and a.get("zindan_cik", True) and self.arka is not None \
+                    and time.monotonic() >= self._cik_kontrol_t:
+                self._cik_kontrol_t = time.monotonic() + 3
+                if self._zindan_cik():
+                    continue
 
             # 2) iksir
             if a["iksir_aktif"] and can is not None and can < float(a["iksir_yuzde"]) and simdi >= self._sonraki["iksir"]:
@@ -3761,6 +3812,7 @@ class Pencere:
         self._onay(s2, r, "Ölünce diril · kontrol penceresinde bekle ve ses çal", a, "uyari_aktif"); r += 1
         self._onay(s2, r, "  Kontrol gelince oyun penceresini öne getir", a, "kontrolde_one_getir"); r += 1
         self._onay(s2, r, "Ölünce yeniden doğ ve devam et", a, "olunce_diril"); r += 1
+        self._onay(s2, r, "Kulede Azrail / Karademir ölünce kendiliğinden çık", a, "zindan_cik"); r += 1
         v_yer = tk.StringVar(value=a.get("dirilis_yer", "burada"))
         ttk.Radiobutton(s2, text="Burada doğ (öldüğün yerde, geri sayımı bekler)", value="burada", variable=v_yer,
                         command=self.uygula).grid(row=r, column=0, columnspan=3, sticky="w", padx=(14, 0)); r += 1
