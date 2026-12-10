@@ -7,6 +7,7 @@ F6: rota kaydı başlat / bitir   ·   F7: başlat / durdur   ·   F9: programı
 Ayarlar bu dosyanın yanındaki oto_atak_ayar.json dosyasına kaydedilir.
 """
 import json
+import math
 import os
 import random
 import re
@@ -18,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.8.2"
+SURUM = "1.9.0"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -124,6 +125,9 @@ VARSAYILAN = {
     "balik_ara": 1.5,              # iki olta atışı arası bekleme (sn)
     "bahce_siralar": [True, True, True, True],   # Şifa Bahçesi: hangi sıralar toplansın
     "kule_yeniden": True,          # kule bitince (köye dönünce) bekleme süresi dolunca yeniden gir
+    "kule_kadim": True,            # kule modu: Kadim Kule'ye gir
+    "kule_kor": True,              # kule modu: Kor Kulesi'ne gir (ikisi açıksa hangisi hazırsa sırayla)
+    "kor_bulmaca": KOPYA == 1,     # Kor Kulesi bulmacalarını bu hesap çözsün (grupta tek hesapta açık olmalı)
     "olunce_diril": True,          # ölünce yeniden doğ düğmesine bas ve devam et
     "kontrolde_one_getir": True,   # bot kontrolü çıkınca oyun penceresini öne getir
     "dirilis_yer": "burada",       # "burada": öldüğün yerde doğ (geri sayımı bekler) · "sehir": köyde/şehirde doğ
@@ -988,6 +992,102 @@ ZINDAN_JS = r"""
 ZINDAN_ISTE_JS = ("(() => { const S = window.__oaB; if (!S || !S.ws || S.ws.readyState !== 1) return false; "
                   "S.ws.send('{\"t\":\"cave\",\"op\":\"state\"}'); S.ws.send('{\"t\":\"tower\",\"op\":\"info\"}'); "
                   "S.ws.send('{\"t\":\"forge\",\"op\":\"info\"}'); return true; })()")
+
+
+# Kor Kulesi: sunucu {"t":"forge", on, f, stage(w1/w2/puzzle/w3/boss/done), pending, alive, puzzle(mold/ember),
+# mold:{n, show:[sembol|-1], found}, ember:{spot, carrier, cool, done, need}, members, close} gönderir.
+# 3 kat: 1. kat Döküm Kalıpları, 2. kat Kor Taşıma, 3. kat Karademir. Oyuncu kuleye (slot) ve kata göre oda değişir.
+KOR_JS = r"""
+(() => {
+  const S = window.__oaB || (window.__oaB = {list: null, at: 0, skew: 0, ws: null});
+  const DK = window.__oaKorDin || (window.__oaKorDin = new WeakSet());
+  if (S.ws && !DK.has(S.ws)) {
+    DK.add(S.ws);
+    S.ws.addEventListener('message', ev => {
+      let t = ev.data;
+      if (typeof t !== 'string') {
+        try { if (!(t instanceof ArrayBuffer) || t.byteLength < 12 || new Uint8Array(t, 0, 1)[0] !== 123) return;
+          const bas = new TextDecoder().decode(new Uint8Array(t, 0, 16)); if (!/"t"\s*:\s*"forge"/.test(bas)) return;
+          t = new TextDecoder().decode(t); } catch (e) { return; } }
+      if (t.charCodeAt(0) !== 123 || !/^\{\s*"t"\s*:\s*"forge"/.test(t)) return;
+      try { S.kor = JSON.parse(t); S.korAt = performance.now(); } catch (e) { }
+    });
+  }
+  return JSON.stringify({kor: S.kor || null, yas: S.korAt ? performance.now() - S.korAt : 1e9});
+})()
+"""
+KOR_ISTE_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"forge\",\"op\":\"state\"}'); return true; } return false; })()"
+KOR_GIR_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"forge\",\"op\":\"enter\"}'); return true; } return false; })()"
+KOR_SEMBOL = ["Kılıç", "Kalkan", "Çekiç", "Alev", "Yıldız"]
+
+
+def kor_kat(slot: int, f: int) -> dict:
+    """Kor Kulesi odası (oyundaki Hr(): 6 kule x 3 kat; oda 36x44 kare aralıkla, kare 64 px). Değerler piksel."""
+    slot = max(0, min(5, int(slot)))
+    f = max(1, min(3, int(f)))
+    tx, ty = 18 + (f - 1) * 36, 22 + slot * 44
+    c = lambda t: t * 64 + 32
+    tas = [(c(tx + l), c(ty + k)) for l in (-2, 2, -6, 6, 0) for k in (-4, 0)]
+    koz = []
+    for i in range(8):
+        a = -math.pi / 2 + (i - 3.5) * .62
+        koz.append((c(tx + math.cos(a) * 7.2), c(ty + 1 + math.sin(a) * 6.4)))
+    # taşlara değmeden yürünecek ara noktalar (taşlardan en az 2 kare uzak): x=-4/0/4 dikey, y=-6/-2/2 yatay yollar
+    dugum = {}
+    for x in (-4, 0, 4):
+        for y in (-6, -2, 2):
+            dugum[(x, y)] = (c(tx + x), c(ty + y))
+    for x in (-6, -2, 2, 6):
+        dugum[(x, -2)] = (c(tx + x), c(ty - 2))
+    for x in (-4, 4):
+        dugum[(x, 5)] = (c(tx + x), c(ty + 5))
+    dugum[(0, 7)] = (c(tx), c(ty + 7))
+    return {"tas": tas, "koz": koz, "ors": (c(tx), c(ty + 3)), "giris": (c(tx), c(ty + 7)), "kapi": (c(tx), c(ty - 8)),
+            "merkez": (c(tx), c(ty)), "dugum": dugum, "park": (c(tx), c(ty + 7))}
+
+
+def _parca_uzaklik(a, b, p) -> float:
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    L = dx * dx + dy * dy
+    t = 0.0 if L == 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L))
+    return math.hypot(ax + t * dx - p[0], ay + t * dy - p[1])
+
+
+def kor_yol(bas, hedef, engeller, dugumler, pay=80.0):
+    """bas'tan hedefe, engellere (taşlar, örs) pay pikselden fazla yaklaşmadan giden yolun ilk ara noktası.
+    Düz gidilebiliyorsa hedefin kendisi. Ara noktalar arası düz çizgiler (Dijkstra)."""
+    def acik(a, b):
+        return all(_parca_uzaklik(a, b, e) >= pay for e in engeller)
+    if acik(bas, hedef):
+        return hedef
+    nokta = list(dugumler)
+    n = len(nokta)
+    INF = float("inf")
+    uz = [INF] * n
+    ilk = [None] * n
+    for i, q in enumerate(nokta):
+        if acik(bas, q):
+            uz[i] = math.hypot(q[0] - bas[0], q[1] - bas[1])
+            ilk[i] = q
+    bitti = [False] * n
+    en_iyi, en_iyi_ilk = INF, None
+    for _ in range(n):
+        i = min((j for j in range(n) if not bitti[j]), key=lambda j: uz[j], default=None)
+        if i is None or uz[i] == INF:
+            break
+        bitti[i] = True
+        if acik(nokta[i], hedef):
+            t = uz[i] + math.hypot(hedef[0] - nokta[i][0], hedef[1] - nokta[i][1])
+            if t < en_iyi:
+                en_iyi, en_iyi_ilk = t, ilk[i]
+        for j in range(n):
+            if not bitti[j] and acik(nokta[i], nokta[j]):
+                t = uz[i] + math.hypot(nokta[j][0] - nokta[i][0], nokta[j][1] - nokta[i][1])
+                if t < uz[j]:
+                    uz[j], ilk[j] = t, ilk[i]
+    return en_iyi_ilk if en_iyi_ilk is not None else hedef
 ZINDANLAR = [("cave", "Yakamoz Mağarası", "Rün Sahili"), ("tower", "Kadim Kule", "Pazar Köyü"), ("forge", "Kor Kulesi", "Pazar Köyü")]
 
 
@@ -1807,7 +1907,14 @@ class OtoAtak:
         self._balik_yok_yazildi = False
         self._balik_engel_yazildi = False
         self.bahce = {"toplanan": {}}
-        self.kule = {"azrail": 0}
+        self.kule = {"azrail": 0, "karademir": 0}
+        self._kule_bilgi_t = 0.0
+        self._kule_koy_t = time.monotonic()
+        self._kule_son_giris = ""
+        self._kor_son = None
+        self._kor_bilinen = {}
+        self._kor_cik = -1
+        self._kor_sayildi = False
         self._kule_durum = ""
         self._kule_son_kat = 0
         self._kule_si_son = -1
@@ -2321,7 +2428,7 @@ class OtoAtak:
             self.ozet["bas"] = simdi
             self.calisiyor = True
         self.log("Başladı · %s modu%s." % ("ARKA PLAN" if self.arka is not None else "ÖN PLAN (tuşlar öndeki pencereye gider)",
-                                            {"balik": " · BALIK TUTMA", "bahce": " · BAHÇE TOPLAMA", "kule": " · KADİM KULE"}.get(self.ayar.get("mod"), "")))
+                                            {"balik": " · BALIK TUTMA", "bahce": " · BAHÇE TOPLAMA", "kule": " · KULELER"}.get(self.ayar.get("mod"), "")))
         if self.ayar.get("mod") in ("balik", "bahce", "kule") and self.arka is None:
             self.log("Balık / bahçe yalnızca arka plan modunda çalışır: oyunu OtoAtak_Tarayici.bat ile aç.")
         self._balik_yok_t, self._balik_yok_yazildi, self._balik_sonraki = 0.0, False, 0.0
@@ -2558,16 +2665,10 @@ class OtoAtak:
             time.sleep(1.0)
             return True
         harita = d.get("harita")
+        if harita == "forge":
+            return self._kor_adim(d, simdi)
         if harita != "tower":
-            self._kule_durum = "kulede değilsin"
-            if harita == "bazaar" and self.ayar.get("kule_yeniden", True) and simdi >= self._kule_gir_t:
-                u = self.arka.istek("Runtime.evaluate", {"expression": KULE_GIR_JS, "returnByValue": True})
-                gitti = bool((u.get("result") or {}).get("value"))
-                # bekleme süresi bitmediyse oyun söyler; 30 sn'de bir dene (bağlantı henüz hazır değilse 2 sn sonra)
-                self._kule_gir_t = simdi + (30 if gitti else 2)
-                self._kule_durum = "kuleye girmeye çalışılıyor (Zindan Bekçisi'nin yanında dur)"
-            elif harita != "bazaar":
-                self._bahce_uyar("Kule modu: Kadim Kule'ye gir (Pazar Köyü, Zindan Bekçisi).")
+            self._kule_koy(harita, simdi)
             time.sleep(1.0)
             return True
         k = d.get("kule")
@@ -2652,8 +2753,195 @@ class OtoAtak:
             return True
         return False
 
+    def _kule_koy(self, harita, simdi) -> None:
+        """Kuleler dışındayken: Pazar Köyü'ndeysek seçili kulelerden bekleme süresi dolana sırayla gir."""
+        secili = [z for z, k in (("tower", "kule_kadim"), ("forge", "kule_kor")) if self.ayar.get(k, True)]
+        ad = {"tower": "Kadim Kule", "forge": "Kor Kulesi"}
+        if not secili:
+            self._kule_durum = "hiçbir kule seçili değil"
+            return
+        if harita != "bazaar":
+            self._kule_koy_t = simdi
+            self._kule_durum = "kulede değilsin"
+            self._bahce_uyar("Kule modu: Pazar Köyü'ne git, Zindan Bekçisi'nin yanında dur.")
+            return
+        if self._kule_koy_t > simdi or simdi - self._kule_koy_t > 600:
+            self._kule_koy_t = simdi
+        if not self.ayar.get("kule_yeniden", True):
+            self._kule_durum = "köydesin (yeniden giriş kapalı)"
+            return
+        # bekleme sürelerini sor (oyunun bekçi penceresinin sorduğu gibi), cevabı oku
+        try:
+            u = self.arka.istek("Runtime.evaluate", {"expression": ZINDAN_JS, "returnByValue": True})
+            z = json.loads((u.get("result") or {}).get("value") or "{}")
+        except Exception:
+            z = {}
+        if simdi >= self._kule_bilgi_t and z.get("hazir"):
+            self._kule_bilgi_t = simdi + 10
+            self.arka.istek("Runtime.evaluate", {"expression": "(() => { const S = window.__oaB; if (!S || !S.ws || S.ws.readyState !== 1) return false; "
+                                                 "S.ws.send('{\"t\":\"tower\",\"op\":\"info\"}'); S.ws.send('{\"t\":\"forge\",\"op\":\"info\"}'); return true; })()",
+                                                 "returnByValue": True})
+        bilgi, simdi_ms = z.get("zindan") or {}, float(z.get("simdi") or time.time() * 1000)
+        kalan = {}
+        for k in secili:
+            b = bilgi.get(k)
+            kalan[k] = None if not b else max(0.0, float(b.get("left") or 0) - (simdi_ms - float(b.get("at") or simdi_ms)))
+        hazir = [k for k in secili if kalan[k] is not None and kalan[k] <= 0]
+        if not hazir and all(kalan[k] is None for k in secili) and simdi - self._kule_koy_t > 8:
+            hazir = secili[:]                      # süre bilgisi gelmedi: denemekten zarar yok, oyun bekleme süresini söyler
+        yazi = " · ".join("%s: %s" % (ad[k], "hazır" if kalan[k] is not None and kalan[k] <= 0 else
+                                      ("?" if kalan[k] is None else "%d:%02d" % divmod(int(kalan[k] / 1000), 60))) for k in secili)
+        self._kule_durum = "köyde bekleniyor · " + yazi
+        if not hazir or simdi < self._kule_gir_t:
+            return
+        # sırayla: en son girilmeyen önce
+        hazir.sort(key=lambda k: k == self._kule_son_giris)
+        k = hazir[0]
+        js = KULE_GIR_JS if k == "tower" else KOR_GIR_JS
+        u = self.arka.istek("Runtime.evaluate", {"expression": js, "returnByValue": True})
+        gitti = bool((u.get("result") or {}).get("value"))
+        self._kule_gir_t = simdi + (20 if gitti else 2)
+        if gitti:
+            self._kule_son_giris = k
+            self._kule_durum = "%s'ne giriliyor (Zindan Bekçisi'nin yanında dur)" % ad[k] if k == "forge" else \
+                "Kadim Kule'ye giriliyor (Zindan Bekçisi'nin yanında dur)"
+            self.log(self._kule_durum, rutin=True)
+
+    # ---- Kor Kulesi ----
+    def _kor_git(self, px, py, hedef, kat, engel) -> None:
+        x, y = kor_yol((px, py), hedef, engel, kat["dugum"].values())
+        self._kule_git(x, y)
+
+    def _kor_adim(self, d, simdi) -> bool:
+        """Kor Kulesi: dalgalarda ve Karademir'de False (saldırı akışı); bulmacada kalıpları/közü çöz."""
+        try:
+            u = self.arka.istek("Runtime.evaluate", {"expression": KOR_JS, "returnByValue": True})
+            v = json.loads((u.get("result") or {}).get("value") or "{}")
+        except Exception:
+            self._kopuk = True
+            return True
+        k = v.get("kor")
+        if not k or not k.get("on") or not k.get("f"):
+            self._kule_durum = "Kor Kulesi bilgisi bekleniyor"
+            if simdi >= self._kule_iste_t:
+                self._kule_iste_t = simdi + 4
+                self.arka.istek("Runtime.evaluate", {"expression": KOR_ISTE_JS, "returnByValue": True})
+            time.sleep(0.4)
+            return True
+        f, asama, bekleyen = int(k.get("f")), str(k.get("stage") or ""), k.get("pending")
+        kat = kor_kat(int(k.get("slot") or 0), f)
+        px, py = float(d.get("px") or 0), float(d.get("py") or 0)
+        asama_ad = {"w1": "1. dalga", "w2": "2. dalga", "puzzle": "bulmaca", "w3": "3. dalga (elitler)",
+                    "boss": "Karademir", "done": "kat temiz"}.get(asama, asama)
+        anahtar = (int(k.get("slot") or 0), f)
+        if anahtar != self._kor_son:
+            self._kor_son = anahtar
+            self._kor_bilinen = {}
+            self._kor_cik = -1
+            self.log("Kor Kulesi · %d. kat" % f + (" — Karademir" if f >= 3 else ""), rutin=True)
+        if asama == "done":
+            if f >= 3:
+                if not self._kor_sayildi:
+                    self._kor_sayildi = True
+                    self.kule["karademir"] += 1
+                    self.log("Karademir yenildi! (bu oturumda %d) Kapıdan çıkılıyor." % self.kule["karademir"])
+                self._kule_durum = "Karademir yenildi, kapıdan çıkılıyor"
+                self._kor_git(px, py, kat["kapi"], kat, [kat["ors"]])
+            else:
+                self._kule_durum = "%d. kat temiz, üst kata geçiliyor" % f
+            time.sleep(0.4)
+            return True
+        self._kor_sayildi = False
+        cozucu = bool(self.ayar.get("kor_bulmaca", KOPYA == 1)) or int(k.get("members") or 1) <= 1
+        bulmaca_vakti = asama == "puzzle" and not bekleyen
+        # bulmaca öncesi (ya da çözen biz değilsek bulmaca boyunca) taşlardan uzak dur: kapı girişinde bekle
+        if (bekleyen == "puzzle" and not cozucu) or (bulmaca_vakti and not cozucu):
+            if math.hypot(px - kat["park"][0], py - kat["park"][1]) > 40:
+                self._kor_git(px, py, kat["park"], kat, kat["tas"][:6] + [kat["ors"]])
+            else:
+                self._kule_dur()
+            self._kule_durum = "%d. kat · bulmacayı grup arkadaşı çözüyor, girişte bekleniyor" % f
+            time.sleep(0.3)
+            return True
+        if not bulmaca_vakti:
+            alive = k.get("alive", 0)
+            self._kule_durum = "%d. kat · %s · %s canavar" % (f, asama_ad, alive) + (
+                (" · Karademir %%%s" % k.get("boss")) if k.get("boss") is not None else "")
+            return False                                   # saldırı akışı
+        if k.get("puzzle") == "ember":
+            e = k.get("ember") or {}
+            if e.get("spot", -1) is not None and int(e.get("spot", -1)) >= 0:
+                x, y = kat["koz"][int(e["spot"]) % 8]
+                self._kule_git(x, y)
+                self._kule_durum = "%d. kat · Kor Taşıma %s/%s · köze gidiliyor" % (f, e.get("done", 0), e.get("need", 3))
+            elif e.get("carrier"):
+                self._kule_git(*kat["ors"])
+                self._kule_durum = "%d. kat · Kor Taşıma %s/%s · köz örse taşınıyor (%d sn)" % (
+                    f, e.get("done", 0), e.get("need", 3), int(float(e.get("cool") or 0) / 1000))
+            else:
+                self._kule_dur()
+                self._kule_durum = "%d. kat · Kor Taşıma %s/%s · yeni köz bekleniyor" % (f, e.get("done", 0), e.get("need", 3))
+            time.sleep(0.2)
+            return True
+        # Döküm Kalıpları: açılan sembolleri hatırla, eşleri sırayla aç
+        m = k.get("mold") or {}
+        n = int(m.get("n") or 0)
+        goster = list(m.get("show") or [])
+        bulundu = int(m.get("found") or 0)
+        if not n or len(goster) != n:
+            time.sleep(0.3)
+            return True
+        tas = kat["tas"][:n]
+        for i, sm in enumerate(goster):
+            if sm is not None and int(sm) >= 0:
+                self._kor_bilinen[i] = int(sm)
+        acik = [i for i in range(n) if not bulundu >> i & 1 and goster[i] is not None and int(goster[i]) >= 0]
+        uzak = lambda i: math.hypot(tas[i][0] - px, tas[i][1] - py)
+        ustunde = next((i for i in range(n) if uzak(i) < 58), -1)
+        if len(acik) >= 2:                                 # yanlış eşleşme: taşlar kapanana kadar bekle
+            self._kule_dur()
+            self._kule_durum = "%d. kat · Döküm Kalıpları · taşlar kapanıyor" % f
+            time.sleep(0.25)
+            return True
+        kalan = [i for i in range(n) if not bulundu >> i & 1]
+        bilinmeyen = [i for i in kalan if i not in self._kor_bilinen]
+        hedef = -1
+        if len(acik) == 1:
+            p = acik[0]
+            es = [i for i in kalan if i != p and self._kor_bilinen.get(i) == self._kor_bilinen.get(p)]
+            hedef = es[0] if es else (min((i for i in bilinmeyen if i != p), key=uzak, default=-1))
+        else:
+            ciftler = [i for i in kalan if any(j != i and self._kor_bilinen.get(j) == self._kor_bilinen.get(i)
+                                               for j in kalan if j in self._kor_bilinen and i in self._kor_bilinen)]
+            hedef = min(ciftler, key=uzak) if ciftler else min(bilinmeyen, key=uzak, default=-1)
+        if hedef < 0:
+            time.sleep(0.3)
+            return True
+        # hedef taşın üstündeysek ama taş kapalıysa (sayılmadı): inip yeniden bas
+        if ustunde == hedef and hedef not in acik:
+            if self._kor_cik != hedef:
+                self._kor_cik = hedef
+            hx, hy = tas[hedef]
+            self._kule_git(hx, hy + 2 * 64 if hy < kat["merkez"][1] - 64 else hy - 2 * 64)
+            self._kule_durum = "%d. kat · Döküm Kalıpları · taştan inip yeniden basılıyor" % f
+            time.sleep(0.25)
+            return True
+        if self._kor_cik == hedef and uzak(hedef) < 90:
+            hx, hy = tas[hedef]
+            self._kule_git(hx, hy + 2 * 64 if hy < kat["merkez"][1] - 64 else hy - 2 * 64)
+            time.sleep(0.25)
+            return True
+        self._kor_cik = -1
+        engel = [t for i, t in enumerate(tas) if i != hedef and i != ustunde] + [kat["ors"]]
+        self._kor_git(px, py, tas[hedef], kat, engel)
+        es_ad = KOR_SEMBOL[self._kor_bilinen[hedef] % 5] if hedef in self._kor_bilinen else "?"
+        self._kule_durum = "%d. kat · Döküm Kalıpları %d/%d çift · %d. taşa (%s)" % (
+            f, bin(bulundu).count("1") // 2, n // 2, hedef + 1, es_ad)
+        time.sleep(0.2)
+        return True
+
     def kule_ozet(self) -> str:
-        return "Bu oturumda yenilen Azrail: %d" % self.kule["azrail"]
+        return "Bu oturumda yenilen: Azrail %d · Karademir %d" % (self.kule["azrail"], self.kule["karademir"])
 
     def bahce_ozet(self) -> str:
         t = self.bahce["toplanan"]
@@ -3506,18 +3794,30 @@ class Pencere:
         self.bahce_etiket = ttk.Label(s4, text="", foreground="#264", wraplength=380, justify="left")
         self.bahce_etiket.grid(row=9, column=0, columnspan=3, sticky="w", pady=(4, 0))
         ttk.Separator(s4).grid(row=10, column=0, columnspan=3, sticky="ew", pady=8)
-        ttk.Radiobutton(s4, text="Kadim Kule (katları geç, Azrail'i kes)", value="kule", variable=self._v_mod,
+        ttk.Radiobutton(s4, text="Kuleler (katları geç, Azrail'i / Karademir'i kes)", value="kule", variable=self._v_mod,
                         command=self.uygula).grid(row=11, column=0, columnspan=3, sticky="w", padx=(14, 0))
+        f_k = ttk.Frame(s4)
+        f_k.grid(row=12, column=0, columnspan=3, sticky="w", padx=(28, 0))
+        for ad, anahtar in (("Kadim Kule", "kule_kadim"), ("Kor Kulesi", "kule_kor")):
+            v_t = tk.BooleanVar(value=bool(a.get(anahtar, True)))
+            ttk.Checkbutton(f_k, text=ad, variable=v_t, command=self.uygula).pack(side="left", padx=(0, 10))
+            self.alanlar.append((a, anahtar, v_t, "onay"))
         v_k = tk.BooleanVar(value=bool(a.get("kule_yeniden", True)))
-        ttk.Checkbutton(s4, text="Kule bitince köyde bekleyip yeniden gir (Zindan Bekçisi'nin yanında)", variable=v_k,
-                        command=self.uygula).grid(row=12, column=0, columnspan=3, sticky="w", padx=(28, 0))
+        ttk.Checkbutton(s4, text="Bitince köyde bekle, sırayla yeniden gir", variable=v_k,
+                        command=self.uygula).grid(row=13, column=0, columnspan=3, sticky="w", padx=(28, 0))
         self.alanlar.append((a, "kule_yeniden", v_k, "onay"))
-        ttk.Label(s4, text="Kule: Muhafız, Anahtar ve Azrail katlarında Saldırı sekmesindeki ayarlarla savaşır. Mühür Sırası, "
-                           "Bilmece ve Sunak katlarını kendisi çözer (doğru sıra, doğru cevap). Kat bitince oyun üst kata geçirir. "
-                           "İksir ayarını açık tut.", foreground="#555", justify="left", wraplength=380).grid(
-            row=13, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        v_c = tk.BooleanVar(value=bool(a.get("kor_bulmaca", KOPYA == 1)))
+        ttk.Checkbutton(s4, text="Kor bulmacasını bu hesap çözsün (grupta tek hesap)",
+                        variable=v_c, command=self.uygula).grid(row=14, column=0, columnspan=3, sticky="w", padx=(28, 0))
+        self.alanlar.append((a, "kor_bulmaca", v_c, "onay"))
+        ttk.Label(s4, text="Kuleler: Pazar Köyü'nde Zindan Bekçisi'nin yanında dur. Seçili kulelerden bekleme süresi dolana "
+                           "sırayla girer. Kadim Kule: Mühür Sırası, Bilmece ve Sunak katlarını çözer; Muhafız, Anahtar ve "
+                           "Azrail katlarında savaşır. Kor Kulesi: dalgalarda ve Karademir'de savaşır, Döküm Kalıpları ve "
+                           "Kor Taşıma bulmacalarını çözer. Grupla girersen herkes birlikte girer; bulmacayı tek hesap çözer, "
+                           "diğerleri girişte bekler. İksir ayarını açık tut.", foreground="#555", justify="left",
+                  wraplength=380).grid(row=15, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self.kule_etiket = ttk.Label(s4, text="", foreground="#264", wraplength=380, justify="left")
-        self.kule_etiket.grid(row=14, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self.kule_etiket.grid(row=16, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self.alanlar.append((a, "mod", self._v_mod, "yazi"))
         self._alan(s4, 3, "Olta atışları arası bekleme (sn)", a, "balik_ara", "sayi")
         ttk.Label(s4, text="Balık için:\n"
