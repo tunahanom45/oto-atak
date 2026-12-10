@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.8.0"
+SURUM = "1.8.1"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -766,8 +766,10 @@ BOSS_WS_JS = r"""
     window.__oaBKanca = true;
     const orj = WebSocket.prototype.send;
     WebSocket.prototype.send = function (d) {
-      if (S.ws !== this) {
-        S.ws = this;
+      if (S.ws !== this) S.ws = this;
+      const D = window.__oaDinlenen || (window.__oaDinlenen = new WeakSet());
+      if (!D.has(this)) {
+        D.add(this);
         this.addEventListener('message', ev => {
           let t = ev.data;
           if (typeof t !== 'string') {      // ikili mesaj: yalnızca '{' ile başlıyorsa çöz (her kareyi çözmek oyunu yavaşlatır)
@@ -859,8 +861,9 @@ BAHCE_JS = r"""
 (() => {
   const S = window.__oaB || (window.__oaB = {list: null, at: 0, skew: 0, ws: null});
   // bağlantıya bahçe dinleyicisi (boss dinleyicisinden ayrı; sayfa yenilenmeden de eklenir)
-  if (S.ws && S.bahceWs !== S.ws) {
-    S.bahceWs = S.ws; S.toplanan = S.toplanan || [];
+  const DB = window.__oaBahceDin || (window.__oaBahceDin = new WeakSet());
+  if (S.ws && !DB.has(S.ws)) {
+    DB.add(S.ws); S.toplanan = S.toplanan || []; S.sonDone = S.sonDone || {};
     S.ws.addEventListener('message', ev => {
       let t = ev.data;
       if (typeof t !== 'string') {
@@ -871,7 +874,9 @@ BAHCE_JS = r"""
       if (/^\{\s*"t"\s*:\s*"garden"/.test(t)) { try { const m = JSON.parse(t);
         if (Array.isArray(m.ready)) { S.hazir = m.ready; S.hazirAt = performance.now(); S.orak = !!m.sickle; } } catch (e) { } }
       else if (/^\{\s*"t"\s*:\s*"gather"/.test(t)) { try { const m = JSON.parse(t);
-        if (m.op === 'done') S.toplanan.push([m.key, m.n || 1]); else if (m.op === 'fail') S.basarisiz = (S.basarisiz || 0) + 1; } catch (e) { } }
+        if (m.op === 'done') { const z = Date.now(), k = String(m.i);
+          if (!(S.sonDone[k] && z - S.sonDone[k] < 5000)) { S.sonDone[k] = z; S.toplanan.push([m.key, m.n || 1]); } }
+        else if (m.op === 'fail') S.basarisiz = (S.basarisiz || 0) + 1; } catch (e) { } }
     });
   }
   // oyun nesnesi: arayüz bileşenlerine "game" olarak verilir (React)
@@ -907,8 +912,9 @@ BAHCE_OTLAR = {"herb_wind": "Rüzgâr Otu", "herb_blood": "Avcı Yaprağı", "he
 KULE_JS = r"""
 (() => {
   const S = window.__oaB || (window.__oaB = {list: null, at: 0, skew: 0, ws: null});
-  if (S.ws && S.kuleWs !== S.ws) {
-    S.kuleWs = S.ws;
+  const DK = window.__oaKuleDin || (window.__oaKuleDin = new WeakSet());
+  if (S.ws && !DK.has(S.ws)) {
+    DK.add(S.ws);
     S.ws.addEventListener('message', ev => {
       let t = ev.data;
       if (typeof t !== 'string') {
@@ -2406,7 +2412,7 @@ class OtoAtak:
             self._kopuk = True
             return
         simdi = time.monotonic()
-        for key, n in d.get("yeni", []):
+        for key, n in d.get("yeni", [])[:10]:
             ad = BAHCE_OTLAR.get(key, key)
             self.bahce["toplanan"][ad] = self.bahce["toplanan"].get(ad, 0) + int(n)
             self._bahce_hedef = None
@@ -3674,7 +3680,12 @@ class Pencere:
         if b.calisiyor and b.arka is None:
             self.bilgi.config(text="Ön plan modu: tuşlar öndeki pencereye gider. Oyunu OtoAtak_Tarayici.bat ile aç.")
         else:
-            self.bilgi.config(text=b.bilgi if b.arka is not None else "")
+            mod_durum = {"balik": lambda: "Balık: " + {"hazir": "olta atılıyor", "bekle": "şamandıra suda", "vurdu": "vurdu!",
+                                                     "tut": "balık çekiliyor", "sonuc": "sonuç", "yok": "\"Olta At\" düğmesi yok"}.get(b._balik_faz, "—"),
+                         "bahce": lambda: "Bahçe: " + (b._bahce_durum or "—"),
+                         "kule": lambda: "Kule: " + (b._kule_durum or "—")}.get(b.ayar.get("mod"))
+            ek = ("\n" + mod_durum()) if (mod_durum and b.calisiyor) else ""
+            self.bilgi.config(text=(b.bilgi if b.arka is not None else "") + ek)
         if b.hata:
             self.gunluk.config(text=b.hata, foreground="#a33")
         else:
