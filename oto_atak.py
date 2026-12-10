@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.9.1"
+SURUM = "1.9.2"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -951,6 +951,7 @@ KULE_JS = r"""
 """
 KULE_ISTE_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"tower\",\"op\":\"state\"}'); return true; } return false; })()"
 KULE_GIR_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"tower\",\"op\":\"enter\"}'); return true; } return false; })()"
+KULE_AYRIL_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"tower\",\"op\":\"leave\"}'); return true; } return false; })()"
 KULE_RENK = ["Kızıl", "Mavi", "Yeşil", "Altın"]
 KULE_BILMECE = {"Gece doğar, gündüz kaybolur; gökte tek gözüyle bakar, bazen yarım bazen tam.": "Ay", "Ondan ne kadar çok alırsan o kadar büyür.": "Çukur", "Adımı söyleyen beni hemen bozar.": "Sessizlik", "Peşinden gelir, asla yakalanmaz; ışık olmadan doğmaz.": "Gölge", "Ağzım yok konuşurum, kulağım yok duyarım; dağda seslenene ben cevap veririm.": "Yankı", "Akrebi var ama zehri yok, yelkovanı var ama yelkeni yok.": "Saat", "Dişleri var ama ısırmaz; dağınık saçı düzeltir.": "Tarak", "Her sabah doğar, her akşam batar; yaklaşanı yakar.": "Güneş", "Kapısı yok, kilidi yok; içinde altın bir hazine saklı.": "Yumurta", "Ne kadar kurutursa o kadar ıslanır.": "Havlu"}
 
@@ -1911,6 +1912,10 @@ class OtoAtak:
         self.bahce = {"toplanan": {}}
         self.kule = {"azrail": 0, "karademir": 0}
         self._kule_bilgi_t = 0.0
+        self._kule_orta_kat = 0
+        self._kule_cikis_t = 0.0
+        self._kule_ayril_t = 0.0
+        self._kule_orta_t = 0.0
         self._kule_koy_t = time.monotonic()
         self._kule_son_giris = ""
         self._kor_son = None
@@ -2693,10 +2698,33 @@ class OtoAtak:
                 self._kule_azrail_sayildi = True
                 self.kule["azrail"] += 1
                 self.log("Azrail yenildi! (bu oturumda %d)" % self.kule["azrail"])
+                self._kule_cikis_t = simdi
+            if bulmaca == "boss":
+                # Azrail ölünce: kapıya yürü (oyun kapıda hemen köye gönderir); olmazsa oyundaki "Kuleden çık"ı kullan
+                gx, gy = kule_kat(f, bulmaca)["kapi"]
+                self._kule_git(gx, gy)
+                self._kule_durum = "Azrail yenildi! Kapıdan çıkılıyor"
+                if simdi - self._kule_cikis_t > 15 and simdi >= self._kule_ayril_t:
+                    self._kule_ayril_t = simdi + 10
+                    self.arka.istek("Runtime.evaluate", {"expression": KULE_AYRIL_JS, "returnByValue": True})
+                    self._kule_durum = "Azrail yenildi! \"Kuleden çık\" ile köye dönülüyor"
             time.sleep(0.5)
             return True
         self._kule_azrail_sayildi = False
         if bulmaca in ("kill", "key", "boss"):
+            # yeni kata girince önce odanın ortasına yürü (giriş kapısında kalınca uzaktaki canavarlara yetişilmiyor)
+            if self._kule_orta_kat != f:
+                if self._kule_orta_t == 0.0:
+                    self._kule_orta_t = simdi
+                mx, my = kule_kat(f, bulmaca)["merkez"]
+                px, py = float(d.get("px") or 0), float(d.get("py") or 0)
+                if math.hypot(mx - px, my - py) > 90 and simdi - self._kule_orta_t < 12:
+                    self._kule_git(mx, my)
+                    self._kule_durum = "%d. kat · %s · odanın ortasına gidiliyor" % (f, ad)
+                    time.sleep(0.25)
+                    return True
+                self._kule_orta_kat, self._kule_orta_t = f, 0.0
+                self._kule_dur()
             self._kule_durum = "%d. kat · %s · %s/%s" % (f, ad, k.get("have", 0), k.get("need", "?"))
             return False                                   # saldırı akışı
         kat = kule_kat(f, bulmaca)
