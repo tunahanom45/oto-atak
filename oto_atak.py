@@ -18,7 +18,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.8.1"
+SURUM = "1.8.2"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -148,6 +148,7 @@ VARSAYILAN = {
     "boss_uyari": True,            # boss doğmadan önce ses + mesaj
     "boss_uyari_dk": 5.0,          # kaç dakika önce uyarsın
     "boss_uyari_sn": 20.0,         # ikinci (son) uyarı: kaç saniye önce (0 = kapalı)
+    "zindan_uyari": True,          # Yakamoz Mağarası'na girilebilir olunca uyar
 }
 
 
@@ -960,6 +961,34 @@ def kule_kat(f: int, puzzle: str) -> dict:
     elif puzzle == "altar":
         tas = [(c(tx + r), c(ty + o)) for r, o in ((-7, 2), (7, 2), (0, -5))]
     return {"tas": tas, "giris": (c(tx), c(ty + 8)), "kapi": (c(tx), c(ty - 9)), "merkez": (c(tx), c(ty))}
+
+
+# Zindan bekleme süreleri: sunucuya {"t":"cave","op":"state"} / {"t":"tower","op":"info"} / {"t":"forge","op":"info"}
+# sorulur; cevap {"t":"caveInfo"|"towerInfo"|"forgeInfo", left: ms} gelir (oyunun NPC pencerelerinin sorduğu gibi).
+ZINDAN_JS = r"""
+(() => {
+  const S = window.__oaB; if (!S || !S.ws) return JSON.stringify({hazir: false});
+  const DZ = window.__oaZindanDin || (window.__oaZindanDin = new WeakSet());
+  S.zindan = S.zindan || {};
+  if (!DZ.has(S.ws)) {
+    DZ.add(S.ws);
+    S.ws.addEventListener('message', ev => {
+      let t = ev.data;
+      if (typeof t !== 'string') {
+        try { if (!(t instanceof ArrayBuffer) || t.byteLength < 12 || new Uint8Array(t, 0, 1)[0] !== 123) return;
+          const bas = new TextDecoder().decode(new Uint8Array(t, 0, 20)); if (!/"t"\s*:\s*"(cave|tower|forge)Info"/.test(bas)) return;
+          t = new TextDecoder().decode(t); } catch (e) { return; } }
+      const m = /^\{\s*"t"\s*:\s*"(cave|tower|forge)Info"/.exec(t); if (!m) return;
+      try { const o = JSON.parse(t); S.zindan[m[1]] = {left: Number(o.left) || 0, at: Date.now()}; } catch (e) { }
+    });
+  }
+  return JSON.stringify({hazir: S.ws.readyState === 1, zindan: S.zindan, simdi: Date.now()});
+})()
+"""
+ZINDAN_ISTE_JS = ("(() => { const S = window.__oaB; if (!S || !S.ws || S.ws.readyState !== 1) return false; "
+                  "S.ws.send('{\"t\":\"cave\",\"op\":\"state\"}'); S.ws.send('{\"t\":\"tower\",\"op\":\"info\"}'); "
+                  "S.ws.send('{\"t\":\"forge\",\"op\":\"info\"}'); return true; })()")
+ZINDANLAR = [("cave", "Yakamoz Mağarası", "Rün Sahili"), ("tower", "Kadim Kule", "Pazar Köyü"), ("forge", "Kor Kulesi", "Pazar Köyü")]
 
 
 class ArkaPlanGonderici:
@@ -3087,6 +3116,9 @@ class BossTakip:
         for ad in [k for k, v in self.bosslar.items() if "Kadim Sunak" in str(v.get("yer", "")) + str(v.get("harita", "")) and k != DUNYA_BOSS]:
             self.bosslar.setdefault(DUNYA_BOSS, {}).update({k: v for k, v in self.bosslar.pop(ad).items() if k not in ("sureler",)})
         self._uyarilan = {}
+        self.zindan = {}               # "cave"/"tower"/"forge" -> girilebilir olacağı an (unix)
+        self._zindan_iste_t = 0.0
+        self._zindan_uyarildi = None   # mağara için en son uyarılan açılış anı
         self.bildirimler = []          # (başlık, metin): pencere ayrı bir uyarı kutusu olarak gösterir
         self._yer = {}                 # pencereden okunan yer adları (bağlantı verisinde yalnızca harita kimliği var)
         self._ag_zaman = 0.0           # bağlantıdan en son boss listesi alındığı an
@@ -3116,6 +3148,7 @@ class BossTakip:
             for _ in range(4):               # okuma 4 sn'de bir; uyarı kontrolü saniyede bir (20 sn uyarısı geç kalmasın)
                 try:
                     self._uyar()
+                    self._zindan_uyar()
                 except Exception:
                     pass
                 time.sleep(1.0)
@@ -3130,6 +3163,10 @@ class BossTakip:
             self.g = g
             self.durum = "Bağlandı. Oyunda Bosslar penceresini aç."
         self._ag_oku()
+        try:
+            self._zindan_oku()
+        except Exception:
+            pass
         taze = time.time() - self._ag_zaman < 120
         u = self.g.istek("Runtime.evaluate", {"expression": "window.__oaDunyaYok = %s;" % ("true" if taze else "false") + BOSS_JS,
                                                "returnByValue": True})
@@ -3180,6 +3217,21 @@ class BossTakip:
             self.durum = "Bosslar penceresi okundu: " + time.strftime("%H:%M:%S")
         if degisti:
             self.kaydet()
+
+    def _zindan_oku(self) -> None:
+        """Zindan bekleme sürelerini dakikada bir sor; gelen cevaplardan girilebilir olacağı anı kaydet."""
+        u = self.g.istek("Runtime.evaluate", {"expression": ZINDAN_JS, "returnByValue": True})
+        v = json.loads((u.get("result") or {}).get("value") or "{}")
+        if not v.get("hazir"):
+            return
+        if time.monotonic() >= self._zindan_iste_t:
+            self._zindan_iste_t = time.monotonic() + 60
+            self.g.istek("Runtime.evaluate", {"expression": ZINDAN_ISTE_JS, "returnByValue": True})
+        simdi = time.time()
+        for k, z in (v.get("zindan") or {}).items():
+            # cevabın geldiği andan bu yana geçen süreyi düş
+            gecen = max(0.0, (v["simdi"] - z.get("at", v["simdi"])) / 1000)
+            self.zindan[k] = simdi + max(0.0, z.get("left", 0) / 1000 - gecen)
 
     def _ag_oku(self) -> None:
         """Oyunun sunucu bağlantısından gelen boss listesini oku; 60 sn'de bir yenisini iste (oyunun pencereyi açınca yaptığı gibi)."""
@@ -3234,6 +3286,18 @@ class BossTakip:
         if degisti:
             self.kaydet()
 
+    def _zindan_uyar(self) -> None:
+        if not self.bot.ayar.get("zindan_uyari", True) or "cave" not in self.zindan:
+            return
+        acilis = self.zindan["cave"]
+        if acilis - time.time() > 0:
+            self._zindan_bekliyor = True      # bekleme süresi işliyor: açılınca uyar
+            return
+        if getattr(self, "_zindan_bekliyor", False):
+            self._zindan_bekliyor = False
+            self.bildirimler.append(("Yakamoz Mağarası açık", "Yakamoz Mağarası'na yeniden girebilirsin!\nRün Sahili · Rüstem (Mağara Bekçisi)"))
+            bip(3)
+
     def _uyar(self) -> None:
         """Her boss doğuşu için üç uyarı: X dakika kala, Y saniye kala ve doğduğu an (her biri bir kez)."""
         a = self.bot.ayar
@@ -3287,6 +3351,14 @@ class BossTakip:
             else:
                 out.append((1e9 + kalan, ad, b.get("harita", ""), b.get("sv") or "", time.strftime("%H:%M", time.localtime(d)), "doğmuş olmalı", ogr))
         out.sort(key=lambda x: x[0])
+        for k, ad, harita in ZINDANLAR:
+            if k not in self.zindan:
+                continue
+            kalan = self.zindan[k] - simdi
+            if kalan > 0:
+                out.append((2e9, "⌂ " + ad, harita, "", time.strftime("%H:%M", time.localtime(self.zindan[k])), sure_yazi(kalan), "zindan"))
+            else:
+                out.append((2e9, "⌂ " + ad, harita, "", "—", "GİRİLEBİLİR", "zindan"))
         return [x[1:] for x in out]
 
 
@@ -3508,10 +3580,12 @@ class Pencere:
         self._onay(s3, 2, "Doğmadan önce ses çal ve uyarı penceresi aç", a, "boss_uyari")
         self._alan(s3, 3, "  İlk uyarı: kaç dakika önce", a, "boss_uyari_dk", "sayi")
         self._alan(s3, 4, "  Son uyarı: kaç saniye önce (0 = kapalı)", a, "boss_uyari_sn", "sayi")
+        self._onay(s3, 5, "Yakamoz Mağarası'na girilebilir olunca uyar", a, "zindan_uyari")
         self.boss_durum = ttk.Label(s3, text="", foreground="#264", wraplength=440)
-        self.boss_durum.grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
-        ttk.Label(s3, text="Doğma süresi: boss öldükten kaç saat sonra yeniden doğar.",
-                  foreground="#888").grid(row=6, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self.boss_durum.grid(row=6, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        ttk.Label(s3, text="Doğma süresi: boss öldükten kaç saat sonra yeniden doğar. ⌂ satırları zindanların "
+                           "yeniden girilebileceği zaman (dakikada bir güncellenir).",
+                  foreground="#888", wraplength=440).grid(row=7, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self._acik_bildirim = []
         if IKINCI:
             for w in s3.winfo_children():
