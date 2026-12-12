@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.9.5"
+SURUM = "1.9.6"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -127,6 +127,11 @@ VARSAYILAN = {
     "balik_ara": 1.5,              # iki olta atışı arası bekleme (sn)
     "bahce_siralar": [True, True, True, True],   # Şifa Bahçesi: hangi sıralar toplansın
     "kule_yeniden": True,          # kule bitince (köye dönünce) bekleme süresi dolunca yeniden gir
+    "son_kontrol": 0.0,            # en son bot kontrolünün kapandığı an (unix); sonraki ~55-65 dk sonra
+    "telefon_konu": "",            # ntfy kanal adı (boşsa telefona bildirim yok)
+    "telefon_kontrol": True,       # bot kontrolü çıkınca telefona bildir
+    "telefon_yakin": True,         # bot kontrolü yaklaşınca (yaklaşık 52. dakikada) bildir
+    "telefon_dur": True,           # program kendiliğinden durunca (ölüm, bağlantı) bildir
     "oyuncuya_saldirma": True,     # hedef bir oyuncuysa bırak; hedefte canavar yoksa saldırı/beceri tuşuna basma
     "zindan_cik": True,            # saldırı modunda da: Azrail / Karademir ölünce kuleden kendiliğinden çık
     "kule_kadim": True,            # kule modu: Kadim Kule'ye gir
@@ -167,6 +172,8 @@ def ayar_yukle() -> dict:
         try:
             with open(yol, encoding="utf-8") as f:
                 a = json.load(f)
+            if yol != AYAR_DOSYA:
+                a["son_kontrol"] = 0.0             # başka karakterin kontrol saati bu karaktere geçmesin
             break
         except (OSError, ValueError):
             pass
@@ -1123,6 +1130,35 @@ def kor_yol(bas, hedef, engeller, dugumler, pay=80.0):
     return en_iyi_ilk if en_iyi_ilk is not None else hedef
 ZINDANLAR = [("cave", "Yakamoz Mağarası", "Rün Sahili"), ("tower", "Kadim Kule", "Pazar Köyü"), ("forge", "Kor Kulesi", "Pazar Köyü"),
              ("dragon", "Ejder Kulesi", "Pazar Köyü")]
+
+
+NTFY_ADRES = "https://ntfy.sh/"
+KOPYA_AD = "Oto Atak" if KOPYA == 1 else "Oto Atak %d" % KOPYA
+
+
+def telefon_bildir(konu: str, baslik: str, metin: str, oncelik: int = 4, sonuc=None) -> None:
+    """ntfy.sh üzerinden telefona bildirim (arka planda; ağ yoksa sessizce geçer). sonuc(ok, hata) isteğe bağlı."""
+    konu = (konu or "").strip()
+    if not konu:
+        if sonuc:
+            sonuc(False, "kanal adı boş")
+        return
+
+    def gonder():
+        import urllib.request
+        try:
+            veri = json.dumps({"topic": konu, "title": baslik, "message": metin, "priority": int(oncelik),
+                               "tags": ["video_game"]}).encode("utf-8")
+            iste = urllib.request.Request(NTFY_ADRES, data=veri, method="POST",
+                                          headers={"Content-Type": "application/json", "User-Agent": "OtoAtak"})
+            with urllib.request.urlopen(iste, timeout=10) as y:
+                y.read()
+            if sonuc:
+                sonuc(True, "")
+        except Exception as e:
+            if sonuc:
+                sonuc(False, repr(e))
+    threading.Thread(target=gonder, daemon=True).start()
 
 
 class ArkaPlanGonderici:
@@ -3009,6 +3045,20 @@ class OtoAtak:
         time.sleep(0.2)
         return True
 
+    def telefon(self, baslik: str, metin: str, oncelik: int = 4) -> None:
+        konu = str(self.ayar.get("telefon_konu", "") or "")
+        if konu:
+            telefon_bildir(konu, "%s · %s" % (KOPYA_AD, baslik), metin, oncelik,
+                           lambda ok, h: (not ok) and self.log("Telefona bildirim gönderilemedi: " + h))
+
+    def kontrol_kalan(self):
+        """Sonraki bot kontrolüne kalan süre (sn) aralığı (en erken, en geç) ya da None (henüz bilinmiyor)."""
+        t = float(self.ayar.get("son_kontrol") or 0)
+        if not t:
+            return None
+        gecen = time.time() - t
+        return 55 * 60 - gecen, 65 * 60 - gecen
+
     def _hedef_turu(self) -> str:
         """'canavar' / 'oyuncu' (bırakıldı) / 'bos' / 'yok' (oyun bilgisi okunamadı). 0,2 sn önbellekli."""
         simdi = time.monotonic()
@@ -3129,6 +3179,8 @@ class OtoAtak:
             self.log("Durdu: " + neden)
         if ses:
             bip()
+            if neden and self.ayar.get("telefon_dur", True):
+                self.telefon("Durdu", neden, 4)
 
     # ---- ekran bilgisi (arka plan modu) ----
     def _hud_guncelle(self) -> None:
@@ -3241,6 +3293,12 @@ class OtoAtak:
                 continue
             self._hud_guncelle()
             can = self._can_yuzde() if self._hud_ok else None
+            k_kalan = self.kontrol_kalan()
+            if k_kalan and a.get("telefon_yakin", True) and not getattr(self, "_yakin_bildirildi", False) \
+                    and -600 < k_kalan[0] <= 180 and a.get("telefon_konu"):
+                self._yakin_bildirildi = True
+                self.telefon("Kontrol yaklaşıyor", "Bot kontrolü birkaç dakika içinde gelebilir (son kontrolden %d dk geçti)."
+                             % ((time.time() - float(a["son_kontrol"])) / 60), 4)
 
             # 1) uyarılar: ölüm ya da bot kontrolü → dur, sesle haber ver
             if a["uyari_aktif"] and self.arka is not None:
@@ -3257,6 +3315,8 @@ class OtoAtak:
                         self._uyari_bekliyor = True
                         self.log("Ekranda kontrol penceresi var: \"%s\" — beklemede. Sen cevaplayınca kendiliğinden devam edecek." % self._hud.get("uyari"))
                         bip()
+                        if a.get("telefon_kontrol", True):
+                            self.telefon("BOT KONTROLÜ", "Ekranda doğrulama kodu var! 5 dakika içinde gir, yoksa oyundan atılırsın.", 5)
                         if a.get("kontrolde_one_getir", True):
                             try:
                                 self.arka.one_getir()
@@ -3273,6 +3333,9 @@ class OtoAtak:
                         continue
                     self._uyari_bekliyor = False
                     self.log("Kontrol penceresi kapandı — devam ediliyor.")
+                    self.ayar["son_kontrol"] = time.time()
+                    self._yakin_bildirildi = False
+                    ayar_kaydet(self.ayar)
 
             # balık modu: saldırı yerine balık tut
             if a.get("mod") == "balik" and self.arka is not None:
@@ -3885,6 +3948,29 @@ class Pencere:
                         command=self.uygula).grid(row=r, column=0, columnspan=3, sticky="w", padx=(14, 0)); r += 1
         self.alanlar.append((a, "dirilis_yer", v_yer, "yazi"))
         ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
+        ttk.Label(s2, text="Telefona bildirim (ntfy uygulaması)", font=("Segoe UI", 9, "bold")).grid(
+            row=r, column=0, columnspan=3, sticky="w"); r += 1
+        f_t = ttk.Frame(s2)
+        f_t.grid(row=r, column=0, columnspan=3, sticky="w", pady=2); r += 1
+        ttk.Label(f_t, text="Kanal adı").pack(side="left")
+        self._v_konu = tk.StringVar(value=str(a.get("telefon_konu", "")))
+        e_k = ttk.Entry(f_t, textvariable=self._v_konu, width=24)
+        e_k.pack(side="left", padx=4)
+        self._bagla(e_k)
+        self.alanlar.append((a, "telefon_konu", self._v_konu, "yazi"))
+        ttk.Button(f_t, text="Yeni", width=5, command=self._konu_yeni).pack(side="left")
+        ttk.Button(f_t, text="Dene", width=5, command=self._konu_dene).pack(side="left", padx=(4, 0))
+        self._onay(s2, r, "  Bot kontrolü çıkınca bildir", a, "telefon_kontrol"); r += 1
+        self._onay(s2, r, "  Bot kontrolü yaklaşınca bildir (~52. dakika)", a, "telefon_yakin"); r += 1
+        self._onay(s2, r, "  Program durunca bildir (ölüm, bağlantı kopması)", a, "telefon_dur"); r += 1
+        self.konu_durum = ttk.Label(s2, text="", foreground="#264", wraplength=400, justify="left")
+        self.konu_durum.grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
+        ttk.Label(s2, text="Kurulum: telefona \"ntfy\" uygulamasını yükle (Play Store / App Store, ücretsiz, hesap gerekmez). "
+                           "Burada \"Yeni\"ye bas, çıkan kanal adını uygulamada \"+\" ile abone ol kısmına aynen yaz, "
+                           "sonra \"Dene\"ye bas. Kanal adı gizli kalsın: adı bilen herkes bildirimleri görebilir. "
+                           "Bütün Oto Atak pencerelerine aynı adı yazabilirsin.", foreground="#555", wraplength=400,
+                  justify="left").grid(row=r, column=0, columnspan=3, sticky="w", pady=(2, 0)); r += 1
+        ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
         ttk.Label(s2, text="Güçlendirme (buff)").grid(row=r, column=0, sticky="w")
         ttk.Label(s2, text="Açık").grid(row=r, column=1)
         ttk.Label(s2, text="Dakika").grid(row=r, column=2); r += 1
@@ -4063,6 +4149,8 @@ class Pencere:
         self.gunluk.grid(row=5, column=0)
         self.ozet_etiket = ttk.Label(dis, text="", foreground="#642", wraplength=420)
         self.ozet_etiket.grid(row=6, column=0, pady=(2, 0))
+        self.kontrol_etiket = ttk.Label(dis, text="", foreground="#a33")
+        self.kontrol_etiket.grid(row=7, column=0, pady=(2, 0))
         self._gunluk_yenile()
         self.kok.protocol("WM_DELETE_WINDOW", self.cikis)
         self.kok.update_idletasks()
@@ -4116,6 +4204,23 @@ class Pencere:
         dis.bind("<Leave>", lambda _e: (self.kok.unbind_all("<MouseWheel>"), self.kok.unbind_all("<Button-4>"),
                                         self.kok.unbind_all("<Button-5>")))
         return ic
+
+    def _konu_yeni(self) -> None:
+        import secrets
+        self._v_konu.set("otoatak-" + secrets.token_hex(6))
+        self.uygula()
+        self.konu_durum.config(text="Yeni kanal: %s — telefonda ntfy'de bu ada abone ol, sonra \"Dene\"ye bas." % self._v_konu.get())
+
+    def _konu_dene(self) -> None:
+        self.uygula()
+        konu = self._v_konu.get().strip()
+        if not konu:
+            self.konu_durum.config(text="Önce kanal adı yaz ya da \"Yeni\"ye bas.")
+            return
+        self.konu_durum.config(text="Gönderiliyor…")
+        telefon_bildir(konu, KOPYA_AD + " · Deneme", "Bildirimler çalışıyor!", 3,
+                       lambda ok, h: self.kok.after(0, lambda: self.konu_durum.config(
+                           text="Gönderildi. Telefona geldiyse hazırsın." if ok else "Gönderilemedi: " + h)))
 
     def _bagla(self, e) -> None:
         e.bind("<FocusOut>", lambda _e: self.uygula())
@@ -4224,6 +4329,16 @@ class Pencere:
         else:
             self.gunluk.config(text="Basılan (%d): %s" % (b.basis_sayisi, " ".join(b.son_tuslar) or "—"), foreground="#246")
         self.ozet_etiket.config(text=b.ozet_yazi())
+        kk = b.kontrol_kalan()
+        if kk is None:
+            yazi = "Sonraki bot kontrolü: ilk kontrolden sonra sayılır"
+        elif kk[1] <= 0:
+            yazi = "Sonraki bot kontrolü: her an gelebilir"
+        elif kk[0] <= 0:
+            yazi = "Sonraki bot kontrolü: her an gelebilir (en geç %d dk)" % (kk[1] // 60 + 1)
+        else:
+            yazi = "Sonraki bot kontrolü: yaklaşık %d–%d dk sonra" % (kk[0] // 60, kk[1] // 60 + 1)
+        self.kontrol_etiket.config(text=yazi)
         self._ustte_t = getattr(self, "_ustte_t", 0) + 1
         if self._ustte_t >= 10:                      # 2 saniyede bir
             self._ustte_t = 0
