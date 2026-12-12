@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.9.4"
+SURUM = "1.9.5"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -127,6 +127,7 @@ VARSAYILAN = {
     "balik_ara": 1.5,              # iki olta atışı arası bekleme (sn)
     "bahce_siralar": [True, True, True, True],   # Şifa Bahçesi: hangi sıralar toplansın
     "kule_yeniden": True,          # kule bitince (köye dönünce) bekleme süresi dolunca yeniden gir
+    "oyuncuya_saldirma": True,     # hedef bir oyuncuysa bırak; hedefte canavar yoksa saldırı/beceri tuşuna basma
     "zindan_cik": True,            # saldırı modunda da: Azrail / Karademir ölünce kuleden kendiliğinden çık
     "kule_kadim": True,            # kule modu: Kadim Kule'ye gir
     "kule_kor": True,              # kule modu: Kor Kulesi'ne gir (ikisi açıksa hangisi hazırsa sırayla)
@@ -950,6 +951,33 @@ KULE_JS = r"""
   if (!G) return JSON.stringify({oyun: false});
   return JSON.stringify({oyun: true, harita: G.layout && G.layout.def ? G.layout.def.id : '', px: G.px, py: G.py,
     kule: S.kule || null, bag: !!(S.ws && S.ws.readyState === 1)});
+})()
+"""
+# Oyuncuya saldırmama: hedef bir oyuncuysa hedefi bırak. Oyunda Tab yalnızca canavar seçer; saldırı tuşu ise
+# hedef yokken en yakın düşmanı seçer (PvP alanında bu bir oyuncu olabilir), o yüzden hedef canavar değilken basılmaz.
+HEDEF_TURU_JS = r"""
+(() => {
+  let G = window.__oaOyun;
+  if (!G || !G.ents) {
+    G = null;
+    for (const el of document.querySelectorAll('div,button,canvas')) {
+      const k = Object.keys(el).find(x => x.startsWith('__reactFiber$')); if (!k) continue;
+      for (let f = el[k], n = 0; f && n < 40; f = f.return, n++) {
+        const g = f.memoizedProps && f.memoizedProps.game;
+        if (g && typeof g.gatherNearby === 'function') { G = g; break; }
+      }
+      if (G) break;
+    }
+    window.__oaOyun = G;
+  }
+  if (!G || !G.ents) return 'yok';
+  const t = G.targetId ? G.ents.get(G.targetId) : null;
+  if (t && t.kind === 1) {
+    try { G.setTarget(0); } catch (e) { G.targetId = 0; }
+    G.autoAttack = false; G.walkToTarget = false;
+    return 'oyuncu';
+  }
+  return t && t.kind === 2 ? 'canavar' : 'bos';
 })()
 """
 KULE_ISTE_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"tower\",\"op\":\"state\"}'); return true; } return false; })()"
@@ -1917,6 +1945,9 @@ class OtoAtak:
         self._kule_bilgi_t = 0.0
         self._kule_orta_kat = 0
         self._cik_kontrol_t = 0.0
+        self._ht_zaman = 0.0
+        self._ht_son = "yok"
+        self._ht_uyari = 0.0
         self._cik_bas_t = 0.0
         self._kule_cikis_t = 0.0
         self._kule_ayril_t = 0.0
@@ -2978,6 +3009,22 @@ class OtoAtak:
         time.sleep(0.2)
         return True
 
+    def _hedef_turu(self) -> str:
+        """'canavar' / 'oyuncu' (bırakıldı) / 'bos' / 'yok' (oyun bilgisi okunamadı). 0,2 sn önbellekli."""
+        simdi = time.monotonic()
+        if simdi - self._ht_zaman < 0.2:
+            return self._ht_son
+        try:
+            u = self.arka.istek("Runtime.evaluate", {"expression": HEDEF_TURU_JS, "returnByValue": True})
+            v = str((u.get("result") or {}).get("value") or "yok")
+        except Exception:
+            v = "yok"
+        if v == "oyuncu" and simdi - self._ht_uyari > 10:
+            self._ht_uyari = simdi
+            self.log("Hedef bir oyuncuydu: bırakıldı (oyuncuya saldırma açık).")
+        self._ht_son, self._ht_zaman = v, (0.0 if v == "oyuncu" else simdi)
+        return v
+
     def _zindan_cik(self) -> bool:
         """Saldırı modunda: Kadim Kule'de Azrail ya da Kor Kulesi'nde Karademir yenildiyse kapıya yürüyüp çık.
         True: çıkış işi yapılıyor (bu tur saldırma)."""
@@ -3369,6 +3416,10 @@ class OtoAtak:
                         break
                     self._bas(tus_adi(a["hedef_tus"]))
                     time.sleep(random.uniform(0.15, 0.25))      # hedef değişsin
+                    if a.get("oyuncuya_saldirma", True) and self.arka is not None:
+                        self._ht_zaman = 0.0
+                        if self._hedef_turu() in ("oyuncu", "bos"):
+                            continue                            # canavar seçilmedi: vurma
                     self._bas(tus_adi(a["toplama_tus"]))
                     time.sleep(random.uniform(0.25, 0.4))       # vuruş çıksın
                 self._sonraki["toplama"] = time.monotonic() + self._oynat(float(a["toplama_aralik"]))
@@ -3401,6 +3452,17 @@ class OtoAtak:
                     break
             if basildi:
                 continue
+
+            # oyuncuya saldırma: hedef canavar değilse saldırı/beceri tuşuna basma (Tab ile canavar seç)
+            if a.get("oyuncuya_saldirma", True) and self.arka is not None:
+                ht = self._hedef_turu()
+                if ht in ("oyuncu", "bos"):
+                    if a["hedef_aktif"] and simdi >= self._sonraki["hedef_akilli"]:
+                        self._bas(tus_adi(a["hedef_tus"]))
+                        self._sonraki["hedef_akilli"] = time.monotonic() + 0.6
+                        self._ht_zaman = 0.0
+                    time.sleep(0.05)
+                    continue
 
             # akıllı hedefte hedef yokken boşuna saldırma
             if a["hedef_aktif"] and a["akilli_hedef"] and self._hud_ok and not self._hedef_var():
@@ -3815,6 +3877,7 @@ class Pencere:
         self._onay(s2, r, "  Kontrol gelince oyun penceresini öne getir", a, "kontrolde_one_getir"); r += 1
         self._onay(s2, r, "Ölünce yeniden doğ ve devam et", a, "olunce_diril"); r += 1
         self._onay(s2, r, "Kulede Azrail / Karademir ölünce kendiliğinden çık", a, "zindan_cik"); r += 1
+        self._onay(s2, r, "Oyunculara saldırma (yalnızca canavar hedef al)", a, "oyuncuya_saldirma"); r += 1
         v_yer = tk.StringVar(value=a.get("dirilis_yer", "burada"))
         ttk.Radiobutton(s2, text="Burada doğ (öldüğün yerde, geri sayımı bekler)", value="burada", variable=v_yer,
                         command=self.uygula).grid(row=r, column=0, columnspan=3, sticky="w", padx=(14, 0)); r += 1
