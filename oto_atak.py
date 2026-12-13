@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.9.7"
+SURUM = "1.9.8"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -2037,6 +2037,8 @@ class OtoAtak:
         self._kor_bilinen = {}
         self._kor_cik = -1
         self._kor_sayildi = False
+        self._kor_orta = None
+        self._kor_orta_t = 0.0
         self._kule_durum = ""
         self._kule_son_kat = 0
         self._kule_si_son = -1
@@ -3012,6 +3014,20 @@ class OtoAtak:
             time.sleep(0.3)
             return True
         if not bulmaca_vakti:
+            # kata girince (ve bulmacadan sonra elit dalgadan önce) odanın ortasına yürü: canavarlar etraftaki
+            # yarıklardan çıkıyor, kapı girişinden çoğuna yetişilmiyor. Örsün çevresinden dolaşarak git.
+            orta = (int(k.get("slot") or 0), f, "son" if asama in ("puzzle", "w3") else "ilk")
+            if self._kor_orta != orta and asama in ("w1", "w2", "puzzle", "w3", "boss"):
+                if not self._kor_orta_t:
+                    self._kor_orta_t = simdi
+                mx, my = kat["merkez"]
+                if math.hypot(mx - px, my - py) > 90 and simdi - self._kor_orta_t < 12:
+                    self._kor_git(px, py, (mx, my - 64), kat, [kat["ors"]])
+                    self._kule_durum = "%d. kat · %s · odanın ortasına gidiliyor" % (f, asama_ad)
+                    time.sleep(0.25)
+                    return True
+                self._kor_orta, self._kor_orta_t = orta, 0.0
+                self._kule_dur()
             alive = k.get("alive", 0)
             self._kule_durum = "%d. kat · %s · %s canavar" % (f, asama_ad, alive) + (
                 (" · Karademir %%%s" % k.get("boss")) if k.get("boss") is not None else "")
