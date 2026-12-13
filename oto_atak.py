@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.1.0"
+SURUM = "2.1.1"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -2297,6 +2297,8 @@ class OtoAtak:
         self._magara_i = None
         self._magara_slot = None
         self._koy_harita = None
+        self._giris_deneme = None
+        self._giris_yasak = {}
         self._ejder_son = None
         self._ejder_orta = None
         self._ejder_inis = None
@@ -3100,6 +3102,8 @@ class OtoAtak:
             time.sleep(1.0)
             return True
         harita = d.get("harita")
+        if harita in ("tower", "forge", "cave", "dragon"):
+            self._giris_deneme = None                      # giriş başarılı
         if harita in ("tower", "forge"):
             self._kule_koy_t = simdi                       # köye dönüş anı buradan sayılır
         if harita == "forge":
@@ -3270,6 +3274,20 @@ class OtoAtak:
             kalan[k] = None if not b else max(0.0, float(b.get("left") or 0) - (simdi_ms - float(b.get("at") or simdi_ms)))
             if b and b.get("acik") is False:
                 kalan[k] = 1e9                              # Ejder Kulesi bu hesaba henüz açılmamış
+        # girişi reddedilen zindan (ör. Ejder Kulesi anahtarı yok): bir süre sırada sayma, öbürleri beklemesin
+        if self._giris_deneme and simdi - self._giris_deneme[1] > 8:
+            k0 = self._giris_deneme[0]
+            self._giris_deneme = None
+            sure = 900 if k0 == "dragon" else 120
+            self._giris_yasak[k0] = simdi + sure
+            ad0 = {"tower": "Kadim Kule", "forge": "Kor Kulesi", "cave": "Yakamoz Mağarası", "dragon": "Ejder Kulesi"}.get(k0, k0)
+            self.log("%s'ne girilemedi%s. %d dk sonra yeniden denenecek, o zamana kadar diğer zindanlara devam." % (
+                ad0, " (anahtar yok ya da bekçiden uzak olabilir)" if k0 == "dragon" else "", sure // 60))
+            if k0 == "dragon":
+                self._bahce_uyar("Ejder Kulesi'ne girilemedi: çantanda Ejder Kulesi Anahtarı var mı? 15 dk sonra yeniden denenecek.")
+        for k0 in list(kalan):
+            if self._giris_yasak.get(k0, 0) > simdi:
+                kalan[k0] = (self._giris_yasak[k0] - simdi) * 1000
         burada = [k for k in secili if YER[k] == harita]
         diger = [k for k in secili if YER[k] != harita]
         hazir = [k for k in burada if kalan[k] is not None and kalan[k] <= 0]
@@ -3323,6 +3341,7 @@ class OtoAtak:
         self._kule_gir_t = simdi + (20 if gitti else 2)
         if gitti:
             self._kule_son_giris = k
+            self._giris_deneme = (k, simdi)
             self._kule_durum = "%s: giriliyor" % ad[k]
             self.log(self._kule_durum, rutin=True)
 
