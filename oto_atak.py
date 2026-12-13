@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.0.0"
+SURUM = "2.0.1"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -2897,7 +2897,7 @@ class OtoAtak:
         self._kule_azrail_sayildi = False
         if bulmaca in ("kill", "key", "boss"):
             # yeni kata girince önce odanın ortasına yürü (giriş kapısında kalınca uzaktaki canavarlara yetişilmiyor)
-            if self._kule_orta_kat != f:
+            if self._kule_orta_kat != f and not self.ayar.get("sadece_boss"):
                 if self._kule_orta_t == 0.0:
                     self._kule_orta_t = simdi
                 mx, my = kule_kat(f, bulmaca)["merkez"]
@@ -3113,6 +3113,12 @@ class OtoAtak:
         self._magara_sayildi = False
         if (m.get("slot"), self._magara_slot) and m.get("slot") != self._magara_slot:
             self._magara_slot, self._magara_i = m.get("slot"), None
+        if asama == "path" and self.ayar.get("sadece_boss"):
+            # yan hesap: yol canavarlarına girmesin, girişte beklesin; mühür açılınca boss'a yürür
+            self._kule_dur()
+            self._kule_durum = "Yakamoz Mağarası · yol temizleniyor, girişte bekleniyor (yalnızca boss)"
+            time.sleep(0.4)
+            return True
         bolum = next((i for i, x in enumerate(m.get("sec") or []) if x and int(x[0]) > 0), None)
         hedef_i = son[bolum] if (asama == "path" and bolum is not None) else son[4]
         yer = "bölüm %d/4" % (bolum + 1) if (asama == "path" and bolum is not None) else "Deryahan"
@@ -3194,7 +3200,7 @@ class OtoAtak:
             # kata girince (ve bulmacadan sonra elit dalgadan önce) odanın ortasına yürü: canavarlar etraftaki
             # yarıklardan çıkıyor, kapı girişinden çoğuna yetişilmiyor. Örsün çevresinden dolaşarak git.
             orta = (int(k.get("slot") or 0), f, "son" if asama in ("puzzle", "w3") else "ilk")
-            if self._kor_orta != orta and asama in ("w1", "w2", "puzzle", "w3", "boss"):
+            if self._kor_orta != orta and asama in ("w1", "w2", "puzzle", "w3", "boss") and not self.ayar.get("sadece_boss"):
                 if not self._kor_orta_t:
                     self._kor_orta_t = simdi
                 mx, my = kat["merkez"]
