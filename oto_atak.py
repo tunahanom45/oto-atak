@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.1.4"
+SURUM = "2.1.6"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -3634,9 +3634,18 @@ class OtoAtak:
         if lh in ("tower", "forge", "cave", "dragon"):
             if self.ayar.get({"tower": "kule_kadim", "forge": "kule_kor", "cave": "kule_magara", "dragon": "kule_ejder"}[lh],
                              lh != "dragon") is False:
-                self._kule_durum = "%s %s'nde; bu zindan bu hesapta kapalı, bekleniyor" % (lad, ad[lh])
+                yer = {"tower": "Kadim Kule'de", "forge": "Kor Kulesi'nde", "cave": "Yakamoz Mağarası'nda", "dragon": "Ejder Kulesi'nde"}[lh]
+                self._kule_durum = "%s %s; bu zindan bu hesapta kapalı, bekleniyor" % (lad, yer)
                 return True
             hedef_harita = YER[lh]
+        elif lh == "coast" and not self.ayar.get("kule_magara", True):
+            # Rün Sahili'nde yalnızca Yakamoz Mağarası var: tiki kapalıysa ışınlanma, Pazar Köyü'nde bekle
+            if harita != "bazaar":
+                hedef_harita, lh = "bazaar", None
+            else:
+                self._kule_dur()
+                self._kule_durum = "%s Rün Sahili'nde; Yakamoz Mağarası bu hesapta kapalı, Pazar Köyü'nde bekleniyor" % lad
+                return True
         elif lh in ("bazaar", "coast"):
             hedef_harita, lh = lh, None
         else:
@@ -3669,7 +3678,7 @@ class OtoAtak:
         if simdi >= self._kule_gir_t:
             self._kule_gir_t = simdi + 8
             self.arka.istek("Runtime.evaluate", {"expression": GIR[lh], "returnByValue": True})
-            self.log("Lider takibi: %s %s'nde, girmeye çalışılıyor." % (lad, ad[lh]), rutin=True)
+            self.log("Lider takibi: %s içeride (%s), girmeye çalışılıyor." % (lad, ad[lh]), rutin=True)
         yon = {"tower": "Kadim Kule'ye", "forge": "Kor Kulesi'ne", "cave": "Yakamoz Mağarası'na", "dragon": "Ejder Kulesi'ne"}[lh]
         self._kule_durum = "lider takibi: %s giriliyor (%s içeride)" % (yon, lad)
         return True
@@ -5517,10 +5526,40 @@ def main() -> None:
     WASD = {0x57: "w", 0x41: "a", 0x53: "s", 0x44: "d"}
     LLKHF_INJECTED = 0x10
     dinleyici = None
+    SISTEM_KISA = set()        # Windows kısayolu (RegisterHotKey) olarak kaydedilen tuşlar
+
+    if sys.platform == "win32":
+        # Kısayollar Windows'un kendi kısayol sistemiyle: düşük seviye klavye kancası program meşgulken geç cevap
+        # verirse Windows onu sessizce kaldırıyordu (pencere arkadayken F7/F8/F11 çalışmıyordu). RegisterHotKey
+        # pencere arkada / simge durumundayken de çalışır ve tuşu tarayıcıya iletmez.
+        def kisayol_dongu():
+            try:
+                import ctypes
+                import ctypes.wintypes
+                u32 = ctypes.windll.user32
+                kayitli = {}
+                for no, vk in enumerate(list(KISA), start=1):
+                    if u32.RegisterHotKey(None, no, 0x4000, vk):      # MOD_NOREPEAT
+                        kayitli[no] = vk
+                SISTEM_KISA.update(kayitli.values())
+                eksik = [k for k in KISA if k not in SISTEM_KISA]
+                if eksik:
+                    bot.log("Bazı kısayollar Windows'a kaydedilemedi (başka bir program kullanıyor olabilir); "
+                            "onlar eski yöntemle dinleniyor.", rutin=True)
+                msg = ctypes.wintypes.MSG()
+                while u32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                    if msg.message == 0x0312 and msg.wParam in kayitli:          # WM_HOTKEY
+                        fn = KISA.get(kayitli[msg.wParam])
+                        if fn:
+                            pencere.kok.after(0, fn)
+            except Exception as e:
+                bot.log("Windows kısayolları kurulamadı: %r (eski yöntem kullanılıyor)" % e)
+        threading.Thread(target=kisayol_dongu, daemon=True).start()
+        time.sleep(0.2)
 
     def windows_suzgec(msg, data):
         # F7 / F9 tarayıcıya gitmesin (Chrome/Edge'de F7 "imleç ile gezinme" penceresini açar)
-        if data.vkCode in KISA:
+        if data.vkCode in KISA and data.vkCode not in SISTEM_KISA:
             if msg in (WM_KEYDOWN, WM_SYSKEYDOWN):
                 pencere.kok.after(0, KISA[data.vkCode])
             dinleyici.suppress_event()
