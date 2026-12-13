@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.1.3"
+SURUM = "2.1.4"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1304,6 +1304,30 @@ PARTI_JS = r"""
 })()
 """
 
+# Oyunun ekrana yazdığı uyarılar ({"t":"notice", text, kind}): zindan girişiyle ilgili olanlar Mesajlar'a yazılır
+UYARI_JS = r"""
+((son) => {
+  const S = window.__oaB || (window.__oaB = {list: null, at: 0, skew: 0, ws: null});
+  const DK = window.__oaUyariDin || (window.__oaUyariDin = new WeakSet());
+  S.uyarilar = S.uyarilar || []; S.uyariNo = S.uyariNo || 0;
+  if (S.ws && !DK.has(S.ws)) {
+    DK.add(S.ws);
+    S.ws.addEventListener('message', ev => {
+      let t = ev.data;
+      if (typeof t !== 'string') {
+        try { if (!(t instanceof ArrayBuffer) || t.byteLength < 12 || new Uint8Array(t, 0, 1)[0] !== 123) return;
+          const bas = new TextDecoder().decode(new Uint8Array(t, 0, 20)); if (!/"t"\s*:\s*"notice"/.test(bas)) return;
+          t = new TextDecoder().decode(t); } catch (e) { return; } }
+      if (t.charCodeAt(0) !== 123 || !/^\{\s*"t"\s*:\s*"notice"/.test(t)) return;
+      try { const o = JSON.parse(t); S.uyarilar.push({no: ++S.uyariNo, text: String(o.text || '')}); if (S.uyarilar.length > 30) S.uyarilar.shift(); } catch (e) { }
+    });
+  }
+  return JSON.stringify({no: S.uyariNo, yeni: S.uyarilar.filter(u => u.no > son).map(u => u.text)});
+})(%d)
+"""
+UYARI_KELIME = re.compile(r"gelemedi|gelemeyen|girmek için|yeniden girmek|bekle|anahtar|seviye gerekir|bekçi|katıldın|götürdü|"
+                          r"kapalı|açılmadı|dolu|savaştayken", re.I)
+
 # Sandık ödül kartı (Deryahan'ın Altın Sandığı vb.): ekranı kapatır; "Tamam"a bas
 SANDIK_KART_JS = r"""
 ((kapat) => {
@@ -2326,6 +2350,8 @@ class OtoAtak:
         self._koy_harita = None
         self._giris_deneme = None
         self._giris_yasak = {}
+        self._uyari_no = 0
+        self._uyari_t = 0.0
         self._ejder_son = None
         self._ejder_orta = None
         self._ejder_inis = None
@@ -3128,6 +3154,20 @@ class OtoAtak:
             self._bahce_uyar("Oyun bilgisine ulaşılamadı. Oyun sayfasını bir kez yenile (F5).")
             time.sleep(1.0)
             return True
+        if simdi >= self._uyari_t:                         # oyunun giriş uyarılarını Mesajlar'a yaz (saniyede bir)
+            self._uyari_t = simdi + 1.0
+            try:
+                u = self.arka.istek("Runtime.evaluate", {"expression": UYARI_JS % self._uyari_no, "returnByValue": True})
+                uv = json.loads((u.get("result") or {}).get("value") or "{}")
+                if int(uv.get("no") or 0) < self._uyari_no:
+                    self._uyari_no = 0                     # sayfa yenilendi
+                else:
+                    self._uyari_no = int(uv.get("no") or 0)
+                for t in uv.get("yeni") or []:
+                    if UYARI_KELIME.search(t):
+                        self.log("Oyun: " + t)
+            except Exception:
+                pass
         harita = d.get("harita")
         if harita in ("tower", "forge", "cave", "dragon"):
             self._giris_deneme = None                      # giriş başarılı
