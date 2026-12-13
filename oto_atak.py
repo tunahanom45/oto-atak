@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.1.1"
+SURUM = "2.1.2"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -3609,7 +3609,22 @@ class OtoAtak:
         bolum = next((i for i, x in enumerate(m.get("sec") or []) if x and int(x[0]) > 0), None)
         hedef_i = son[bolum] if (asama == "path" and bolum is not None) else son[4]
         yer = "bölüm %d/4" % (bolum + 1) if (asama == "path" and bolum is not None) else "Deryahan"
-        if float(v.get("yakin") or 1e9) < 650:
+        yakin = float(v.get("yakin") or 1e9)
+        # odanın içine gir: bölümün (ya da tahtın) ortasına 260 px'ten uzaksak ve dibimizde (220 px) canavar yoksa
+        # yürümeye devam et (uzaktan vuran karakter oda girişinde durup içerideki canavarlara yetişemiyordu)
+        ox, oy = nokta[hedef_i]
+        if math.hypot(ox - px, oy - py) > 260 and yakin > 220:
+            uz = lambda i: math.hypot(nokta[i][0] - px, nokta[i][1] - py)
+            j = min(range(len(nokta)), key=uz)
+            if self._magara_i is None or (j < self._magara_i - 1 and uz(self._magara_i) > 700):
+                self._magara_i = j
+            while self._magara_i < hedef_i and uz(self._magara_i) < 100:
+                self._magara_i += 1
+            self._kule_git(*nokta[min(self._magara_i, hedef_i)])
+            self._kule_durum = "Yakamoz Mağarası · %s · odanın içine giriliyor" % yer
+            time.sleep(0.3)
+            return True
+        if yakin < 650:
             self._kule_durum = "Yakamoz Mağarası · %s · savaş" % yer + (
                 (" · Deryahan %%%s" % m.get("boss")) if m.get("boss") is not None else "")
             return False                                    # saldırı akışı
