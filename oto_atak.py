@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.0.1"
+SURUM = "2.0.2"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -2817,7 +2817,11 @@ class OtoAtak:
         return json.loads((u.get("result") or {}).get("value") or "{}")
 
     def _kule_git(self, x: float, y: float) -> None:
+        # oyun, hedef seçiliyken / otomatik saldırı açıkken hedefe yürümeyi moveTarget'a tercih eder (dalgadan kalan
+        # hedef karakteri bulmacada kilitliyordu): yürümeyi devralırken bunları da bırak (elle yürüyünce oyunun yaptığı gibi)
         self.arka.istek("Runtime.evaluate", {"expression": "(() => { const G = window.__oaOyun; if (G) { G.pendingGather = -1; "
+                                             "G.autoAttack = false; G.walkToTarget = false; G.interactNpc = null; "
+                                             "if (G.targetId) { try { G.setTarget(0); } catch (e) { G.targetId = 0; } } "
                                              "G.moveTarget = {x: %.1f, y: %.1f}; } })()" % (x, y), "returnByValue": True})
 
     def _kule_dur(self) -> None:
