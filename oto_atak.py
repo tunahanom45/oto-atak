@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "1.9.6"
+SURUM = "1.9.7"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -132,6 +132,7 @@ VARSAYILAN = {
     "telefon_kontrol": True,       # bot kontrolü çıkınca telefona bildir
     "telefon_yakin": True,         # bot kontrolü yaklaşınca (yaklaşık 52. dakikada) bildir
     "telefon_dur": True,           # program kendiliğinden durunca (ölüm, bağlantı) bildir
+    "sadece_boss": False,          # kulelerde yalnızca boss'a vur (yan karakterler: ganimet için boss'a vurmak yeter)
     "oyuncuya_saldirma": True,     # hedef bir oyuncuysa bırak; hedefte canavar yoksa saldırı/beceri tuşuna basma
     "zindan_cik": True,            # saldırı modunda da: Azrail / Karademir ölünce kuleden kendiliğinden çık
     "kule_kadim": True,            # kule modu: Kadim Kule'ye gir
@@ -985,6 +986,43 @@ HEDEF_TURU_JS = r"""
     return 'oyuncu';
   }
   return t && t.kind === 2 ? 'canavar' : 'bos';
+})()
+"""
+# Kulelerde yalnızca boss: boss katı / aşaması değilse hedefi bırak ve vurma; boss aşamasında en büyük canlı
+# canavarı (boss) hedef al, menzilde değilse ona doğru yürü. Saldırı tuşu menzil dışındaki hedef yerine en yakın
+# canavarı seçtiği için yalnızca boss menzildeyken basılır.
+BOSS_HEDEF_JS = r"""
+(() => {
+  const G = window.__oaOyun, S = window.__oaB || {};
+  if (!G || !G.ents) return JSON.stringify({ok: false});
+  const harita = G.layout && G.layout.def ? G.layout.def.id : '';
+  let vakit = false, bilgi = true;
+  if (harita === 'tower') { const k = S.kule; bilgi = !!(k && k.f); vakit = !!(k && k.puzzle === 'boss' && !k.done); }
+  else if (harita === 'forge') { const k = S.kor; bilgi = !!(k && k.on); vakit = !!(k && k.on && k.stage === 'boss'); }
+  else return JSON.stringify({ok: true, kule: false});
+  if (!vakit) {
+    if (G.targetId) { try { G.setTarget(0); } catch (e) { G.targetId = 0; } }
+    G.autoAttack = false; G.walkToTarget = false;
+    return JSON.stringify({ok: true, kule: true, durum: 'bekle', bilgi: bilgi, harita: harita});
+  }
+  let en = null;
+  for (const e of G.ents.values()) {
+    if (e.kind !== 2 || !(e.hp > 0)) continue;
+    if (Math.hypot(e.x - G.px, e.y - G.py) > 1600) continue;
+    if (!en || (e.maxHp || 0) > (en.maxHp || 0)) en = e;
+  }
+  if (!en) return JSON.stringify({ok: true, kule: true, durum: 'yok', harita: harita});
+  if (G.targetId !== en.id) { try { G.setTarget(en.id); } catch (e) { G.targetId = en.id; } }
+  let menzil = 400, uz = Math.hypot(en.x - G.px, en.y - G.py);
+  try { menzil = G.pressReach().reach; } catch (e) { }
+  try { uz = G.reachDist(en); } catch (e) { }
+  const ad = en.name || 'Boss', can = en.maxHp ? Math.round(100 * en.hp / en.maxHp) : null;
+  if (uz > menzil - 20) {
+    G.moveTarget = {x: en.x, y: en.y}; G.autoAttack = false;
+    return JSON.stringify({ok: true, kule: true, durum: 'yaklas', ad: ad, can: can});
+  }
+  G.moveTarget = null;
+  return JSON.stringify({ok: true, kule: true, durum: 'vur', ad: ad, can: can});
 })()
 """
 KULE_ISTE_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"tower\",\"op\":\"state\"}'); return true; } return false; })()"
@@ -1982,6 +2020,11 @@ class OtoAtak:
         self._kule_orta_kat = 0
         self._cik_kontrol_t = 0.0
         self._ht_zaman = 0.0
+        self._bm_zaman = 0.0
+        self._bm_son = None
+        self._bm_dinle_t = 0.0
+        self._bm_yazi = ""
+        self._boss_vur = False
         self._ht_son = "yok"
         self._ht_uyari = 0.0
         self._cik_bas_t = 0.0
@@ -3059,6 +3102,37 @@ class OtoAtak:
         gecen = time.time() - t
         return 55 * 60 - gecen, 65 * 60 - gecen
 
+    def _boss_modu(self):
+        """Kulelerde yalnızca boss: None (kulede değil, normal akış), 'bekle', 'yaklas', 'yok' ya da 'vur'."""
+        simdi = time.monotonic()
+        if simdi - self._bm_zaman < 0.25:
+            return self._bm_son
+        try:
+            if simdi >= self._bm_dinle_t:              # kule / Kor Kulesi mesajlarını dinlemeye başla
+                self._bm_dinle_t = simdi + 3
+                self._kule_oku()
+                self.arka.istek("Runtime.evaluate", {"expression": KOR_JS, "returnByValue": True})
+            u = self.arka.istek("Runtime.evaluate", {"expression": BOSS_HEDEF_JS, "returnByValue": True})
+            v = json.loads((u.get("result") or {}).get("value") or "{}")
+        except Exception:
+            v = {}
+        sonuc = None
+        if v.get("ok") and v.get("kule"):
+            sonuc = v.get("durum")
+            if sonuc == "bekle" and not v.get("bilgi") and simdi >= self._kule_iste_t:
+                self._kule_iste_t = simdi + 4                 # kat bilgisi henüz gelmedi: oyundan iste
+                self.arka.istek("Runtime.evaluate", {"expression": KULE_ISTE_JS if v.get("harita") == "tower" else KOR_ISTE_JS,
+                                                     "returnByValue": True})
+            yazi = {"bekle": "boss katı bekleniyor (vurmuyor)", "yok": "boss aranıyor",
+                    "yaklas": "%s'a yaklaşılıyor" % v.get("ad", "boss"),
+                    "vur": "%s'a vuruluyor (%%%s)" % (v.get("ad", "boss"), v.get("can"))}.get(sonuc, "")
+            if yazi != self._bm_yazi:
+                self._bm_yazi = yazi
+                if sonuc in ("bekle", "vur"):
+                    self.log("Yalnızca boss: " + yazi, rutin=True)
+        self._bm_son, self._bm_zaman = sonuc, simdi
+        return sonuc
+
     def _hedef_turu(self) -> str:
         """'canavar' / 'oyuncu' (bırakıldı) / 'bos' / 'yok' (oyun bilgisi okunamadı). 0,2 sn önbellekli."""
         simdi = time.monotonic()
@@ -3358,6 +3432,15 @@ class OtoAtak:
                 self._sonraki["iksir"] = time.monotonic() + float(a["iksir_bekleme"])
                 continue
 
+            # kulelerde yalnızca boss'a vur (yan karakterler)
+            self._boss_vur = False
+            if a.get("mod") == "saldiri" and a.get("sadece_boss") and self.arka is not None:
+                bm = self._boss_modu()
+                if bm in ("bekle", "yaklas", "yok"):
+                    time.sleep(0.2)
+                    continue
+                self._boss_vur = bm == "vur"
+
             # kule modu: bulmaca katlarında taşlara bas; muhafız/anahtar/Azrail katlarında aşağıdaki saldırıya devam
             if a.get("mod") == "kule" and self.arka is not None:
                 if self._kule_adim():
@@ -3473,7 +3556,7 @@ class OtoAtak:
                 continue
 
             # 3) toplama: sırayla birkaç hedef seç, her birine bir kez vurup üstüne çek
-            if a["toplama_aktif"] and simdi >= self._sonraki["toplama"]:
+            if a["toplama_aktif"] and simdi >= self._sonraki["toplama"] and not self._boss_vur:
                 for _ in range(max(1, int(a["toplama_sayi"]))):
                     if not self.calisiyor:
                         break
@@ -3490,8 +3573,8 @@ class OtoAtak:
                 self._hud_zaman = 0.0
                 continue
 
-            # 4) hedef seçme
-            if a["hedef_aktif"]:
+            # 4) hedef seçme (yalnızca boss modunda hedefi program seçer, Tab'a basılmaz)
+            if a["hedef_aktif"] and not self._boss_vur:
                 if a["akilli_hedef"] and self._hud_ok:
                     # hedef yoksa ya da öldüyse hemen yeni hedef (en çok 0,6 sn'de bir)
                     if not self._hedef_var() and simdi >= self._sonraki["hedef_akilli"]:
@@ -3520,7 +3603,7 @@ class OtoAtak:
             if a.get("oyuncuya_saldirma", True) and self.arka is not None:
                 ht = self._hedef_turu()
                 if ht in ("oyuncu", "bos"):
-                    if a["hedef_aktif"] and simdi >= self._sonraki["hedef_akilli"]:
+                    if a["hedef_aktif"] and not self._boss_vur and simdi >= self._sonraki["hedef_akilli"]:
                         self._bas(tus_adi(a["hedef_tus"]))
                         self._sonraki["hedef_akilli"] = time.monotonic() + 0.6
                         self._ht_zaman = 0.0
@@ -3941,6 +4024,7 @@ class Pencere:
         self._onay(s2, r, "Ölünce yeniden doğ ve devam et", a, "olunce_diril"); r += 1
         self._onay(s2, r, "Kulede Azrail / Karademir ölünce kendiliğinden çık", a, "zindan_cik"); r += 1
         self._onay(s2, r, "Oyunculara saldırma (yalnızca canavar hedef al)", a, "oyuncuya_saldirma"); r += 1
+        self._onay(s2, r, "Kulelerde yalnızca boss'a vur (yan hesaplar: Azrail / Karademir)", a, "sadece_boss"); r += 1
         v_yer = tk.StringVar(value=a.get("dirilis_yer", "burada"))
         ttk.Radiobutton(s2, text="Burada doğ (öldüğün yerde, geri sayımı bekler)", value="burada", variable=v_yer,
                         command=self.uygula).grid(row=r, column=0, columnspan=3, sticky="w", padx=(14, 0)); r += 1
