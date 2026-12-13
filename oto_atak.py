@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.0.2"
+SURUM = "2.0.3"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1079,6 +1079,45 @@ def magara_yol(slot: int):
     return nokta, son, (50.5 * 64, (ty + 5.1) * 64)       # sandık
 
 
+# Uzak yürüyüş: oyunun yol bulucusu uzun mesafede (ve hedef kare doluysa, ör. NPC'nin durduğu kare) yol bulamayıp
+# karakteri yerinde kıpırdatıyordu. Haritanın dolu kare bilgisinden (layout.blocked) yolu burada bulup karakteri
+# 6 karelik adımlarla götür; hedef kare doluysa yanındaki en yakın boş kareye git.
+YOL_JS = r"""
+((hx, hy) => {
+  const G = window.__oaOyun; if (!G || !G.layout) return JSON.stringify({ok: false});
+  const L = G.layout, w = L.w | 0, h = L.h | 0, B = L.blocked, K = 64;
+  if (w < 3 || h < 3 || !B || B.length < w * h) return JSON.stringify({ok: false});
+  const bos = (x, y) => x >= 1 && y >= 1 && x < w - 1 && y < h - 1 && !(B && B[y * w + x]);
+  const sx = Math.floor(G.px / K), sy = Math.floor(G.py / K);
+  let tx = Math.floor(hx / K), ty = Math.floor(hy / K);
+  if (!bos(tx, ty)) {
+    let en = null;
+    for (let r = 1; r <= 4 && !en; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
+      if (!en && bos(tx + dx, ty + dy)) en = [tx + dx, ty + dy];
+    if (en) { tx = en[0]; ty = en[1]; }
+  }
+  if (sx === tx && sy === ty) return JSON.stringify({ok: true, x: tx * K + 32, y: ty * K + 32, kalan: 0});
+  const onceki = new Int32Array(w * h).fill(-1), bas = sy * w + sx, hedef = ty * w + tx;
+  const kuyruk = new Int32Array(w * h); let a = 0, z = 0; kuyruk[z++] = bas; onceki[bas] = bas;
+  const D = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+  while (a < z) {
+    const c = kuyruk[a++]; if (c === hedef) break;
+    const cx = c %% w, cy = (c / w) | 0;
+    for (const [dx, dy] of D) {
+      const nx = cx + dx, ny = cy + dy; if (!bos(nx, ny)) continue;
+      if (dx && dy && (!bos(cx + dx, cy) || !bos(cx, cy + dy))) continue;   // köşeden kesme
+      const n = ny * w + nx; if (onceki[n] >= 0) continue;
+      onceki[n] = c; kuyruk[z++] = n;
+    }
+  }
+  if (!(onceki[hedef] >= 0)) return JSON.stringify({ok: true, x: hx, y: hy, kalan: -1});
+  const yol = []; for (let c = hedef, i = 0; c !== bas && c >= 0 && i < w * h; c = onceki[c], i++) yol.push(c);
+  if (!yol.length) return JSON.stringify({ok: true, x: hx, y: hy, kalan: -1});
+  yol.reverse();
+  const n = yol[Math.min(yol.length - 1, 5)];
+  return JSON.stringify({ok: true, x: (n %% w) * K + 32, y: ((n / w) | 0) * K + 32, kalan: yol.length});
+})(%.1f, %.1f)
+"""
 KULE_ISTE_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"tower\",\"op\":\"state\"}'); return true; } return false; })()"
 KULE_GIR_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"tower\",\"op\":\"enter\"}'); return true; } return false; })()"
 KULE_AYRIL_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"tower\",\"op\":\"leave\"}'); return true; } return false; })()"
@@ -2824,6 +2863,19 @@ class OtoAtak:
                                              "if (G.targetId) { try { G.setTarget(0); } catch (e) { G.targetId = 0; } } "
                                              "G.moveTarget = {x: %.1f, y: %.1f}; } })()" % (x, y), "returnByValue": True})
 
+    def _yol_git(self, x: float, y: float) -> int:
+        """Uzak bir noktaya haritadan bulunan yolla yürü (adım adım). Kalan kare sayısı (-1: yol yok, düz git)."""
+        try:
+            u = self.arka.istek("Runtime.evaluate", {"expression": YOL_JS % (x, y), "returnByValue": True})
+            v = json.loads((u.get("result") or {}).get("value") or "{}")
+        except Exception:
+            v = {}
+        if not v.get("ok"):
+            self._kule_git(x, y)
+            return -1
+        self._kule_git(float(v["x"]), float(v["y"]))
+        return int(v.get("kalan", -1))
+
     def _kule_dur(self) -> None:
         self.arka.istek("Runtime.evaluate", {"expression": "window.__oaOyun && (window.__oaOyun.moveTarget = null)", "returnByValue": True})
 
@@ -2890,7 +2942,7 @@ class OtoAtak:
             if bulmaca == "boss":
                 # Azrail ölünce: kapıya yürü (oyun kapıda hemen köye gönderir); olmazsa oyundaki "Kuleden çık"ı kullan
                 gx, gy = kule_kat(f, bulmaca)["kapi"]
-                self._kule_git(gx, gy)
+                self._yol_git(gx, gy)
                 self._kule_durum = "Azrail yenildi! Kapıdan çıkılıyor"
                 if simdi - self._kule_cikis_t > 15 and simdi >= self._kule_ayril_t:
                     self._kule_ayril_t = simdi + 10
@@ -2907,7 +2959,7 @@ class OtoAtak:
                 mx, my = kule_kat(f, bulmaca)["merkez"]
                 px, py = float(d.get("px") or 0), float(d.get("py") or 0)
                 if math.hypot(mx - px, my - py) > 90 and simdi - self._kule_orta_t < 12:
-                    self._kule_git(mx, my)
+                    self._yol_git(mx, my)
                     self._kule_durum = "%d. kat · %s · odanın ortasına gidiliyor" % (f, ad)
                     time.sleep(0.25)
                     return True
@@ -3043,8 +3095,8 @@ class OtoAtak:
             if math.hypot(nx - px, ny - py) > 200:
                 if not self._yuru_bas:
                     self._yuru_bas = simdi
-                if simdi - self._yuru_bas < 120:
-                    self._kule_git(nx, ny)
+                if simdi - self._yuru_bas < 150:
+                    self._yol_git(nx, ny + 128)          # bekçinin önüne (bekçinin karesi dolu)
                     self._kule_durum = "%s yanına yürünüyor · %s" % (nad, yazi)
                     return
                 self._bahce_uyar("%s yanına yürünemedi: karakteri bekçinin yanına sen götür." % nad)
@@ -3096,7 +3148,7 @@ class OtoAtak:
                 self._magara_cik_t = 0.0
             if asama == "chest":
                 if math.hypot(sandik[0] - px, sandik[1] - py) > 150:
-                    self._kule_git(*sandik)
+                    self._yol_git(*sandik)
                     self._kule_durum = "Deryahan yenildi · sandığa gidiliyor"
                 elif int(m.get("chest") or 0) <= 0 and simdi >= self._magara_ac_t:
                     self._magara_ac_t = simdi + 3
@@ -3223,10 +3275,10 @@ class OtoAtak:
             e = k.get("ember") or {}
             if e.get("spot", -1) is not None and int(e.get("spot", -1)) >= 0:
                 x, y = kat["koz"][int(e["spot"]) % 8]
-                self._kule_git(x, y)
+                self._yol_git(x, y)
                 self._kule_durum = "%d. kat · Kor Taşıma %s/%s · köze gidiliyor" % (f, e.get("done", 0), e.get("need", 3))
             elif e.get("carrier"):
-                self._kule_git(*kat["ors"])
+                self._yol_git(*kat["ors"])                # örsün karesi dolu: yanındaki boş kareye (110 px yeter)
                 self._kule_durum = "%d. kat · Kor Taşıma %s/%s · köz örse taşınıyor (%d sn)" % (
                     f, e.get("done", 0), e.get("need", 3), int(float(e.get("cool") or 0) / 1000))
             else:
@@ -3418,7 +3470,7 @@ class OtoAtak:
         if not self._cik_bas_t:
             self._cik_bas_t = simdi
             self.log("Kule bitti: kapıdan köye dönülüyor.")
-        self._kule_git(*kapi)
+        self._yol_git(*kapi)
         if simdi - self._cik_bas_t > 15:
             self.arka.istek("Runtime.evaluate", {"expression": istek, "returnByValue": True})
         self._cik_kontrol_t = simdi + 1
