@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.1.6"
+SURUM = "2.1.7"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1297,7 +1297,8 @@ PARTI_JS = r"""
   }
   const G = window.__oaOyun, P = S.parti;
   if (!P || !Array.isArray(P.members) || P.members.length < 2) return JSON.stringify({grup: false});
-  const ben = P.members.find(m => G && m.eid && m.eid === G.selfId);
+  // kendimizi karakter numarasıyla bul (varlık numarası harita değişince değişebilir)
+  const ben = P.members.find(m => G && G.charId && m.id === G.charId) || P.members.find(m => G && m.eid && m.eid === G.selfId);
   const lider = P.members.find(m => m.id === P.leader);
   return JSON.stringify({grup: true, ben_lider: !!(ben && lider && ben.id === lider.id), bilinmiyor: !ben,
                          lider: lider ? {ad: lider.name, harita: lider.map || '', olu: !!lider.dead} : null});
@@ -2351,6 +2352,7 @@ class OtoAtak:
         self._giris_deneme = None
         self._giris_yasak = {}
         self._uyari_no = 0
+        self._takip_neden = ""
         self._uyari_t = 0.0
         self._ejder_son = None
         self._ejder_orta = None
@@ -3627,7 +3629,14 @@ class OtoAtak:
         except Exception:
             return False
         if not p.get("grup") or p.get("ben_lider") or p.get("bilinmiyor") or not p.get("lider"):
+            neden = ("grupta değilsin ya da grup bilgisi henüz gelmedi" if not p.get("grup") else
+                     "bu hesap grubun lideri" if p.get("ben_lider") else
+                     "kendini grup listesinde bulamadı" if p.get("bilinmiyor") else "lider bulunamadı")
+            if neden != self._takip_neden:
+                self._takip_neden = neden
+                self.log("Lider takibi çalışmıyor: %s (kendi sırasıyla devam)." % neden)
             return False
+        self._takip_neden = ""
         L = p["lider"]
         lh = str(L.get("harita") or "").split("#")[0]
         lad = L.get("ad") or "lider"
