@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.1.2"
+SURUM = "2.1.3"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -139,7 +139,8 @@ VARSAYILAN = {
     "kule_kor": True,              # kule modu: Kor Kulesi'ne gir (ikisi açıksa hangisi hazırsa sırayla)
     "kule_magara": True,
     "kule_ejder": False,           # kule modu: Ejder Kulesi'ne gir (her girişte 1 Ejder Kulesi Anahtarı harcar)
-    "kacis": True,                 # zindanlarda yerdeki uyarı işaretlerinden (boss saldırıları) kaç           # kule modu: Rün Sahili'ndeyken Yakamoz Mağarası'na gir
+    "kacis": True,
+    "lider_takip": False,          # (isteğe bağlı) yalnızca boss açıkken: zindan sırasını kendin seçme, grup liderinin peşinden git                 # zindanlarda yerdeki uyarı işaretlerinden (boss saldırıları) kaç           # kule modu: Rün Sahili'ndeyken Yakamoz Mağarası'na gir
     "kor_bulmaca": KOPYA == 1,     # Kor Kulesi bulmacalarını bu hesap çözsün (grupta tek hesapta açık olmalı)
     "olunce_diril": True,          # ölünce yeniden doğ düğmesine bas ve devam et
     "kontrolde_one_getir": True,   # bot kontrolü çıkınca oyun penceresini öne getir
@@ -1276,6 +1277,32 @@ def heykel_tehlike(kat, cur, x: float, y: float, pay: float = 50) -> bool:
     k = abs(-dx * math.sin(a) + dy * math.cos(a))
     return -pay <= v <= uz + pay and k <= 70 + pay
 
+
+# Grup bilgisi: sunucu {"t":"party", members:[{id, eid, name, map, dead, ...}], leader: karakter id} gönderir.
+PARTI_JS = r"""
+(() => {
+  const S = window.__oaB || (window.__oaB = {list: null, at: 0, skew: 0, ws: null});
+  const DK = window.__oaPartiDin || (window.__oaPartiDin = new WeakSet());
+  if (S.ws && !DK.has(S.ws)) {
+    DK.add(S.ws);
+    S.ws.addEventListener('message', ev => {
+      let t = ev.data;
+      if (typeof t !== 'string') {
+        try { if (!(t instanceof ArrayBuffer) || t.byteLength < 12 || new Uint8Array(t, 0, 1)[0] !== 123) return;
+          const bas = new TextDecoder().decode(new Uint8Array(t, 0, 20)); if (!/"t"\s*:\s*"party"/.test(bas)) return;
+          t = new TextDecoder().decode(t); } catch (e) { return; } }
+      if (t.charCodeAt(0) !== 123 || !/^\{\s*"t"\s*:\s*"party"/.test(t)) return;
+      try { S.parti = JSON.parse(t); S.partiAt = Date.now(); } catch (e) { }
+    });
+  }
+  const G = window.__oaOyun, P = S.parti;
+  if (!P || !Array.isArray(P.members) || P.members.length < 2) return JSON.stringify({grup: false});
+  const ben = P.members.find(m => G && m.eid && m.eid === G.selfId);
+  const lider = P.members.find(m => m.id === P.leader);
+  return JSON.stringify({grup: true, ben_lider: !!(ben && lider && ben.id === lider.id), bilinmiyor: !ben,
+                         lider: lider ? {ad: lider.name, harita: lider.map || '', olu: !!lider.dead} : null});
+})()
+"""
 
 # Sandık ödül kartı (Deryahan'ın Altın Sandığı vb.): ekranı kapatır; "Tamam"a bas
 SANDIK_KART_JS = r"""
@@ -3248,6 +3275,8 @@ class OtoAtak:
         if not secili:
             self._kule_durum = "hiçbir zindan seçili değil"
             return
+        if self.ayar.get("sadece_boss") and self.ayar.get("lider_takip", False) and self._lider_takip(harita, simdi, d, NPC, NPC_Z, GIR, YER, ad, HARITA_YON):
+            return
         if harita not in NPC:
             self._kule_durum = "zindanda değilsin"
             self._bahce_uyar("Kule modu: Pazar Köyü'nde Zindan Bekçisi'nin ya da Rün Sahili'nde Mağara Bekçisi Rüstem'in yanında dur.")
@@ -3548,6 +3577,62 @@ class OtoAtak:
                     return True
             return False
         return False
+
+    def _lider_takip(self, harita, simdi, d, NPC, NPC_Z, GIR, YER, ad, HARITA_YON) -> bool:
+        """Yan hesap: grup liderinin bulunduğu yere git. Lider bir zindandaysa o zindanın bekçisine yürüyüp gir (oyun
+        grubun koşusuna katar); lider köydeyse aynı haritada bekçinin yanında bekle. True: bu tur iş yapıldı."""
+        try:
+            u = self.arka.istek("Runtime.evaluate", {"expression": PARTI_JS, "returnByValue": True})
+            p = json.loads((u.get("result") or {}).get("value") or "{}")
+        except Exception:
+            return False
+        if not p.get("grup") or p.get("ben_lider") or p.get("bilinmiyor") or not p.get("lider"):
+            return False
+        L = p["lider"]
+        lh = str(L.get("harita") or "").split("#")[0]
+        lad = L.get("ad") or "lider"
+        if lh in ("tower", "forge", "cave", "dragon"):
+            if self.ayar.get({"tower": "kule_kadim", "forge": "kule_kor", "cave": "kule_magara", "dragon": "kule_ejder"}[lh],
+                             lh != "dragon") is False:
+                self._kule_durum = "%s %s'nde; bu zindan bu hesapta kapalı, bekleniyor" % (lad, ad[lh])
+                return True
+            hedef_harita = YER[lh]
+        elif lh in ("bazaar", "coast"):
+            hedef_harita, lh = lh, None
+        else:
+            self._kule_durum = "lider (%s) zindanda ya da köyde değil, bekleniyor" % lad
+            return True
+        if harita not in ("bazaar", "coast"):
+            self._kule_durum = "lider takibi: köye dönülmesi bekleniyor"
+            return True
+        if harita != hedef_harita:
+            if simdi >= self._isinlan_t:
+                self._isinlan_t = simdi + 30
+                js = ("(() => { const S = window.__oaB; if (!S || !S.ws || S.ws.readyState !== 1) return false; "
+                      "S.ws.send(JSON.stringify({t: 'travel', map: '%s', req: Math.random().toString(36).slice(2) + Date.now().toString(36), "
+                      "confirm: false})); return true; })()" % hedef_harita)
+                self.arka.istek("Runtime.evaluate", {"expression": js, "returnByValue": True})
+                self.log("Lider takibi: %s ışınlanılıyor (%s orada)." % (HARITA_YON[hedef_harita], lad))
+            self._kule_durum = "lider takibi: %s ışınlanılıyor" % HARITA_YON[hedef_harita]
+            return True
+        nx, ny, nad = (NPC_Z.get(lh) if lh else None) or NPC[harita]
+        px, py = (float(d.get("px") or 0), float(d.get("py") or 0)) if d else (nx, ny)
+        if math.hypot(nx - px, ny - py) > 200:
+            self._yol_git(nx, ny + 128)
+            self._kule_durum = "lider takibi: %s yanına yürünüyor" % nad
+            return True
+        if lh is None:
+            self._kule_dur()
+            self._kule_durum = "lider takibi: %s ile %s, bekçinin yanında bekleniyor" % (
+                lad, {"bazaar": "Pazar Köyü'nde", "coast": "Rün Sahili'nde"}[harita])
+            return True
+        if simdi >= self._kule_gir_t:
+            self._kule_gir_t = simdi + 8
+            self.arka.istek("Runtime.evaluate", {"expression": GIR[lh], "returnByValue": True})
+            self.log("Lider takibi: %s %s'nde, girmeye çalışılıyor." % (lad, ad[lh]), rutin=True)
+        yon = {"tower": "Kadim Kule'ye", "forge": "Kor Kulesi'ne", "cave": "Yakamoz Mağarası'na", "dragon": "Ejder Kulesi'ne"}[lh]
+        self._kule_durum = "lider takibi: %s giriliyor (%s içeride)" % (yon, lad)
+        return True
 
     # ---- Yakamoz Mağarası ----
     def _magara_adim(self, d, simdi) -> bool:
@@ -4845,6 +4930,7 @@ class Pencere:
         self._onay(s2, r, "Kule/mağara bitince kendiliğinden çık (Azrail, Karademir, Deryahan)", a, "zindan_cik"); r += 1
         self._onay(s2, r, "Oyunculara saldırma (yalnızca canavar hedef al)", a, "oyuncuya_saldirma"); r += 1
         self._onay(s2, r, "Zindanda yerdeki uyarı işaretlerinden kaç (boss saldırıları)", a, "kacis"); r += 1
+        self._onay(s2, r, "  Yalnızca boss açıkken grup liderinin peşinden git (isteğe bağlı)", a, "lider_takip"); r += 1
         self._onay(s2, r, "Yalnızca boss'a vur: zindan dışında hiç saldırma (yan hesaplar)", a, "sadece_boss"); r += 1
         v_yer = tk.StringVar(value=a.get("dirilis_yer", "burada"))
         ttk.Radiobutton(s2, text="Burada doğ (öldüğün yerde, geri sayımı bekler)", value="burada", variable=v_yer,
