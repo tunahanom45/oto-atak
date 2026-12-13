@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.0.3"
+SURUM = "2.0.4"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1231,7 +1231,19 @@ def kor_yol(bas, hedef, engeller, dugumler, pay=80.0):
     Düz gidilebiliyorsa hedefin kendisi. Ara noktalar arası düz çizgiler (Dijkstra)."""
     def acik(a, b):
         return all(_parca_uzaklik(a, b, e) >= pay for e in engeller)
-    if acik(bas, hedef):
+
+    def acik_bas(b):
+        # başlangıç bir engelin payı içindeyse: o engelden uzaklaşan (ona hiç yaklaşmayan) yol açık sayılır
+        for e in engeller:
+            d0 = math.hypot(bas[0] - e[0], bas[1] - e[1])
+            d = _parca_uzaklik(bas, b, e)
+            if d0 < pay:
+                if d < d0 - 2:
+                    return False
+            elif d < pay:
+                return False
+        return True
+    if acik_bas(hedef):
         return hedef
     nokta = list(dugumler)
     n = len(nokta)
@@ -1239,7 +1251,7 @@ def kor_yol(bas, hedef, engeller, dugumler, pay=80.0):
     uz = [INF] * n
     ilk = [None] * n
     for i, q in enumerate(nokta):
-        if acik(bas, q):
+        if acik_bas(q):
             uz[i] = math.hypot(q[0] - bas[0], q[1] - bas[1])
             ilk[i] = q
     bitti = [False] * n
@@ -2140,6 +2152,7 @@ class OtoAtak:
         self._kor_sayildi = False
         self._kor_orta = None
         self._kor_orta_t = 0.0
+        self._kor_kipir = None
         self._kule_durum = ""
         self._kule_son_kat = 0
         self._kule_si_son = -1
@@ -3241,6 +3254,9 @@ class OtoAtak:
             time.sleep(0.4)
             return True
         self._kor_sayildi = False
+        if asama in ("w1", "w2"):
+            self._kor_bilinen = {}                        # her bulmaca temiz hafızayla başlasın (eski koşudan kalmasın)
+            self._kor_kipir = None
         cozucu = bool(self.ayar.get("kor_bulmaca", KOPYA == 1)) or int(k.get("members") or 1) <= 1
         bulmaca_vakti = asama == "puzzle" and not bekleyen
         # bulmaca öncesi (ya da çözen biz değilsek bulmaca boyunca) taşlardan uzak dur: kapı girişinde bekle
@@ -3301,6 +3317,15 @@ class OtoAtak:
         acik = [i for i in range(n) if not bulundu >> i & 1 and goster[i] is not None and int(goster[i]) >= 0]
         uzak = lambda i: math.hypot(tas[i][0] - px, tas[i][1] - py)
         ustunde = next((i for i in range(n) if uzak(i) < 58), -1)
+        # takılma bekçisi: bulmacada 8 sn kıpırdamadıysak hafızayı sıfırla ve durumu oyundan yeniden iste
+        if self._kor_kipir is None or math.hypot(px - self._kor_kipir[0], py - self._kor_kipir[1]) > 24:
+            self._kor_kipir = (px, py, simdi)
+        elif simdi - self._kor_kipir[2] > 8:
+            self._kor_kipir = (px, py, simdi)
+            self._kor_bilinen = {i: int(goster[i]) for i in range(n) if goster[i] is not None and int(goster[i]) >= 0}
+            self._kor_cik = -1
+            self.arka.istek("Runtime.evaluate", {"expression": KOR_ISTE_JS, "returnByValue": True})
+            self.log("Döküm Kalıpları: 8 sn ilerleme yok, taş hafızası sıfırlandı.", rutin=True)
         if len(acik) >= 2:                                 # yanlış eşleşme: taşlar kapanana kadar bekle
             self._kule_dur()
             self._kule_durum = "%d. kat · Döküm Kalıpları · taşlar kapanıyor" % f
@@ -3318,8 +3343,14 @@ class OtoAtak:
                                                for j in kalan if j in self._kor_bilinen and i in self._kor_bilinen)]
             hedef = min(ciftler, key=uzak) if ciftler else min(bilinmeyen, key=uzak, default=-1)
         if hedef < 0:
-            time.sleep(0.3)
-            return True
+            # hafıza oyunla çelişiyor (eski bilgi): hafızayı oyunun gösterdiğine indir, kalan kapalı taşlardan birine git
+            self._kor_bilinen = {i: int(goster[i]) for i in range(n) if goster[i] is not None and int(goster[i]) >= 0}
+            adaylar = [i for i in kalan if i not in acik]
+            if not adaylar:
+                time.sleep(0.3)
+                return True
+            hedef = min(adaylar, key=uzak)
+            self.log("Döküm Kalıpları: taş hafızası tutmadı, sıfırlandı.", rutin=True)
         # hedef taşın üstündeysek ama taş kapalıysa (sayılmadı): inip yeniden bas
         if ustunde == hedef and hedef not in acik:
             if self._kor_cik != hedef:
@@ -3335,7 +3366,10 @@ class OtoAtak:
             time.sleep(0.25)
             return True
         self._kor_cik = -1
-        engel = [t for i, t in enumerate(tas) if i != hedef and i != ustunde] + [kat["ors"]]
+        # yalnızca kapalı taşlardan kaçın (bulunmuş / açık taşa basmak oyunda bir şey yapmaz); yanından geçtiğimiz
+        # taşı da sayma (başlangıç noktası onun payının içindeyse hiçbir yol açık görünmüyor, karakter gidip geliyordu)
+        engel = [t for i, t in enumerate(tas) if i != hedef and i != ustunde and not bulundu >> i & 1 and i not in acik] \
+            + [kat["ors"]]
         self._kor_git(px, py, tas[hedef], kat, engel)
         es_ad = KOR_SEMBOL[self._kor_bilinen[hedef] % 5] if hedef in self._kor_bilinen else "?"
         self._kule_durum = "%d. kat · Döküm Kalıpları %d/%d çift · %d. taşa (%s)" % (
