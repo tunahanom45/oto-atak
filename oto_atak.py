@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.1.7"
+SURUM = "2.1.8"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -359,7 +359,12 @@ HUD_JS = r"""(() => {
   const xn = document.querySelector('.xp-n'), xl = document.querySelector('.xp-lv');
   if (xn) { const m = (xn.textContent || '').match(/([\d.,]+)\s*\/\s*([\d.,]+)/); if (m) xp = [n(m[1]), n(m[2])]; }
   if (xl) { const v = parseInt((xl.textContent || '').replace(/\D/g, ''), 10); if (v) lv = v; }
-  return JSON.stringify({can: can || null, hedef: hedef || null, uyari: c.uyari || '', cd, ibre, ibre_yazi, qte, xp, lv});
+  // üst paneldeki para: Mücevher (.coins .g) ve Yaşam Özü (.coins .e)
+  let oz = null, muc = null;
+  const ce = document.querySelector('.coins .e'), cg = document.querySelector('.coins .g');
+  if (ce) { const v = parseInt((ce.textContent || '').replace(/\D/g, ''), 10); if (!isNaN(v)) oz = v; }
+  if (cg) { const v = parseInt((cg.textContent || '').replace(/\D/g, ''), 10); if (!isNaN(v)) muc = v; }
+  return JSON.stringify({can: can || null, hedef: hedef || null, uyari: c.uyari || '', cd, ibre, ibre_yazi, qte, xp, lv, oz, muc});
 })()"""
 
 
@@ -2404,7 +2409,8 @@ class OtoAtak:
         self._bahce_kanca = False
         self._bahce_son_uyari = ""
         self._xp_son = None
-        self.ozet = {"tp": 0, "seviye": 0, "olum": 0, "sure": 0.0, "bas": 0.0}   # bu açılıştan beri
+        self.ozet = {"tp": 0, "seviye": 0, "olum": 0, "sure": 0.0, "bas": 0.0, "oz": 0, "muc": 0}
+        self._para_son = {}   # bu açılıştan beri
         self._kilit = threading.Lock()
         self._sonraki = {}
         self.son_tuslar = []
@@ -2899,6 +2905,7 @@ class OtoAtak:
             self._bitis = simdi + dk * 60 if dk > 0 else 0.0
             self._hareket_sifirla = True     # F7'ye basılan yer çemberin merkezi
             self._xp_son = None              # elle oynanan sırada kazanılan TP sayılmasın
+            self._para_son = {}
             self._kopuk = False
             self.ozet["bas"] = simdi
             self.calisiyor = True
@@ -4132,6 +4139,17 @@ class OtoAtak:
         self._xp_son = (xp[0], xp[1], lv)
         self._xp_eksik = (xp[1] - xp[0], lv)
 
+    def _para_guncelle(self) -> None:
+        """Öz ve Mücevher artışını topla (yalnızca program çalışırken; harcamalar düşülmez, sayılmaz)."""
+        for ad in ("oz", "muc"):
+            v = self._hud.get(ad)
+            if v is None:
+                continue
+            onceki = self._para_son.get(ad)
+            if onceki is not None and self.calisiyor and v > onceki:
+                self.ozet[ad] += v - onceki
+            self._para_son[ad] = v
+
     def ozet_yazi(self) -> str:
         """Pencere için: çalışma süresi, kazanılan TP, saatlik TP, ölüm sayısı."""
         o = self.ozet
@@ -4145,6 +4163,10 @@ class OtoAtak:
             y += " (saatte %s)" % sayi_yaz(saatlik)
         if o["seviye"]:
             y += " · %d seviye" % o["seviye"]
+        if o.get("oz"):
+            y += " · Öz +%s" % sayi_yaz(o["oz"]) + ((" (saatte %s)" % sayi_yaz(o["oz"] * 3600 / sure)) if sure >= 60 else "")
+        if o.get("muc"):
+            y += " · Mücevher +%s" % sayi_yaz(o["muc"])
         y += " · Ölüm %d" % o["olum"]
         if sum(self.balik["tutulan"].values()):
             y += " · Balık %d" % sum(self.balik["tutulan"].values())
@@ -4183,6 +4205,7 @@ class OtoAtak:
                 self._hud_hata = 0
                 self._kopuk = True
         self._xp_guncelle()
+        self._para_guncelle()
         can, hedef = self._hud.get("can"), self._hud.get("hedef")
         self._hud_ok = can is not None
         if self._hud_ok:
