@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.1.8"
+SURUM = "2.1.9"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -136,6 +136,8 @@ VARSAYILAN = {
     "oyuncuya_saldirma": True,     # hedef bir oyuncuysa bırak; hedefte canavar yoksa saldırı/beceri tuşuna basma
     "zindan_cik": True,            # saldırı modunda da: Azrail / Karademir ölünce kuleden kendiliğinden çık
     "kule_kadim": True,            # kule modu: Kadim Kule'ye gir
+    "kule_once_kes": True,         # Kadim Kule bulmaca katlarında bulmacadan önce kattaki canavarları kes
+    "kule_kes_dk": 3.0,            # ... en çok bu kadar dakika (kat süresi 5 dk; bulmacaya vakit kalsın)
     "kule_kor": True,              # kule modu: Kor Kulesi'ne gir (ikisi açıksa hangisi hazırsa sırayla)
     "kule_magara": True,
     "kule_ejder": False,           # kule modu: Ejder Kulesi'ne gir (her girişte 1 Ejder Kulesi Anahtarı harcar)
@@ -967,7 +969,8 @@ KULE_JS = r"""
   }
   if (!G) return JSON.stringify({oyun: false});
   return JSON.stringify({oyun: true, harita: G.layout && G.layout.def ? G.layout.def.id : '', px: G.px, py: G.py,
-    kule: S.kule || null, bag: !!(S.ws && S.ws.readyState === 1)});
+    kule: S.kule || null, yas: S.kuleAt ? performance.now() - S.kuleAt : 0, bag: !!(S.ws && S.ws.readyState === 1),
+    canavar: (() => { let n = 0; if (G.ents) for (const e of G.ents.values()) if (e.kind === 2 && e.hp > 0 && Math.hypot(e.x - G.px, e.y - G.py) < 1300) n++; return n; })()});
 })()
 """
 # Oyuncuya saldırmama: hedef bir oyuncuysa hedefi bırak. Oyunda Tab yalnızca canavar seçer; saldırı tuşu ise
@@ -2373,6 +2376,8 @@ class OtoAtak:
         self._isinlan_t = 0.0
         self._kule_bilgi_t = 0.0
         self._kule_orta_kat = 0
+        self._kule_kes_kat = 0
+        self._kule_kes_t = 0.0
         self._cik_kontrol_t = 0.0
         self._ht_zaman = 0.0
         self._bm_zaman = 0.0
@@ -3243,6 +3248,30 @@ class OtoAtak:
                 self._kule_dur()
             self._kule_durum = "%d. kat · %s · %s/%s" % (f, ad, k.get("have", 0), k.get("need", "?"))
             return False                                   # saldırı akışı
+        # bulmaca katı: önce kattaki canavarları kes (en çok kule_kes_dk dakika; kat süresi 5 dk, bulmacaya vakit kalsın)
+        if f != self._kule_kes_kat:
+            self._kule_kes_kat, self._kule_kes_t = f, simdi
+        if self.ayar.get("kule_once_kes", True) and not self.ayar.get("sadece_boss"):
+            gecen = simdi - self._kule_kes_t
+            sinir = max(0.5, float(self.ayar.get("kule_kes_dk", 3.0))) * 60
+            lim = k.get("lim")
+            kalan_ms = (float(lim) - float(d.get("yas") or 0)) if lim is not None else None
+            canavar = int(d.get("canavar") or 0)
+            if canavar > 0 and gecen < sinir and (kalan_ms is None or kalan_ms > 100000):
+                if self._kule_orta_kat != f:              # önce odanın ortasına
+                    if self._kule_orta_t == 0.0:
+                        self._kule_orta_t = simdi
+                    mx, my = kule_kat(f, bulmaca)["merkez"]
+                    px0, py0 = float(d.get("px") or 0), float(d.get("py") or 0)
+                    if math.hypot(mx - px0, my - py0) > 90 and simdi - self._kule_orta_t < 12:
+                        self._yol_git(mx, my)
+                        self._kule_durum = "%d. kat · %s · odanın ortasına gidiliyor" % (f, ad)
+                        time.sleep(0.25)
+                        return True
+                    self._kule_orta_kat, self._kule_orta_t = f, 0.0
+                self._kule_durum = "%d. kat · %s · önce canavarlar kesiliyor (%d kaldı, %d sn sonra bulmaca)" % (
+                    f, ad, canavar, max(0, sinir - gecen))
+                return False                               # saldırı akışı
         if self.ayar.get("sadece_boss"):
             # yan hesap: bulmacayı ana hesap çözer (oyun aynı kattaki grup arkadaşlarını da geçirir); taşlara gitme
             self._kule_dur()
@@ -5011,6 +5040,8 @@ class Pencere:
         self._onay(s2, r, "Kule/mağara bitince kendiliğinden çık (Azrail, Karademir, Deryahan)", a, "zindan_cik"); r += 1
         self._onay(s2, r, "Oyunculara saldırma (yalnızca canavar hedef al)", a, "oyuncuya_saldirma"); r += 1
         self._onay(s2, r, "Zindanda yerdeki uyarı işaretlerinden kaç (boss saldırıları)", a, "kacis"); r += 1
+        self._onay(s2, r, "Kadim Kule bulmaca katlarında önce canavarları kes", a, "kule_once_kes"); r += 1
+        self._alan(s2, r, "  En çok kaç dakika (kat süresi 5 dk)", a, "kule_kes_dk", "sayi"); r += 1
         self._onay(s2, r, "  Yalnızca boss açıkken grup liderinin peşinden git (isteğe bağlı)", a, "lider_takip"); r += 1
         self._onay(s2, r, "Yalnızca boss'a vur: zindan dışında hiç saldırma (yan hesaplar)", a, "sadece_boss"); r += 1
         v_yer = tk.StringVar(value=a.get("dirilis_yer", "burada"))
