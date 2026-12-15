@@ -19,7 +19,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.1.9"
+SURUM = "2.2.0"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -137,7 +137,7 @@ VARSAYILAN = {
     "zindan_cik": True,            # saldırı modunda da: Azrail / Karademir ölünce kuleden kendiliğinden çık
     "kule_kadim": True,            # kule modu: Kadim Kule'ye gir
     "kule_once_kes": True,         # Kadim Kule bulmaca katlarında bulmacadan önce kattaki canavarları kes
-    "kule_kes_dk": 3.0,            # ... en çok bu kadar dakika (kat süresi 5 dk; bulmacaya vakit kalsın)
+    "kule_kes_dk": 3.5,            # ... en çok bu kadar dakika (kat süresi 5 dk; bulmacaya vakit kalsın)
     "kule_kor": True,              # kule modu: Kor Kulesi'ne gir (ikisi açıksa hangisi hazırsa sırayla)
     "kule_magara": True,
     "kule_ejder": False,           # kule modu: Ejder Kulesi'ne gir (her girişte 1 Ejder Kulesi Anahtarı harcar)
@@ -195,6 +195,10 @@ def ayar_yukle() -> dict:
     for g in a.get("guclendirmeler", []):
         if g.get("tus") == "7" and not g.get("aktif"):
             g["tus"] = "9" if all(x.get("tus") != "9" for x in a["guclendirmeler"]) else "0"
+    if not a.get("_kes_35"):                 # bulmaca katı kesme süresi 3,5 dk'ya çıktı (kullanıcı isteği)
+        a["_kes_35"] = True
+        if float(a.get("kule_kes_dk", 3.5)) == 3.0:
+            a["kule_kes_dk"] = 3.5
     if not a.get("_ibre_kapatildi"):          # ibreli çubuk denemesi bırakıldı: kapalı başlasın
         a["ibre_aktif"] = False
         a["_ibre_kapatildi"] = True
@@ -3253,11 +3257,11 @@ class OtoAtak:
             self._kule_kes_kat, self._kule_kes_t = f, simdi
         if self.ayar.get("kule_once_kes", True) and not self.ayar.get("sadece_boss"):
             gecen = simdi - self._kule_kes_t
-            sinir = max(0.5, float(self.ayar.get("kule_kes_dk", 3.0))) * 60
+            sinir = max(0.5, min(4.0, float(self.ayar.get("kule_kes_dk", 3.5)))) * 60
             lim = k.get("lim")
             kalan_ms = (float(lim) - float(d.get("yas") or 0)) if lim is not None else None
             canavar = int(d.get("canavar") or 0)
-            if canavar > 0 and gecen < sinir and (kalan_ms is None or kalan_ms > 100000):
+            if canavar > 0 and gecen < sinir and (kalan_ms is None or kalan_ms > 80000):
                 if self._kule_orta_kat != f:              # önce odanın ortasına
                     if self._kule_orta_t == 0.0:
                         self._kule_orta_t = simdi
