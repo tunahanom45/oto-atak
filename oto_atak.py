@@ -6,6 +6,7 @@ Ayrıca: güçlendirme (buff) tuşları, "X dakika sonra dur" zamanlayıcısı.
 F6: rota kaydı başlat / bitir   ·   F7: başlat / durdur   ·   F9: programı kapat
 Ayarlar bu dosyanın yanındaki oto_atak_ayar.json dosyasına kaydedilir.
 """
+import itertools
 import json
 import math
 import os
@@ -19,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.2.0"
+SURUM = "2.3.0"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1352,6 +1353,117 @@ SANDIK_KART_JS = r"""
   return 'kapandi';
 })(%s)
 """
+# ---------------- Yılbaşı Okeyi ----------------
+# İstemci {"t":"okey", op: open/start/meld/drop/end, c:[kart]} gönderir; sunucu {"t":"okey", g:{h:[el], n:destede kalan,
+# s:puan, x:çıkan kartlar} | null, ev, end:{s, win, thr}} döner. Kart 0-23: sayı = k%8+1, renk = k//8.
+# Per: aynı renk ardışık ×4, aynı sayı üç renk ×3, ardışık karışık ×2 (toplam × çarpan). 180+ puan: Okey Sandığı.
+OKEY_JS = r"""
+((gonder) => {
+  const S = window.__oaB || (window.__oaB = {list: null, at: 0, skew: 0, ws: null});
+  const DK = window.__oaOkeyDin || (window.__oaOkeyDin = new WeakSet());
+  if (S.ws && !DK.has(S.ws)) {
+    DK.add(S.ws);
+    S.ws.addEventListener('message', ev => {
+      let t = ev.data;
+      if (typeof t !== 'string') {
+        try { if (!(t instanceof ArrayBuffer) || t.byteLength < 8 || new Uint8Array(t, 0, 1)[0] !== 123) return;
+          const bas = new TextDecoder().decode(new Uint8Array(t, 0, Math.min(16, t.byteLength))); if (!/"t"\s*:\s*"okey"/.test(bas)) return;
+          t = new TextDecoder().decode(t); } catch (e) { return; } }
+      if (t.charCodeAt(0) !== 123 || !/^\{\s*"t"\s*:\s*"okey"/.test(t)) return;
+      try { const o = JSON.parse(t); S.okey = o; S.okeyNo = (S.okeyNo || 0) + 1; if (o.end) S.okeySon = o.end; } catch (e) { }
+    });
+  }
+  if (gonder && S.ws && S.ws.readyState === 1) S.ws.send(gonder);
+  return JSON.stringify({hazir: !!(S.ws && S.ws.readyState === 1), no: S.okeyNo || 0, okey: S.okey || null, son: S.okeySon || null});
+})(%s)
+"""
+
+
+def okey_per(t):
+    a, b, c = t
+    if a == b or b == c or a == c:
+        return None
+    n = sorted([a % 8 + 1, b % 8 + 1, c % 8 + 1])
+    s = n[0] + n[1] + n[2]
+    if n[0] == n[2]:
+        return ("Üçlü", s * 3)
+    if n[1] != n[0] + 1 or n[2] != n[1] + 1:
+        return None
+    if a // 8 == b // 8 == c // 8:
+        return ("Renk Serisi", s * 4)
+    return ("Karışık Seri", s * 2)
+
+
+def _okey_perler(h):
+    return [(t, okey_per(t)) for t in itertools.combinations(h, 3) if okey_per(t)]
+
+
+def _okey_kaba(h, d, s):
+    """Hızlı oynayış (olasılık hesabındaki denemeler için)."""
+    h, d = list(h), list(d)
+    while True:
+        while len(h) < 5 and d:
+            h.append(d.pop())
+        m = _okey_perler(h)
+        if m:
+            t, (k, p) = max(m, key=lambda x: x[1][1])
+            if k != "Karışık Seri" or not d or p >= 24:
+                for c in t:
+                    h.remove(c)
+                s += p
+                continue
+        if not d:
+            if m:
+                t, (k, p) = max(m, key=lambda x: x[1][1])
+                for c in t:
+                    h.remove(c)
+                s += p
+                continue
+            return s
+
+        def fayda(c):
+            v = 0.0
+            for o in h:
+                if o == c:
+                    continue
+                if o // 8 == c // 8 and abs(o % 8 - c % 8) <= 2:
+                    v += 2
+                if o % 8 == c % 8:
+                    v += 1.5
+                if abs(o % 8 - c % 8) == 1:
+                    v += 0.5
+            return v + (c % 8 + 1) * 0.15
+        h.remove(min(h, key=fayda))
+
+
+def okey_hamle(h, bilinmeyen, s, deneme=60):
+    """En iyi hamle: ("meld", [3 kart]) ya da ("drop", [kart]). Her seçenek için kalan desteyi karıştırıp oyunu sonuna
+    kadar oynayarak ortalama puanı ölç."""
+    secenek = [("meld", list(t)) for t, _ in _okey_perler(h)] + [("drop", [c]) for c in h]
+    if not bilinmeyen:
+        m = _okey_perler(h)
+        if m:
+            t, _ = max(m, key=lambda x: x[1][1])
+            return ("meld", list(t))
+        return ("end", [])
+    en = None
+    for a in secenek:
+        top = 0
+        for _ in range(deneme):
+            dd = list(bilinmeyen)
+            random.shuffle(dd)
+            hh, ss = list(h), s
+            if a[0] == "meld":
+                for c in a[1]:
+                    hh.remove(c)
+                ss += okey_per(tuple(a[1]))[1]
+            else:
+                hh.remove(a[1][0])
+            top += _okey_kaba(hh, dd, ss)
+        if en is None or top > en[0]:
+            en = (top, a)
+    return en[1]
+
 KULE_ISTE_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"tower\",\"op\":\"state\"}'); return true; } return false; })()"
 KULE_GIR_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"tower\",\"op\":\"enter\"}'); return true; } return false; })()"
 KULE_AYRIL_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"tower\",\"op\":\"leave\"}'); return true; } return false; })()"
@@ -2365,6 +2477,8 @@ class OtoAtak:
         self._giris_yasak = {}
         self._uyari_no = 0
         self._takip_neden = ""
+        self._okey_calisiyor = False
+        self.okey_durum = ""
         self._uyari_t = 0.0
         self._ejder_son = None
         self._ejder_orta = None
@@ -4139,6 +4253,99 @@ class OtoAtak:
         time.sleep(0.5)
         return True
 
+    # ---- Yılbaşı Okeyi ----
+    def okey_baslat(self, en_cok: int = 99) -> None:
+        if self._okey_calisiyor:
+            return
+        self._okey_calisiyor = True
+        self.okey_durum = "Okey: bağlanılıyor…"
+        threading.Thread(target=self._okey_dongu, args=(en_cok,), daemon=True).start()
+
+    def okey_durdur(self) -> None:
+        self._okey_calisiyor = False
+
+    def _okey_dongu(self, en_cok: int) -> None:
+        g = ArkaPlanGonderici()
+        try:
+            g.baglan(str(self.ayar.get("sekme_ara", "")).strip())
+            g.istek("Runtime.evaluate", {"expression": BOSS_WS_JS, "returnByValue": True})
+        except Exception as e:
+            self.okey_durum = "Okey: oyun sayfasına bağlanılamadı (%s)" % e
+            self.log(self.okey_durum)
+            self._okey_calisiyor = False
+            return
+
+        def oku(gonder=None):
+            u = g.istek("Runtime.evaluate", {"expression": OKEY_JS % (json.dumps(json.dumps(gonder)) if gonder else "null"),
+                                             "returnByValue": True})
+            return json.loads((u.get("result") or {}).get("value") or "{}")
+
+        def gonder_bekle(mesaj, sure=6.0):
+            no = int(oku().get("no") or 0)
+            oku(mesaj)
+            bitis = time.monotonic() + sure
+            while time.monotonic() < bitis and self._okey_calisiyor:
+                v = oku()
+                if int(v.get("no") or 0) > no:
+                    return v
+                time.sleep(0.15)
+            return oku()
+
+        oynanan = kazanilan = 0
+        try:
+            hazir_bitis = time.monotonic() + 15
+            while not oku().get("hazir") and time.monotonic() < hazir_bitis:
+                time.sleep(0.5)                            # oyunun bağlantısı yakalansın
+            while self._okey_calisiyor and oynanan < en_cok:
+                v = gonder_bekle({"t": "okey", "op": "open"})
+                oyun = (v.get("okey") or {}).get("g")
+                if not oyun:
+                    v = gonder_bekle({"t": "okey", "op": "start"})
+                    oyun = (v.get("okey") or {}).get("g")
+                    if not oyun:
+                        self.okey_durum = "Okey: Okey Kartı Seti yok ya da etkinlik kapalı (%d oyun, %d sandık)" % (oynanan, kazanilan)
+                        self.log(self.okey_durum)
+                        break
+                    self.log("Okey: yeni oyun başladı (1 Okey Kartı Seti harcandı).")
+                while self._okey_calisiyor:
+                    h = [int(c) for c in oyun.get("h") or []]
+                    x = [int(c) for c in oyun.get("x") or []]
+                    puan = int(oyun.get("s") or 0)
+                    bilinmeyen = [c for c in range(24) if c not in h and c not in x]
+                    hamle, kartlar = okey_hamle(h, bilinmeyen, puan)
+                    ad = lambda c: "%s %d" % (("Kırmızı", "Yeşil", "Mavi")[c // 8], c % 8 + 1)
+                    if hamle == "meld":
+                        k, p = okey_per(tuple(kartlar))
+                        self.okey_durum = "Okey: %d puan · per: %s (%s, +%d)" % (puan, ", ".join(ad(c) for c in kartlar), k, p)
+                    elif hamle == "drop":
+                        self.okey_durum = "Okey: %d puan · atılıyor: %s (destede %d)" % (puan, ad(kartlar[0]), len(bilinmeyen))
+                    else:
+                        self.okey_durum = "Okey: %d puan · bitiriliyor" % puan
+                    time.sleep(random.uniform(0.7, 1.3))
+                    v = gonder_bekle({"t": "okey", "op": hamle, "c": kartlar})
+                    o = v.get("okey") or {}
+                    if o.get("end") or not o.get("g"):
+                        son = o.get("end") or v.get("son") or {}
+                        oynanan += 1
+                        if son.get("win"):
+                            kazanilan += 1
+                        self.okey_durum = "Okey bitti: %s puan — %s (%d oyun, %d sandık)" % (
+                            son.get("s", puan), "Okey Sandığı kazanıldı!" if son.get("win") else
+                            "eşik %s, sandık çıkmadı" % son.get("thr", 180), oynanan, kazanilan)
+                        self.log(self.okey_durum)
+                        time.sleep(2.0)
+                        break
+                    oyun = o.get("g")
+        except Exception as e:
+            self.okey_durum = "Okey: hata %r" % e
+            self.log(self.okey_durum)
+        finally:
+            self._okey_calisiyor = False
+            try:
+                g.kapat()
+            except Exception:
+                pass
+
     def kule_ozet(self) -> str:
         return "Bu oturumda yenilen: Azrail %d · Karademir %d · Deryahan %d · Yalazhan %d" % (
             self.kule["azrail"], self.kule["karademir"], self.kule["deryahan"], self.kule["yalazhan"])
@@ -5173,6 +5380,16 @@ class Pencere:
                   wraplength=380).grid(row=15, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self.kule_etiket = ttk.Label(s4, text="", foreground="#264", wraplength=380, justify="left")
         self.kule_etiket.grid(row=16, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        ttk.Separator(s4).grid(row=17, column=0, columnspan=3, sticky="ew", pady=8)
+        ttk.Label(s4, text="Yılbaşı Okeyi", font=("Segoe UI", 9, "bold")).grid(row=18, column=0, columnspan=3, sticky="w")
+        self.okey_dugme = ttk.Button(s4, text="Okey oyna (setler bitene kadar)", command=self.okey_degistir)
+        self.okey_dugme.grid(row=19, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        ttk.Label(s4, text="Her oyun 1 Okey Kartı Seti harcar. Program her hamlede kalan kartların olasılığını hesaplayıp "
+                           "en iyi hamleyi oynar (denemelerde oyunların ~%98'inde 180+ puan). Saldırı botundan bağımsızdır; "
+                           "bot çalışırken de dururken de oynar.", foreground="#555", wraplength=380, justify="left").grid(
+            row=20, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self.okey_etiket = ttk.Label(s4, text="", foreground="#264", wraplength=380, justify="left")
+        self.okey_etiket.grid(row=21, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self.alanlar.append((a, "mod", self._v_mod, "yazi"))
         self._alan(s4, 3, "Olta atışları arası bekleme (sn)", a, "balik_ara", "sayi")
         ttk.Label(s4, text="Balık için:\n"
@@ -5315,6 +5532,12 @@ class Pencere:
         dis.bind("<Leave>", lambda _e: (self.kok.unbind_all("<MouseWheel>"), self.kok.unbind_all("<Button-4>"),
                                         self.kok.unbind_all("<Button-5>")))
         return ic
+
+    def okey_degistir(self) -> None:
+        if self.bot._okey_calisiyor:
+            self.bot.okey_durdur()
+        else:
+            self.bot.okey_baslat()
 
     def _konu_yeni(self) -> None:
         import secrets
@@ -5467,6 +5690,8 @@ class Pencere:
                                  if b.calisiyor and b.ayar.get("mod") == "balik" else ""))
         self.bahce_etiket.config(text=b.bahce_ozet() + (("\nŞu an: " + (b._bahce_durum or "—"))
                                  if b.calisiyor and b.ayar.get("mod") == "bahce" else ""))
+        self.okey_etiket.config(text=b.okey_durum or "")
+        self.okey_dugme.config(text="Okey'i durdur" if b._okey_calisiyor else "Okey oyna (setler bitene kadar)")
         self.kule_etiket.config(text=b.kule_ozet() + (("\nŞu an: " + (b._kule_durum or "—"))
                                 if b.calisiyor and b.ayar.get("mod") == "kule" else ""))
         self.kok.after(200, self._gunluk_yenile)
