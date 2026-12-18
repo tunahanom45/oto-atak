@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.3.4"
+SURUM = "2.3.5"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1296,17 +1296,9 @@ def ejder_kat(f: int) -> dict:
 
 
 def mangal_coz(yanan: int):
-    """Sönen Mangallar: bir taşa basmak o mangalı ve iki yanındakini değiştirir (5'li halka). Hepsini yakan en kısa
-    basış kümesi."""
-    en = None
-    for k in range(32):
-        v = yanan
-        for i in range(5):
-            if k >> i & 1:
-                v ^= (1 << i) | (1 << ((i - 1) % 5)) | (1 << ((i + 1) % 5))
-        if v == 31 and (en is None or bin(k).count("1") < bin(en).count("1")):
-            en = k
-    return [i for i in range(5) if en is not None and en >> i & 1]
+    """Sönen Mangallar: sönük bir mangalın taşına basınca o mangal yanar ve bir daha sönmez (oyun güncellemesi;
+    eskiden iki yanındakini de değiştiriyordu). Basılacaklar: sönük olanlar."""
+    return [i for i in range(5) if not (int(yanan) >> i & 1)]
 
 
 def heykel_tehlike(kat, cur, x: float, y: float, pay: float = 50) -> bool:
