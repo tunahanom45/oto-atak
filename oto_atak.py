@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.3.0"
+SURUM = "2.3.1"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -915,13 +915,13 @@ BAHCE_JS = r"""
   }
   // oyun nesnesi: arayüz bileşenlerine "game" olarak verilir (React)
   let G = window.__oaOyun;
-  if (!G || typeof G.gatherNearby !== 'function') {
+  if (!G || typeof G.gatherNearby !== 'function' || G.stopped) {      // yeniden bağlanınca oyun yeni nesne kurar: eskisini bırak
     G = null;
     for (const el of document.querySelectorAll('div,button,canvas')) {
       const k = Object.keys(el).find(x => x.startsWith('__reactFiber$')); if (!k) continue;
       for (let f = el[k], n = 0; f && n < 40; f = f.return, n++) {
         const g = f.memoizedProps && f.memoizedProps.game;
-        if (g && typeof g.gatherNearby === 'function') { G = g; break; }
+        if (g && typeof g.gatherNearby === 'function' && !g.stopped) { G = g; break; }
       }
       if (G) break;
     }
@@ -960,13 +960,13 @@ KULE_JS = r"""
     });
   }
   let G = window.__oaOyun;
-  if (!G || typeof G.gatherNearby !== 'function') {
+  if (!G || typeof G.gatherNearby !== 'function' || G.stopped) {      // yeniden bağlanınca oyun yeni nesne kurar: eskisini bırak
     G = null;
     for (const el of document.querySelectorAll('div,button,canvas')) {
       const k = Object.keys(el).find(x => x.startsWith('__reactFiber$')); if (!k) continue;
       for (let f = el[k], n = 0; f && n < 40; f = f.return, n++) {
         const g = f.memoizedProps && f.memoizedProps.game;
-        if (g && typeof g.gatherNearby === 'function') { G = g; break; }
+        if (g && typeof g.gatherNearby === 'function' && !g.stopped) { G = g; break; }
       }
       if (G) break;
     }
@@ -983,13 +983,13 @@ KULE_JS = r"""
 HEDEF_TURU_JS = r"""
 (() => {
   let G = window.__oaOyun;
-  if (!G || !G.ents) {
+  if (!G || !G.ents || G.stopped) {
     G = null;
     for (const el of document.querySelectorAll('div,button,canvas')) {
       const k = Object.keys(el).find(x => x.startsWith('__reactFiber$')); if (!k) continue;
       for (let f = el[k], n = 0; f && n < 40; f = f.return, n++) {
         const g = f.memoizedProps && f.memoizedProps.game;
-        if (g && typeof g.gatherNearby === 'function') { G = g; break; }
+        if (g && typeof g.gatherNearby === 'function' && !g.stopped) { G = g; break; }
       }
       if (G) break;
     }
@@ -3473,8 +3473,11 @@ class OtoAtak:
             return
         if self.ayar.get("sadece_boss") and self.ayar.get("lider_takip", False) and self._lider_takip(harita, simdi, d, NPC, NPC_Z, GIR, YER, ad, HARITA_YON):
             return
+        if not harita:
+            self._kule_durum = "harita okunamadı (oyun sekmesini yenile: F5)"
+            return
         if harita not in NPC:
-            self._kule_durum = "zindanda değilsin"
+            self._kule_durum = "zindanda değilsin (%s)" % HARITA_ADI.get(harita, harita)
             self._bahce_uyar("Kule modu: Pazar Köyü'nde Zindan Bekçisi'nin ya da Rün Sahili'nde Mağara Bekçisi Rüstem'in yanında dur.")
             return
         if not self.ayar.get("kule_yeniden", True):
