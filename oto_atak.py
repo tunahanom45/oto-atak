@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.3.1"
+SURUM = "2.3.2"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -138,7 +138,7 @@ VARSAYILAN = {
     "zindan_cik": True,            # saldırı modunda da: Azrail / Karademir ölünce kuleden kendiliğinden çık
     "kule_kadim": True,            # kule modu: Kadim Kule'ye gir
     "kule_once_kes": True,         # Kadim Kule bulmaca katlarında bulmacadan önce kattaki canavarları kes
-    "kule_kes_dk": 3.5,            # ... en çok bu kadar dakika (kat süresi 5 dk; bulmacaya vakit kalsın)
+    "kule_kes_dk": 2.0,            # ... en çok bu kadar dakika (kat süresi 5 dk; bulmacaya vakit kalsın)
     "kule_kor": True,              # kule modu: Kor Kulesi'ne gir (ikisi açıksa hangisi hazırsa sırayla)
     "kule_magara": True,
     "kule_ejder": False,           # kule modu: Ejder Kulesi'ne gir (her girişte 1 Ejder Kulesi Anahtarı harcar)
@@ -200,6 +200,10 @@ def ayar_yukle() -> dict:
         a["_kes_35"] = True
         if float(a.get("kule_kes_dk", 3.5)) == 3.0:
             a["kule_kes_dk"] = 3.5
+    if not a.get("_kes_2"):                  # önerilen kesme süresi 2 dk (ilk grup 1-2 dk'da biter; sonrası yeniden doğanı beklemek)
+        a["_kes_2"] = True
+        if float(a.get("kule_kes_dk", 2.0)) == 3.5:
+            a["kule_kes_dk"] = 2.0
     if not a.get("_ibre_kapatildi"):          # ibreli çubuk denemesi bırakıldı: kapalı başlasın
         a["ibre_aktif"] = False
         a["_ibre_kapatildi"] = True
@@ -5574,10 +5578,13 @@ class Pencere:
         self.alanlar += [(kaynak, ak, v_a, "onay"), (kaynak, sk, v_s, "sayi")]
 
     def _alan(self, ust, r, ad, kaynak, k, tur) -> None:
-        ttk.Label(ust, text=ad).grid(row=r, column=0, columnspan=2, sticky="w", pady=2)
+        # yazı ve kutu aynı satırda yan yana: uzun onay kutuları 3. sütunu pencerenin dışına itiyordu (kutu görünmüyordu)
+        f = ttk.Frame(ust)
+        f.grid(row=r, column=0, columnspan=3, sticky="w", pady=2)
+        ttk.Label(f, text=ad).pack(side="left")
         v = tk.StringVar(value=str(kaynak[k]))
-        e = ttk.Entry(ust, textvariable=v, width=7)
-        e.grid(row=r, column=2)
+        e = ttk.Entry(f, textvariable=v, width=7)
+        e.pack(side="left", padx=(6, 0))
         self._bagla(e)
         self.alanlar.append((kaynak, k, v, tur))
 

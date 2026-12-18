@@ -4,7 +4,7 @@ rem UCUNCU OYUN (Oto Atak 3, port 9224): oyunu "uygulama" gorunumunde (sekmesiz,
 rem Ayri profil kullanir: oyuna bu pencerede bir kez yeniden giris yapman gerekir.
 set PROFIL=%LOCALAPPDATA%\OtoAtakTarayici3
 set ADRES=https://coreoflife.net
-set BAYRAK=--remote-debugging-port=9224 --remote-allow-origins=* --user-data-dir="%PROFIL%" --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=CalculateNativeWinOcclusion --no-first-run
+set BAYRAK=--remote-debugging-port=9224 --remote-allow-origins=* --user-data-dir="%PROFIL%" --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=CalculateNativeWinOcclusion,Translate,MediaRouter,OptimizationHints,AutofillServerCommunication --disable-extensions --disable-sync --disable-background-networking --disable-component-update --disable-default-apps --no-first-run
 set T=
 if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" set T="%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if not defined T if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" set T="%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"

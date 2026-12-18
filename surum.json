@@ -1,18 +1,18 @@
 {
- "surum": "2.3.1",
+ "surum": "2.3.2",
  "dosyalar": {
-  "oto_atak.py": "455c5dffdb1590529a4e2cadf5fe56ea8cae8f9b01ec822b6e2160c149c64cc1",
+  "oto_atak.py": "1a6683c817037310f4effcb2bed544bdb2124ac5e30c285ab686e7fafbfdb61e",
   "OtoAtak_Baslat.bat": "c515b597472117c2dc6b5323299d01e5ba3a6e9b790307386768ec6b12e1a689",
-  "OtoAtak_Tarayici.bat": "258b779e84d8b7cb5542eba3076ed0394749a92895830248952b3e6625e08f9f",
-  "OtoAtak_Uygulama.bat": "2e895e534cb50965bcb95f9e3fef968f939ac806ad00adf4049cfec231f245a7",
+  "OtoAtak_Tarayici.bat": "f18d2c0871d943c334fb45e976524b6bf7101bf20292c42f8419e9bea3c730b0",
+  "OtoAtak_Uygulama.bat": "a86f1cbc10b3d8d21479630f6d542b31842b3c24ede4830a39257ab98287e7f0",
   "OtoAtak_Baslat2.bat": "73765b00fd5b56e7f1f691fdb8d016b4ad897ab029e89f0cfd74e0332d7dd1ef",
-  "OtoAtak_Tarayici2.bat": "8cdcb7ee5e70eb8a8f7592a24f5aa5741c6926bab8d9967368d9cd752ac4ede7",
-  "OtoAtak_Uygulama2.bat": "025f37c64234620bd462d315481c1292068abfa0db618e995cf2f47b6f0a47a2",
+  "OtoAtak_Tarayici2.bat": "d529c9c7901e5ef72d435e7589159a83e6afe8473d20f6a31df1ac35f6302817",
+  "OtoAtak_Uygulama2.bat": "ded7c2de3f1438538e7420746f4578af86a8b930c8954d919f2df401a1c134e5",
   "OtoAtak_Baslat3.bat": "7814f123eb086794a42ecb4d58b27014961b467a47c32ceecfe805d7cb79f640",
-  "OtoAtak_Tarayici3.bat": "5decdac6907251388a36100ee9915169a2191529fce44b650895460189fa30b3",
-  "OtoAtak_Uygulama3.bat": "ff9223cf27fb3e08768e3ff87534b19372cc855d17cae14085e2c753a4a453c9",
+  "OtoAtak_Tarayici3.bat": "6813cf46012ef96ccec043130b61f6986801a47cdf8a071bc89403944aaebeec",
+  "OtoAtak_Uygulama3.bat": "d1a430abb22e947feeac19a440c85982316de1917b879a4b0db68699aa099e23",
   "OtoAtak_Baslat4.bat": "821af1d07e87749f075ad494e5062faf2f9551884a6e6f3dd16ac4a7f261bd95",
-  "OtoAtak_Tarayici4.bat": "af45cb687a2e9eb7e7c88ae70abe5c0f77eed6ced26dc3e3870c96ed256edc1c",
-  "OtoAtak_Uygulama4.bat": "900a6f0b9664e914ef6a8c7dcf88ed3310284d22f3ec5d0255c0075c706640a1"
+  "OtoAtak_Tarayici4.bat": "319115d0c8b3a10676f613786f27b02e4d0e3a8b6b09887fd041fc26c20b7162",
+  "OtoAtak_Uygulama4.bat": "01510a78b0cee964894dd4da770c3aa5605d06c4db8de6fef55c6e3f54fa33b1"
  }
 }
