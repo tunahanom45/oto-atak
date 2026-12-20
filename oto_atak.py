@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.3.5"
+SURUM = "2.3.6"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -115,9 +115,10 @@ VARSAYILAN = {
         {"tus": "5", "aktif": False, "bekleme": 30.0},
         {"tus": "6", "aktif": False, "bekleme": 45.0},
         {"tus": "7", "aktif": False, "bekleme": 60.0},
+        {"tus": "8", "aktif": True, "bekleme": 21.0},     # Ejder Nefesi (Ejder Ruhu takılıysa; yoksa tuş boşa gider)
     ],
     "guclendirmeler": [            # uzun süreli beceriler: dakikada bir
-        {"tus": "8", "aktif": False, "aralik_dk": 5.0},
+        {"tus": "", "aktif": False, "aralik_dk": 5.0},     # tuşu sen yaz (8 artık Ejder Nefesi)
         {"tus": "9", "aktif": False, "aralik_dk": 10.0},
     ],
     "iksir_aktif": False, "iksir_tus": "0", "iksir_yuzde": 50.0, "iksir_bekleme": 3.0,
@@ -191,7 +192,13 @@ def ayar_yukle() -> dict:
     var_olan = {b["tus"] for b in a["beceriler"]}
     for b in v["beceriler"]:
         if b["tus"] not in var_olan:
+            if b["tus"] == "8" and any(g.get("tus") == "8" and g.get("aktif") for g in a.get("guclendirmeler", [])):
+                b["aktif"] = False                 # 8'i güçlendirme olarak kullanan: çift basmasın
             a["beceriler"].append(b)
+    # 8 artık beceri (Ejder Nefesi): kapalı duran eski "8" güçlendirmesini boş bir tuşa taşı
+    for g in a.get("guclendirmeler", []):
+        if g.get("tus") == "8" and not g.get("aktif"):
+            g["tus"] = ""                          # boş: açarken kendi tuşunu yaz
     # 7 artık beceri: kapalı duran eski "7" güçlendirmesini 9'a taşı (çakışmasın)
     for g in a.get("guclendirmeler", []):
         if g.get("tus") == "7" and not g.get("aktif"):
@@ -4854,7 +4861,7 @@ class OtoAtak:
             basildi = False
             for i, g in enumerate(a["guclendirmeler"]):
                 k = f"g{i}"
-                if g["aktif"] and simdi >= self._sonraki.get(k, 0):
+                if g["aktif"] and str(g.get("tus", "")).strip() and simdi >= self._sonraki.get(k, 0):
                     self._bas(tus_adi(g["tus"]))
                     self._sonraki[k] = time.monotonic() + float(g["aralik_dk"]) * 60 + random.uniform(1, 3)
                     basildi = True
@@ -5249,7 +5256,7 @@ class Pencere:
         self._satir(s1, r, "Hedef seç (aralık)", a, "hedef_aktif", "hedef_aralik"); r += 1
         self._satir(s1, r, "1 — saldırı", a, "atak_aktif", "atak_aralik"); r += 1
         for b in a["beceriler"]:
-            self._satir(s1, r, f"{b['tus']} — beceri (bekleme)", b, "aktif", "bekleme"); r += 1
+            self._satir(s1, r, f"{b['tus']} — " + ("Ejder Nefesi (bekleme)" if b["tus"] == "8" else "beceri (bekleme)"), b, "aktif", "bekleme"); r += 1
         self._alan(s1, r, "Hedef seçme tuşu", a, "hedef_tus", "tus"); r += 1
         self._alan(s1, r, "Tuşlar arası gecikme (sn)", a, "tus_arasi", "sayi"); r += 1
         self._alan(s1, r, "Beceriye fazladan basma sayısı", a, "beceri_tekrar", "sayi"); r += 1
