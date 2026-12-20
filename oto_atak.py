@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.3.6"
+SURUM = "2.3.7"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1375,7 +1375,11 @@ UYARI_KELIME = re.compile(r"gelemedi|gelemeyen|girmek için|yeniden girmek|bekle
 # Sandık ödül kartı (Deryahan'ın Altın Sandığı vb.): ekranı kapatır; "Tamam"a bas
 SANDIK_KART_JS = r"""
 ((kapat) => {
-  const ov = document.querySelector('.overlay.chest-ov');
+  // sandık kartı (Kor/Ejder/Okey) ya da basit ödül penceresi (Deryahan'ın Altın Sandığı: başlık + satırlar + Tamam)
+  let ov = document.querySelector('.overlay.chest-ov');
+  if (!ov) ov = [...document.querySelectorAll('.overlay')].find(o => {
+    const t = o.querySelector('.frame .title'); const bs = o.querySelectorAll('button');
+    return t && /Sandı/i.test(t.textContent || '') && bs.length === 1 && /Tamam/i.test(bs[0].textContent || ''); });
   if (!ov) return 'yok';
   if (!kapat) return 'var';
   const b = [...ov.querySelectorAll('button')].find(x => /Tamam/i.test(x.textContent || ''));
