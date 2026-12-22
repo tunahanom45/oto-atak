@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.4.0"
+SURUM = "2.4.1"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -2540,6 +2540,7 @@ class OtoAtak:
         self.bahce = {"toplanan": {}}
         self.kule = {"azrail": 0, "karademir": 0, "deryahan": 0, "yalazhan": 0, "ayazhan": 0}
         self._buz_aday, self._buz_var_t = None, 0.0
+        self._hazir_an = {}
         self._magara_sayildi = False
         self._magara_ac_t = 0.0
         self._magara_cik_t = 0.0
@@ -3603,15 +3604,30 @@ class OtoAtak:
         hazir = [k for k in burada if kalan[k] is not None and kalan[k] <= 0]
         if not hazir and burada and all(kalan[k] is None for k in burada) and simdi - self._kule_koy_t > 8:
             hazir = burada[:]                      # süre bilgisi gelmedi: denemekten zarar yok, oyun bekleme süresini söyler
+        # her zindanın hazır olduğu an (tarayıcı saati, ms): en uzun süredir hazır bekleyene öncelik
+        for k0 in secili:
+            b0 = bilgi.get(k0)
+            if not b0 or self._giris_yasak.get(k0, 0) > simdi:
+                continue
+            an = float(b0.get("at") or simdi_ms) + float(b0.get("left") or 0)
+            if float(b0.get("left") or 0) > 0 or k0 not in self._hazir_an:
+                self._hazir_an[k0] = an
+            else:
+                self._hazir_an[k0] = min(self._hazir_an[k0], an)
         yazi = " · ".join("%s: %s" % (ad[k], "hazır" if kalan[k] is not None and kalan[k] <= 0 else
                                       ("?" if kalan[k] is None else "%d:%02d" % divmod(int(kalan[k] / 1000), 60))) for k in secili)
         self._kule_durum = "%s · bekleniyor · %s" % (HARITA_AD[harita], yazi)
-        # öbür haritaya ışınlan
-        if not hazir and diger:
+        # öbür haritaya ışınlan: buradakiler hazır değilken öbürü yakında hazır olacaksa, ya da öbür haritadaki zindan
+        # buradaki hazır olanlardan daha uzun süredir bekliyorsa (yoksa Pazar Köyü'ndeki kuleler sırayı hep kapar,
+        # Rün Sahili'ndeki Yakamoz Mağarası'na hiç sıra gelmez)
+        diger_hazir = [k for k in diger if kalan[k] is not None and kalan[k] <= 0 and k in self._hazir_an]
+        eski = (bool(diger_hazir) and bool(hazir) and all(k in self._hazir_an for k in hazir) and
+                min(self._hazir_an[k] for k in diger_hazir) + 30000 < min(self._hazir_an[k] for k in hazir))
+        if (not hazir or eski) and diger:
             bd = [kalan[k] for k in diger if kalan[k] is not None]
             bb = [kalan[k] for k in burada if kalan[k] is not None]
             en_b = min(bb) if bb else (0 if burada else 1e12)
-            if bd and min(bd) <= 30000 and min(bd) + 60000 < en_b:
+            if eski or (bd and min(bd) <= 30000 and min(bd) + 60000 < en_b):
                 hedef = "coast" if harita == "bazaar" else "bazaar"
                 if simdi >= self._isinlan_t:
                     self._isinlan_t = simdi + 30
