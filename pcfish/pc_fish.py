@@ -14,7 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-SURUM = "1.4.0"
+SURUM = "1.4.1"
 DOSYA_ADI = "pc_fish.py"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/pcfish/"
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/pcfish/"
@@ -91,7 +91,7 @@ def kendini_guncelle() -> bool:
 # ---------------------------------------------------------------- ayarlar
 MODLAR = ["Sıradaki ilk iki balık", "Aynı tür (yıldız yükselt)", "Farklı tür (yeni balık dene)"]
 SONUC = ["Çiftleştir'e bas (devam et)", "Yerleştir'e bas (akvaryuma koy)"]
-BIRLESTIR = ["Kapalı", "Normal balık", "Sezonluk balık (ilk sıradaki)"]
+BIRLESTIR = ["Kapalı", "Açık"]
 VARSAYILAN = {"mod": 0, "sonuc": 0, "bosta_dk": 5, "olcek": None, "birlestir": 0}
 
 
@@ -129,7 +129,6 @@ SABLON_B64 = {
     "arti": "iVBORw0KGgoAAAANSUhEUgAAAB4AAAAeCAIAAAC0Ujn1AAABa0lEQVR4nM2WUVLjMBBEu0f64yTLmfYG2cBdFrgtmrcfchwnJERiSRXz4ZLl9tOoNZ6yHx5/ayAslWLbN5VAayDFCPfwzpxsAj0b35/1GnVE5Jc3SXratTaE76LbWS9cib9vHghpOeo7ej1kyBqZE37PoacO8mcU3w9Ce9tD1jqbCva7i/PHrK9xT2v2kuDKi+OG0JcZ1m/Q1/bVH541EFvrNtjvSim11lpLRISjllJr9ef9Ohx6eT0Sn/fZspSwjbCMyKRE9MWBbh0waAiARNjRufD+3hIsW0LYlgXLBm0Pon28AkJ2RNhCQiJpmZIjjNQygdEPvfua0DJDUcIlQlJmSopYUkwpDodwA52kNyeYrXVcZnZblvnlVoc2Y7ujL3YdX5rnOH9WNIiNHjir642lQ3FNb0mKk9T4cJX4szsZ3NKvYz/8GvoP+ULcs6lOtYU5dLHjPvSaYKs6EMlZDf0fGglkocWdb3PoHyXhr9d55EAoAAAAAElFTkSuQmCC",
     "birlestir": "iVBORw0KGgoAAAANSUhEUgAAAEEAAAAYCAIAAAAqFActAAAEIElEQVR4nO2XXUwcVRTHz8zszOzMsLuwfOzCAltaJYtraRsKptTF2qqR+gUPYlJ9sembxjRRY2xSkyaaqDExNvENX1oT7QfqS6XiWjCtKzECfsEWlG+WtfsB7DKzOx935vpA1S0GFwpFavi93XvPOXP+5957coc4VtwNtznkf53AGrCpYWOwqWFjsKlhY7CkBrJUZTyI8SDag3RBQayishIAeI9yW49Q/7Tf84b1wPs2w5m6iSQQq1S/zJe0EDfhCwCmpRZ8LxZsr3cAAMZYSaPQaOKLE78b41Df7EwmxJHW6CJ7hoeq2sIOZnKZSQPA3uP5g11zscs66dQeeNo9+Eto+mxyLTUAAGOmOs4ECYIocPENB6sSM1LgJbXr3IgsKwBmxCoG1gzQbR5eieDM/BCWCaByvdz8AFqYJGQKAEgOUFoHAAMj90HL3kfLxgditJ2U40b76WB0XAIQEKvoWMNg5Hp5aUinJHZVGgBgojc102mybder60TOSgFA3cOlKUmebI03vufMczKphLH1rry+wBgYf3v5jrmqGwpyrGxyLt3jD/e+K1Yezqltsuc7BFVBkdD8dxdCjYfL8/Jzmp/34ufg5DPd9Y+4R4eil86nWk6Vp9MyL3CuLTZ/28DAm1klZNPg3VdI3E/anZyu6yM/zgGwBEEYoAMAALbZWROtfOv/LRGVi8vMCy7bWnJ8TWW9geHg5bndjSX3PlE2HOiveSwPKO2z1r78EsG5RYgE0z2d445S65cfDQKAFsOUiQS4vpl2B5cS5e6vorPTCgC/Kg2smancnQsAFisfC4tYXrytOVb+7FsDcT8NAMV/Fqx8JweAxRjhriqMjmm76q2lNayqIpfLWuFx9LeLPSdmDZYmG80AIMbRVBtBMkxmWIuNO330qjHGAVBZapxVgyKrn77za/SSUeijn3rNU/d40dgHkUyDdEqJdhuLWhtvNWGMK2tsC8ORwWmSho6TU74j+TsbinfdR/xwJeR/5YY4BqDMoTQvozF6+V0/u06KYGYDoMoGa15WWGlOoxlT54ehiU+0vyZJmbnwzYx137U9h4pq97u/bwjd+InllHtJ/s2ZIIi6JhfRBJY81n1nQdfnPy8nYtCfrLpHfOjZitG6pIkmHW7hzKtXn3y9PDw6n04YgiCkU0psKJWs0CiK3HHAcbePvPj28K3SMD0RLyxlAEBTtYvn+r4+PstBLkI6Nq5fvsSMlGkfjyQB4FqX2l40uuPB3PIqXlP18GRMjhjRcLLMI9gLLOGpGf/5fgjzg6ekK9VDrjssKVFBhiYm5YUgGGNNQ7ASiPX5j9Ox5n2Br292RqeltkMhiqBXeX4yWbf3EuHcxg//lCx2WxRDym6+EtasGFnBJKJY1PFxkCWzt/wVsU5n6Zbyv35730b8Afz/teQ6vtXNAAAAAElFTkSuQmCC",
     "tamam": "iVBORw0KGgoAAAANSUhEUgAAADIAAAAWCAIAAAANYFjGAAAC2klEQVR4nO2WX0hTURzHv3c67506zZX/0Zy6Ev/M+SfNKYb9xTJSyx6TUtxDImUPPgQR9FCQ0Uv0oogP9lIExUDKyqdEqB4kdbNpbma4zanZNr3e7d57ehBG+Yc2CPNhn6dzzu98Dx/OOXAORffFYPch+d8CWxPUCoSgViAEtQIhdEP/aVZvyp6UDYOdww+eU/07pQRs1lr1sNZFKwB1mnrUMkpAADg4B5idtNqk1TZxA4Cazu5V9nA81/KlFQAjhN1NvFUQr4lmojkv9/H7pzuz907Jj+pydEPmoSMZlXQoPb0wPeX6WplSKZMy5gWLbrwVgC7xSnmCNi4yDoDBZmyf7HCGrb4t1JvspvRYZYwsZt7l0Jv1dapahUzhcDm6jN0vhQH4f7di6Vie5T/PjIqCWJ9fVyWtCKVCs5IONhRcsC7YFn8u1hTUXMxtsC/Y5n/M1xScuZ18E0CIGCKXyMdnDXNL1vriumv7rgJQhMeUZ2jZFXZmfqY0s6RZ3cStcBa7pUhZ1JjRuPVubUe7qaOMKT4gVznmHPnp+emydBtsAMYsYzpTa1VkhVqpNswYWkytxYwmd39uQkQ8gMf2rneOwWJFIcPKStdKkiOS4QQA94q7caQZUmow4RURyKWRJkip13H6vRGKALQY0L2HurOTst2rbi/v/b20zC4DIISIRHSuOQF4iEck4nr1Uc7DMuVhgRdYjqWltC/lWnNBSgEgIL62LwU/D/F6ZptWpe17/6S6v2Zg+s0fNWrbVIOi9njWsWHj8Fn9ufsfOr2Cd9upm/DvEAkoioqKiLqsbKzYX+7/6gAYmjmfWleWpJWFyf6BFi/wvnaXuScvPu90XjUv8EMTQ5HSyPVxlmN9czgPtyH7bOnFSeMJTapGk6YxfjNOzk36r0X58w2M8oQDUBHllMdMaFBeEAlxylh/UhIvJREpXipQoIhInOF/SQWgtfPs0jcxqBUIvwDeThy4rApCTAAAAABJRU5ErkJggg==",
-    "normal": "iVBORw0KGgoAAAANSUhEUgAAADoAAAAvCAIAAAA9wk5XAAABQElEQVR4nO2XMQ6CMBSGH8aZhJ04uuisN/AeejAO4g3YmRwNOwkncGhsGiJN2/9/wSb9B4Khhc+XvvJRnS53ySe7rQHiUnA1U3A1U3A1U3A1kxnunnu7oe/s+fn64N5cRCqWM7igbiz00Hf4H+AshjVWe8kzICoEXIuyVjwWq2zSavM0Js8l4Lqr8+eAw/FmzxFWYVXX00OG1RxBViHuDCIyT+P79bQ/3aIuUjdt2iOY+27dtB5EM+AvFoONp2zmUnJdTchvNfkCuVVcICLEfFwTsIpryUxxCq5mMsONbjXEaHEbjnirIUbLsuHQxYAYLdGGg3ARo+XasEqrIWLgnxuEixgt14ZDq4sYLdGG43wXMVqKDcftu4jRUmw4utUQo8VtOP3jx2O0enPTfRcx2uS5mSlOwdVMwdVMwdVMZrgf516WVpZM0DUAAAAASUVORK5CYII=",
 }
 SABLON = {k: cv2.imdecode(np.frombuffer(base64.b64decode(v), np.uint8), cv2.IMREAD_COLOR) for k, v in SABLON_B64.items()}
 # 100% ölçekte "Çiftleştir" yazısının ortasına göre konumlar
@@ -137,7 +136,6 @@ SOL_KUTU = (-95, -311)
 SAG_KUTU = (95, -311)
 KALP_ALAN = (-48, -76, 47, -60)       # x1, y1, x2, y2
 OK_KART = (40, 39)                   # yeşil okun sol üstünden kartın ortasına
-SEZON_NORMAL = (-91, 149)           # tür seçme penceresinde "Normal Balık"tan ilk sezonluk balığa
 YERLESTIR_CIFT = 125                 # sonuç ekranında Yerleştir'in ortasından Çiftleştir'e
 
 
@@ -382,10 +380,6 @@ class Bot:
             g = ekran()
             tm = self.goz.bul(g, "tamam", 0.8, 1)
             if tm:
-                if int(self.ayar.get("birlestir", 0)) == 2:
-                    n = self.goz.bul(g, "normal", 0.75, 1)
-                    if n:
-                        self.tikla(n[0][0] + self.goz.o(SEZON_NORMAL[0]), n[0][1] + self.goz.o(SEZON_NORMAL[1]))
                 self.tikla(tm[0][0], tm[0][1], bekle=2.0)
             self.log("Birleştirildi: 10 balık → 1 balık")
             for _ in range(3):                              # sonuç / bilgi pencereleri
@@ -569,7 +563,7 @@ class Pencere:
         for i, m in enumerate(SONUC):
             ttk.Radiobutton(d, text=m, variable=self.sonuc, value=i, command=self._kaydet).pack(anchor="w")
         ttk.Label(d, text="Hakkı biten 10 balığı birleştir", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(10, 2))
-        self.bir = tk.IntVar(value=int(bot.ayar.get("birlestir", 0)))
+        self.bir = tk.IntVar(value=min(1, int(bot.ayar.get("birlestir", 0))))
         for i, m in enumerate(BIRLESTIR):
             ttk.Radiobutton(d, text=m, variable=self.bir, value=i, command=self._kaydet).pack(anchor="w")
         s = ttk.Frame(d)
