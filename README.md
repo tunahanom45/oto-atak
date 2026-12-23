@@ -11,4 +11,4 @@ Kısayollar: **F7** başlat/durdur · **F6** rota kaydı · **F5** tanı kaydı 
 
 ## PC Fish Yardımcısı (ayrı uygulama)
 `pcfish/` klasöründe, Oto Atak'tan bağımsız. İndir: `pcfish/PcFish.zip` → bir klasöre çıkar → `PcFish_Baslat.bat`.
-İlk açılışta masaüstüne "PC Fish" kısayolu koyar, kendini `pcfish/surum.json` ile günceller.
+İlk açılışta masaüstüne "PC Fish" kısayolu koyar, kendini `pcfish/surum.json` ile günceller. Ayar gerekmez: oyunun düğmelerini ekrandan tanır.

@@ -27,7 +27,7 @@ if not exist "%~dp0kisayol_tamam.txt" (
   powershell -NoProfile -ExecutionPolicy Bypass -Command "$w=New-Object -ComObject WScript.Shell; $s=$w.CreateShortcut([Environment]::GetFolderPath('Desktop')+'\PC Fish.lnk'); $s.TargetPath='%~f0'; $s.WorkingDirectory='%~dp0'; $s.WindowStyle=7; $s.Save()" >nul 2>nul
   echo ok> "%~dp0kisayol_tamam.txt"
 )
-%PY% -m pip install --quiet --disable-pip-version-check pynput pillow
+%PY% -m pip install --quiet --disable-pip-version-check pynput pillow numpy opencv-python
 if defined PYW (
   start "" %PYW% pc_fish.py
 ) else (

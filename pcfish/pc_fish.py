@@ -1,10 +1,10 @@
 """PC Fish Yardımcısı — PC FISH: Taskbar Aquarium için oto çiftleştirme.
 
-Ekrandaki renklere bakıp fareyle tıklar (oyunun dosyalarına dokunmaz).
-Yalnızca sen bilgisayarın başındayken çalışır: belirlenen süre boyunca fare/klavyeye
-dokunmazsan kendiliğinden durur.
-Kısayollar: Ctrl+F6 = ayar noktası kaydet, Ctrl+F8 = başlat/durdur.
+Ekranı okuyup (oyunun düğmelerini görüntüden tanıyarak) fareyle tıklar; ayar gerekmez.
+Oyunun dosyalarına dokunmaz. Yalnızca sen bilgisayarın başındayken çalışır: belirlenen süre
+boyunca fare/klavyeye dokunmazsan kendiliğinden durur. Kısayol: Ctrl+F8 = başlat/durdur.
 """
+import base64
 import hashlib
 import json
 import os
@@ -14,7 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-SURUM = "1.1.0"
+SURUM = "1.2.0"
 DOSYA_ADI = "pc_fish.py"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/pcfish/"
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/pcfish/"
@@ -32,7 +32,9 @@ if WIN:
         except Exception:
             pass
 
-from PIL import ImageGrab          # noqa: E402
+import cv2                          # noqa: E402
+import numpy as np                  # noqa: E402
+from PIL import ImageGrab           # noqa: E402
 from pynput import keyboard, mouse  # noqa: E402
 
 
@@ -77,22 +79,13 @@ def kendini_guncelle() -> bool:
 
 
 # ---------------------------------------------------------------- ayarlar
-ADIMLAR = [
-    ("sol", "Çiftleştirme penceresinde SOL + kutusunun ortası"),
-    ("sag", "SAĞ + kutusunun ortası"),
-    ("cift", "Çiftleştir düğmesi"),
-    ("kalp", "Kalp çubuğundaki EN SOLDAKİ kalbin ortası"),
-    ("k1", "Şimdi SOL + kutusuna kendin tıkla, liste açılsın. 1. balık kartının SOL ÜST köşesi"),
-    ("k5", "2. satır 2. sütundaki kartın SOL ÜST köşesi"),
-    ("ok", "Herhangi bir YEŞİL OKUN tam ortası (rengi alınır)"),
-    ("kapat", "Balık listesinin kırmızı X düğmesi"),
-]
 MODLAR = ["Sıradaki ilk iki balık", "Aynı tür (yıldız yükselt)", "Farklı tür (yeni balık dene)"]
-VARSAYILAN = {"noktalar": {}, "mod": 0, "bosta_dk": 5, "sutun": 3, "satir": 4, "tolerans": 35}
+SONUC = ["Çiftleştir'e bas (devam et)", "Yerleştir'e bas (akvaryuma koy)"]
+VARSAYILAN = {"mod": 0, "sonuc": 0, "bosta_dk": 5, "olcek": None}
 
 
 def ayar_yukle():
-    a = json.loads(json.dumps(VARSAYILAN))
+    a = dict(VARSAYILAN)
     try:
         with open(AYAR_DOSYA, encoding="utf-8") as f:
             a.update(json.load(f))
@@ -110,77 +103,117 @@ def ayar_kaydet(a):
         pass
 
 
-# ---------------------------------------------------------------- ekran
+# ---------------------------------------------------------------- ekran okuma
+# Oyunun düğmelerinden kesilmiş küçük resimler (100% ölçekte). Ölçek ilk bulmada otomatik ayarlanır.
+SABLON_B64 = {
+    "cift": "iVBORw0KGgoAAAANSUhEUgAAAFoAAAAZCAIAAAA+Bq6XAAAEvUlEQVR4nO2YW2wUVRjHv3PmPrvddm+UUtoCLZeyNoSoKb0A2wiEYqzRKEZJ1Dd45MGYGJ988NUHNSQGEx8gRhTUtAEM0JZbQbBuIaVyaepaLt3ubruX2dndmZ05c3xYWNmECGGaYMz+nk7OfOd/zvfPOeebGTT7zm6o8AD8rBfw36JiRxkVO8qo2FFGxY4yKnaUwdocn7esYoOp9WJ3tZVWzEgcAQjBDlPNktFxABA3t6M1KymA/scNcSRUGkt3vUYR4IM/Pd28wo6ewqWQmMzYTOFh7NoBANxzq4StQbGxAfM8Kej5SDT1xf6abT3ZZIqMjjP1tc6+Hal4PJ9OK7F4fW/QSCvk/CgAyF6PIQpPuD/zloU91czG9kL/CUSBXx/w73w9zLHiwKD9FErYtQN7qx1v9FmSeOf0GRSfZ3we5PVyeX3u2Aktl3MCMCsaRa9H+f4I/nVMZrCw6y3lt98FgaO6URLJW0QjRHTIWJasRBoADItImAEAYLBpmBghg1rO59uEjhczR09JDFO4MhH+7gdt5LILIG8RnRAAkPxeK5GW8NPfAHbt4INdjqamyQPfykMXABAAUKAIUM3mbi2tMG630NnOcFxd38uZ7g6BYV3LmrAgQHfnzKEj8j8yyP3em2JgLRYELRZXfzkFoWtsb5B/YT1XU1NQVe32HS4Wl7s6uGpX3acfa4mEcbi/urszZhgwfMn1yYfzoyHvujbW7b6zb78UnnlmduD6OiU6S4fvewEA6EHDpJTMxpWLl1zNK6KDw5l8XkC4allT9PwFK5E0w7dhU1cxUnxlizu4aar/KI5Ea7b2iNtfyoSuyZu7I7cmjaHTvN+vGwY3+WfG55VWr4wPHAcAJ4Dk99H7UyJXYG1iNkonrkMkbicdu3YgnjP1AkssKO7tcujEZJXXDQA0kxUuhhytLcV+cSQkPhTGtCxP3ptxAaC6WjI55drYNVe/yNB1d8NSLRpDQyNcSjEBmO4NAEDPXZYwC80ND0+kmwb56oDAsBwA2DgsdgstyWuCQ4aaqsdG8swj/HrwTAAAFGiFQCu0rEhHIpRhkj8OaMmUp3eb86O90Nvz7+JWRhWYBSgLdiXI3Znqjg3zGzfA0aGnF8lmGVeV8vl+rOaKPRwxxbsxc2zi7urlrr5eubN9duCk0+ZanwC7dpgnz8YDa2p7t2Ya6mlaYZwOSxD0L795ZDCJzxNNc65qwbtc6o1bpX796rhvzWqy533r3gwWRaZ20dxn+7i9u1F4mtcLkiipuRyxLEvNOjyeqnd3crJkDJ61ufJHYvew0Jymfn1wbnQM/D6+LUD8PjWVAgBqklJM9MbNYsNKKvPDZyjDGksWa6YJCCghAEDPjc4e/tkwDGheZvg8iakprBW0tIJbVzm3BJNKeq7/mJPnzeNDsdAYblya41gASIb/Ksqa+bzNLEogm79/Sm+lzg/2UFnOnBzGF0MAyE7xBwDDsixK+bdf5da1qVeu4kMDCBBnT/NJWJgJ+PVr9es3MbGMxYtKFdcmGCGLUhKepvVLNNNcEM3HsgC3MQBQljUaG3LT04UTp4UFUQQAAE3gjayaGxz2sQuzzsdi97D8z6h84JdRsaOMih1lVOwo429k5/Wxva6IYgAAAABJRU5ErkJggg==",
+    "ok": "iVBORw0KGgoAAAANSUhEUgAAABMAAAATCAIAAAD9MqGbAAAAiElEQVR4nGPk0oxhQAWMjIwMRAAmYhRhBSzInG9l1whq4O7WRreTGG0MDAxfS6+i6CRSG7JmKvkTGfxPOAtnMy4wxlRAvp0DoRPdn8jewxRE9jC6nVgDA6sUFtdi1YwpiN2faOpIixW4alzux5kS8OhBsZOrSwuPIjQAyS4I1xKpGZ7LGMkuEwBDkB/0tiaWDwAAAABJRU5ErkJggg==",
+    "x": "iVBORw0KGgoAAAANSUhEUgAAABkAAAAZCAIAAABLixI0AAABZElEQVR4nKWVsU7DMBCGzwkeyBaaASmCKjwCE0isZUCMSAiJR+jEs/QRsvAGlbIiNa8AS5RKqB1SecviFDE4tY19Ngn8ymD5cl8ud79scnz5BAeFIW0372CKWDtKR5NMreWKN1VHAk8aqm5XSWIgQWMpCNER9f2XSwH8uyihblfhdc1YLRZFPB0eQpo9Y+s8jZYPF3kayUwJytNo+XJrh3CWULPaJteneo4AJY83zesbmuLqvYZbbZ8/awDQQSXjQ1kl41cx1XEA4AfhrCI+B7YGAImzQYuW273H6yriKbBa4oaAwNF7InCLlusgIRcIZfWOR6d2f3eGusFTl3P8tlF+YRmgknHx6Lh5RG2c019Gs8WmPllbPn+ZUztMdoS/JA5+Tk0axSXUqyrHGL8nBABEnPfiCCMk2O+/PF/2FTXJRh/wHvUsmmT+9/wSd4fqF02yMKTt5uMPlH5txMITFSMjL5BvcWvSBWx7noYAAAAASUVORK5CYII=",
+    "yerlestir": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAZCAIAAABIPBwcAAAEhklEQVR4nO2Ya0xTZxjHn9N7T+EA0nJpKXILci1hMGasXBwyMBMyvESQDLO4T7tkm1swi5mZ2SYbm2xOjZHgggjidHP7oMZsK8IkZIIEhsC4FAmXMmAIlJ6enta27z4c0tAPxpacSkj6Sz/0ffP8n/d9/nmf95wWEzYEgBfX4Kz3BjYSXrPcwGuWG3jNcgOvWW7gNcsN2DcrFSVkgIqw4I5PBqiS7DGuaOtizl+JrV3buoQFr5KfOCgsXpvcFdg367Dyjca8y8fkFczwA+U7jXmX3w97zxUtISCSgpNcXIiw4Aqr7Fz4N+m2JMKCZ0u2HcooL5IXrnHfLsC+WZ+PVS6Si1lRmVzEAYAdyhzSSJ4e+Z6w4AQpTrFvUWNpzIkDAMKCE5SYIMVZkBHyZJMjCROsMMuysZccJxSsCKwo0EaABYEFISsqke0rSi5UYmHBXGmrsf1SW/3P2hsrcqOYMIoZOVul8dhK5IBC9N1HLW+qDx8LO2rimhKViU33msb5OgCoffG8Sq7icXlTj6fq+urqzNeuptcjG/CF/Chp5K3u26vzfJ1cqY7Yhgvxef38zaFb382cO66oKIjMD/YLJk3kxMJk52Tn/pR9EpGkMu8kbaFLW8p2JRUECAOu627e3v7r+Ny4MihcESC/0FpTRZ9hpTSPXPAnJ6sGJgYyo7bnhGdrJ7WfPDoBAN/GV6mj1Xd67tS2XyRERHl8ORMc5CsT2Piah5oJ/YQjwxHlu8Uprz0Y7jrTcpakyT0JxUoUujv6VYqkLrb+0DLQurS01L/Q/9fofaPJeKWj6UbPLwAgEUkArWSIkEUYDeQfvRqdScdWXeyfLABAAJqx5rcz3wIMajQ1SIQBQJx0y9j0GBfnKXDF8H/DqWGpTLC/j39Fy9EuTi8AqEHNTKoCVYvLiwYwRMmiBub/KYk4kOeXa35iDg0MVeqV13TXm03thA0v4BUAQO9Sb7PtnoIbvHoPOB/f23GAEtIAAAJ26vKIWQBQ/e+ZXN3LfOB/NV0NAgwAxHyxHbOnh6QxAQvLC8wXA2Xosv8NHGy1HOeLEULp8pXgkckRPia40F1TGluyK7FgZ1xu8+Ddj4Y+dlrS7jTSU/oVp9jDU2YBAGBOKxhoA87Di/7cY8YsK1Oip0r1tF4oEJ56UP2bqdmRbZlLNfT8tL+/sDzh9R2xOTF9EU4az78yetIsZzqmOg9tLW/cWq8z6HyFvv4i/53dT33Mt023pYWnfZhxJH82XyLAIzdF5mt2t2X+PjQ3RFqNEonEZDYN06Pz1Lyfj19pXEkZ7+Dxvk89XYIHzUIIWe1Wx/CziS+RDaXL0xKk8ZSZGpweZOZpi1OzkCYSAC49bpLc98lWZr0gT6VoSqsbBYDZpbnkoOQQaYh2Snu190cOzqmeOh3bExsji2GaemZhhkliR849yRLYRvrzz4pObf7ilei84dmRvQ/LgAPAw56tYo8N9ttQKg7sm+3fHBCOaPTsaLZ5fncWK/DtfMwKDZ2NmOi5nimGDdWG680Ga8P1xWuWG3jNcgOvWW7wP1ZnsDCnSUDrAAAAAElFTkSuQmCC",
+    "kapat": "iVBORw0KGgoAAAANSUhEUgAAADwAAAAYCAIAAAApowkFAAADZklEQVR4nO2XbWgTdxzHv/eQ5O52Z9amjUkbnLMRC2ZiafdubA4Ktb7ZhFEYTgdFqMqGm3vSd1Vxc9htjLFNO/eg20TbCRPBjqLODTY2IlLpC4U66KSStE22xNzlkrv/w15k9t3GZTYdhX5eHX++d78PP373v/8JvG0dFhvi/y3wX1iSXiiWpBeKRSkte8wV60OCqvJUqsgYgAeamwHwVEpjtIZ2/4DXTpPX95L3P7A1TRNFfctW/vGxXN9OAn4/tYuiVHr2ubt9u4qiVBQl7zd67TQAKggAhMcep08/lZ+clA7ud0Upx0FEQVge5ak74GgAnytPIhGZMczMcEAAOGAzJkSjsG2eywHQAPfRDosjaBgol1Gy518agBBtor29VsHEe+8alNo+n/zmYXnlQ6KqUdN0v7+MwaO8dzvr7MTNm772dkpI+do19dBBAHjtjUAiIQWDzHWd8XHlQD878o7/kXWGbfMvTuZ//kk78nZNpP27X3JU1RkYCP0+CQCUuoyZly5LszPKxm7+xAYMHuWAEY+nMxl69ht55cMNmzZlbt82vjxB0qm74OLEhG9Na7CrK//LRlxNqtGomUrxZJJlM941qtg9/IZOI8v9uq6Fw3OLyvFPQvm80dQkp9OyplYWqeuSH3+oO3li2WfHS7OzvLUVgO/rrxpv/RaMRFS7KAcCpK5OP3O6kn9w6HT9pYveTarotFMwrQ8/0nfswObN/OKo4LryMz28p6dULjuZDCdEu5ekriuZJgA+Pc1tG0oAzTHW388aw4WpKTiO9i9lPFDdPq0kf2Wjo3o8bu15FQDt6HDAy6+8bOx+US+V5mKSogj1IQBCS1zSdWpa6OpS1yb+PHXKeGFn8Gry/pyrnGkAgc8/tVpa9Cc3FCcmYFmqsYxvfZ4pAb5q1VxGAPydnSTcKK5Y4dM0Nj7OXIc6jrp+PY/FeFsbI6SSZJalxmJk7z7iuNqA1xexik47uVzlQhk85qSnhe5uOjxUGBujiUQhFDKHh+ypO5UAsW1644bb3lFqaJw+fz44fEY8921+5AIPh4urV2evXMlfH/tbeuSC80fWbolbjHk3Eeb9J8Dc3uffti17+C3tuxEO+AEA8/vhrHo8vOOr2ZNrcGCiNJtM4t7U1oL5H48FYFEeTZekF4q/AOmKcY7oo8VVAAAAAElFTkSuQmCC",
+}
+SABLON = {k: cv2.imdecode(np.frombuffer(base64.b64decode(v), np.uint8), cv2.IMREAD_COLOR) for k, v in SABLON_B64.items()}
+# 100% ölçekte "Çiftleştir" yazısının ortasına göre konumlar
+SOL_KUTU = (-95, -311)
+SAG_KUTU = (95, -311)
+KALP_ALAN = (-48, -76, 47, -60)       # x1, y1, x2, y2
+OK_KART = (40, 39)                   # yeşil okun sol üstünden kartın ortasına
+YERLESTIR_CIFT = 125                 # sonuç ekranında Yerleştir'in ortasından Çiftleştir'e
+
+
 def ekran():
-    """Bütün ekranların görüntüsü ve sol üst köşesinin koordinatı."""
+    """Bütün ekranların görüntüsü (BGR) ve sol üst köşesinin koordinatı."""
     ox = oy = 0
     if WIN:
         ox = ctypes.windll.user32.GetSystemMetrics(76)
         oy = ctypes.windll.user32.GetSystemMetrics(77)
-        return ImageGrab.grab(all_screens=True).convert("RGB"), ox, oy
-    return ImageGrab.grab().convert("RGB"), ox, oy
+        img = ImageGrab.grab(all_screens=True)
+    else:
+        img = ImageGrab.grab()
+    return cv2.cvtColor(np.asarray(img.convert("RGB")), cv2.COLOR_RGB2BGR), ox, oy
 
 
-def piksel(goruntu, x, y):
-    img, ox, oy = goruntu
-    x, y = x - ox, y - oy
-    if 0 <= x < img.width and 0 <= y < img.height:
-        return img.getpixel((x, y))
-    return (0, 0, 0)
+class Goz:
+    def __init__(self, olcek=None):
+        self.olcek = olcek
+        self._cache = {}
 
+    def sablon(self, ad):
+        k = (ad, self.olcek)
+        if k not in self._cache:
+            s = SABLON[ad]
+            if abs(self.olcek - 1) > 0.01:
+                s = cv2.resize(s, None, fx=self.olcek, fy=self.olcek,
+                               interpolation=cv2.INTER_AREA if self.olcek < 1 else cv2.INTER_NEAREST)
+            self._cache[k] = s
+        return self._cache[k]
 
-def renk_yakin(a, b, tol):
-    return all(abs(int(p) - int(q)) <= tol for p, q in zip(a, b))
+    def olcek_bul(self, g):
+        """Çiftleştir ya da Yerleştir düğmesini farklı boyutlarda arayıp oyunun ölçeğini bulur."""
+        img = g[0]
+        en_iyi = (0, None)
+        for ad in ("cift", "yerlestir", "kapat"):
+            for o in np.arange(0.5, 2.51, 0.05):
+                s = SABLON[ad]
+                s = cv2.resize(s, None, fx=o, fy=o, interpolation=cv2.INTER_AREA if o < 1 else cv2.INTER_NEAREST)
+                if s.shape[0] >= img.shape[0] or s.shape[1] >= img.shape[1]:
+                    continue
+                v = cv2.minMaxLoc(cv2.matchTemplate(img, s, cv2.TM_CCOEFF_NORMED))[1]
+                if v > en_iyi[0]:
+                    en_iyi = (v, round(float(o), 2))
+        if en_iyi[0] >= 0.75:
+            self.olcek = en_iyi[1]
+            self._cache = {}
+            return True
+        return False
+
+    def bul(self, g, ad, esik=0.8, en_fazla=20):
+        """Şablonun ekrandaki yerleri: [(orta_x, orta_y, sol_ust_x, sol_ust_y, benzerlik)], ekran koordinatıyla."""
+        img, ox, oy = g
+        s = self.sablon(ad)
+        h, w = s.shape[:2]
+        sonuc = cv2.matchTemplate(img, s, cv2.TM_CCOEFF_NORMED)
+        ys, xs = np.where(sonuc >= esik)
+        adaylar = sorted(zip(sonuc[ys, xs], xs, ys), reverse=True)
+        secilen = []
+        for v, x, y in adaylar:
+            if all(abs(x - a[2] + ox) > w // 2 or abs(y - a[3] + oy) > h // 2 for a in secilen):
+                secilen.append((int(x + w // 2 + ox), int(y + h // 2 + oy), int(x + ox), int(y + oy), float(v)))
+                if len(secilen) >= en_fazla:
+                    break
+        return secilen
+
+    def o(self, d):
+        return int(round(d * self.olcek))
 
 
 # ---------------------------------------------------------------- bot
 class Bot:
     def __init__(self):
         self.ayar = ayar_yukle()
+        self.goz = Goz(self.ayar.get("olcek"))
         self.fare = mouse.Controller()
         self.calisiyor = False
         self.sayac = 0
-        self.son_hareket = time.monotonic()   # kullanıcının son fare/klavye hareketi
-        self._biz_bitis = 0.0                 # bizim tıklamalarımızı "kullanıcı" sanmamak için
-        self.ayar_adim = len(ADIMLAR) if self.ayar_tamam() else 0
+        self.son_hareket = time.monotonic()
+        self._biz_bitis = 0.0
         self.durum_metin = ""
         self.log_cb = lambda m: None
         self.durum_cb = lambda: None
-
-    def ayar_tamam(self):
-        return all(k in self.ayar["noktalar"] for k, _ in ADIMLAR)
+        self._son_durum = ""
 
     def log(self, m):
         self.log_cb(time.strftime("%H:%M:%S ") + m)
 
+    def durum(self, m):
+        self.durum_metin = m
+        if m != self._son_durum:
+            self._son_durum = m
+            self.durum_cb()
+
     def kullanici_hareketi(self, *_):
         if time.monotonic() > self._biz_bitis:
             self.son_hareket = time.monotonic()
-
-    # --- ayar
-    def nokta_kaydet(self):
-        if self.ayar_adim >= len(ADIMLAR):
-            self.log("Ayar zaten tamam. Baştan yapmak için 'Ayarı sıfırla'.")
-            return
-        x, y = (int(v) for v in self.fare.position)
-        anahtar, _ = ADIMLAR[self.ayar_adim]
-        r, g, b = piksel(ekran(), x, y)
-        self.ayar["noktalar"][anahtar] = [x, y, [r, g, b]]
-        self.ayar_adim += 1
-        ayar_kaydet(self.ayar)
-        self.log("Kaydedildi: %s (%d, %d)" % (anahtar, x, y))
-        self.durum_cb()
-
-    def ayar_sifirla(self):
-        self.durdur("ayar sıfırlandı")
-        self.ayar["noktalar"] = {}
-        self.ayar_adim = 0
-        ayar_kaydet(self.ayar)
-        self.durum_cb()
-
-    # --- yardımcılar
-    def N(self, k):
-        return self.ayar["noktalar"][k]
 
     def tikla(self, x, y, bekle=0.45):
         self._biz_bitis = time.monotonic() + bekle + 0.6
@@ -189,55 +222,68 @@ class Bot:
         self.fare.click(mouse.Button.left)
         time.sleep(bekle)
 
-    def kalp_var(self, g):
-        r, gr, _ = piksel(g, *self.N("kalp")[:2])
-        return r > 170 and gr < 140          # dolu kalp kırmızı, boş kalp mor
+    # --- ekran
+    def hazirla(self, g):
+        if self.goz.olcek is None or not any(self.goz.bul(g, a, 0.75, 1) for a in ("cift", "yerlestir", "kapat")):
+            if not self.goz.olcek_bul(g):
+                return False
+            if self.ayar.get("olcek") != self.goz.olcek:
+                self.ayar["olcek"] = self.goz.olcek
+                ayar_kaydet(self.ayar)
+                self.log("Oyun bulundu (ölçek %%%d)." % round(self.goz.olcek * 100))
+        return True
+
+    def kalp_var(self, g, cift):
+        img, ox, oy = g
+        x1, y1, x2, y2 = (cift[0] + self.goz.o(KALP_ALAN[0]) - ox, cift[1] + self.goz.o(KALP_ALAN[1]) - oy,
+                          cift[0] + self.goz.o(KALP_ALAN[2]) - ox, cift[1] + self.goz.o(KALP_ALAN[3]) - oy)
+        bolge = img[max(0, y1):max(0, y2), max(0, x1):max(0, x2)].astype(int)
+        if bolge.size == 0:
+            return True
+        b, gr, r = bolge[..., 0], bolge[..., 1], bolge[..., 2]
+        kirmizi = int(((r > 170) & (gr < 130) & (b < 140)).sum())
+        return kirmizi >= max(4, self.goz.o(10) ** 2 // 4)
 
     def kartlar(self, g):
         """Listede yeşil oklu (hazır) kartlar: [(orta_x, orta_y, küçük_resim)]."""
-        k1x, k1y = self.N("k1")[:2]
-        k5x, k5y = self.N("k5")[:2]
-        dx, dy = k5x - k1x, k5y - k1y
-        if dx < 10 or dy < 10:
-            return []
-        ok_renk = self.N("ok")[2]
-        tol = int(self.ayar.get("tolerans", 35))
         img, ox, oy = g
         sonuc = []
-        for r in range(int(self.ayar.get("satir", 4))):
-            for c in range(int(self.ayar.get("sutun", 3))):
-                x, y = k1x + c * dx, k1y + r * dy
-                bulundu = False
-                for yy in range(y, y + int(dy * 0.4), 2):
-                    for xx in range(x, x + int(dx * 0.4), 2):
-                        if renk_yakin(piksel(g, xx, yy), ok_renk, tol):
-                            bulundu = True
-                            break
-                    if bulundu:
-                        break
-                if bulundu:
-                    kutu = (x + int(dx * .25) - ox, y + int(dy * .25) - oy, x + int(dx * .7) - ox, y + int(dy * .6) - oy)
-                    kucuk = img.crop(kutu).resize((12, 8)).convert("L")
-                    sonuc.append((x + int(dx * 0.45), y + int(dy * 0.5), list(kucuk.getdata())))
+        for b in self.goz.bul(g, "ok", 0.82, 40):
+            if not self.ok_parlak(g, b):
+                continue                   # soluk ok = balık dinleniyor
+            x, y = b[2] + self.goz.o(OK_KART[0]), b[3] + self.goz.o(OK_KART[1])
+            r = self.goz.o(22)
+            parca = img[max(0, y - r - oy):y + r - oy, max(0, x - r - ox):x + r - ox]
+            kucuk = cv2.resize(cv2.cvtColor(parca, cv2.COLOR_BGR2GRAY), (12, 12)).astype(int).ravel() if parca.size else np.zeros(144, int)
+            sonuc.append((x, y, kucuk))
+        sonuc.sort(key=lambda k: (k[1] // max(1, self.goz.o(40)), k[0]))     # satır satır, soldan sağa
         return sonuc
 
-    @staticmethod
-    def fark(a, b):
-        return sum(abs(p - q) for p, q in zip(a, b)) / max(1, len(a))
+    def ok_parlak(self, g, b):
+        img, ox, oy = g
+        w = self.goz.o(19)
+        p = img[b[3] - oy:b[3] - oy + w, b[2] - ox:b[2] - ox + w].astype(int)
+        if p.size == 0:
+            return False
+        yesil = (p[..., 1] > 130) & (p[..., 2] < 110) & (p[..., 0] < 130)
+        return yesil.mean() > 0.25
 
-    def cift_sec(self, kartlar):
+    def listeyi_kapat(self, g, cift):
+        xs = [b for b in self.goz.bul(g, "x", 0.8, 5) if b[0] < cift[0]]
+        if xs:
+            x = min(xs, key=lambda b: abs(b[0] - cift[0]))
+            self.tikla(x[0], x[1])
+
+    def cift_sec(self, k):
         mod = int(self.ayar.get("mod", 0))
-        if mod == 0 or len(kartlar) == 2:
-            return kartlar[0], kartlar[1]
-        ciftler = [(self.fark(a[2], b[2]), a, b) for i, a in enumerate(kartlar) for b in kartlar[i + 1:]]
-        ciftler.sort(key=lambda t: t[0], reverse=(mod == 2))
-        return ciftler[0][1], ciftler[0][2]
+        if mod == 0 or len(k) == 2:
+            return k[0], k[1]
+        ciftler = [(float(np.abs(a[2] - b[2]).mean()), i, a, b) for i, a in enumerate(k) for b in k[i + 1:]]
+        ciftler.sort(key=lambda t: (t[0] if mod == 1 else -t[0], t[1]))
+        return ciftler[0][2], ciftler[0][3]
 
     # --- ana döngü
     def baslat(self):
-        if not self.ayar_tamam():
-            self.log("Önce ayarı bitir (Ctrl+F6 ile noktaları kaydet).")
-            return
         self.son_hareket = time.monotonic()
         self.calisiyor = True
         self.log("Oto çiftleştirme AÇIK.")
@@ -263,46 +309,85 @@ class Bot:
                 self.log("Hata: %r" % e)
                 time.sleep(5)
 
+    def tara(self):
+        """'Ekranı tara' düğmesi: neyi gördüğünü yazar."""
+        g = ekran()
+        if not self.hazirla(g):
+            self.log("Oyunun Çiftleştirme penceresi bulunamadı. Pencere açık ve üstte mi?")
+            return
+        c = self.goz.bul(g, "cift", 0.8, 3)
+        self.log("Ölçek %%%d · Çiftleştir: %d · Yerleştir: %d · Kapat: %d · yeşil ok: %d · X: %d" % (
+            round(self.goz.olcek * 100), len(c), len(self.goz.bul(g, "yerlestir", 0.8, 3)), len(self.goz.bul(g, "kapat", 0.82, 3)),
+            len(self.goz.bul(g, "ok", 0.82, 40)), len(self.goz.bul(g, "x", 0.8, 5))))
+        if c:
+            self.log("Kalp: " + ("var" if self.kalp_var(g, c[0]) else "yok"))
+
     def adim(self):
-        bosta = time.monotonic() - self.son_hareket
-        if bosta > float(self.ayar.get("bosta_dk", 5)) * 60:
+        if time.monotonic() - self.son_hareket > float(self.ayar.get("bosta_dk", 5)) * 60:
             self.durdur("başında değilsin")
             return
         g = ekran()
-        if not self.kalp_var(g):
-            self.durum_metin = "Kalp bekleniyor…"
-            self.durum_cb()
-            time.sleep(3)
+        if not self.hazirla(g):
+            self.durum("Oyun penceresi bulunamadı")
+            time.sleep(4)
             return
         eski = tuple(self.fare.position)
         try:
-            self.tikla(*self.N("sol")[:2], bekle=0.7)
-            k = self.kartlar(ekran())
+            # "Arkadaş Davet Et, Ücretsiz Kalp Kazan" gibi açılır pencereler → Kapat
+            kp = self.goz.bul(g, "kapat", 0.82, 1)
+            if kp:
+                self.tikla(kp[0][0], kp[0][1], bekle=0.8)
+                self.log("Açılır pencere kapatıldı.")
+                return
+            # sonuç ekranı ("Yeni bir balık keşfettiniz" / Yerleştir + Çiftleştir)
+            yer = self.goz.bul(g, "yerlestir", 0.8, 1)
+            if yer:
+                y = yer[0]
+                if int(self.ayar.get("sonuc", 0)) == 1:
+                    self.tikla(y[0], y[1], bekle=1.0)
+                else:
+                    self.tikla(y[0] + self.goz.o(YERLESTIR_CIFT), y[1], bekle=1.0)
+                return
+            c = self.goz.bul(g, "cift", 0.8, 3)
+            if not c:
+                self.durum("Çiftleştirme penceresi bulunamadı")
+                time.sleep(3)
+                return
+            cift = max(c, key=lambda b: b[4])
+            if any(self.ok_parlak(g, b) for b in self.goz.bul(g, "ok", 0.82, 40)):     # liste açık kalmış
+                self.listeyi_kapat(g, cift)
+                return
+            if not self.kalp_var(g, cift):
+                self.durum("Kalp bekleniyor…")
+                time.sleep(3)
+                return
+            sol = (cift[0] + self.goz.o(SOL_KUTU[0]), cift[1] + self.goz.o(SOL_KUTU[1]))
+            sag = (cift[0] + self.goz.o(SAG_KUTU[0]), cift[1] + self.goz.o(SAG_KUTU[1]))
+            self.tikla(*sol, bekle=0.8)
+            g = ekran()
+            k = self.kartlar(g)
             if len(k) < 2:
-                self.tikla(*self.N("kapat")[:2])
-                self.durum_metin = "Hazır balık yok, bekleniyor…"
-                self.durum_cb()
+                self.listeyi_kapat(g, cift)
+                self.durum("Hazır balık yok, bekleniyor…")
                 time.sleep(10)
                 return
             a, b = self.cift_sec(k)
             self.tikla(a[0], a[1])
-            self.tikla(*self.N("sag")[:2], bekle=0.7)
+            self.tikla(*sag, bekle=0.8)
             k2 = self.kartlar(ekran())
-            # ikinci seçimde aynı kartı değil, eşini seç (yeri değiştiyse en benzer/uygun olanı)
-            aday = [c for c in k2 if (c[0], c[1]) == (b[0], b[1])] or \
-                   [c for c in k2 if (c[0], c[1]) != (a[0], a[1])]
+            yakin = self.goz.o(15)
+            aday = [x for x in k2 if abs(x[0] - b[0]) <= yakin and abs(x[1] - b[1]) <= yakin] or \
+                   [x for x in k2 if abs(x[0] - a[0]) > yakin or abs(x[1] - a[1]) > yakin]
             if not aday:
-                self.tikla(*self.N("kapat")[:2])
-                self.durum_metin = "İkinci balık bulunamadı"
-                self.durum_cb()
+                self.listeyi_kapat(ekran(), cift)
+                self.durum("İkinci balık bulunamadı")
                 time.sleep(10)
                 return
             self.tikla(aday[0][0], aday[0][1])
-            self.tikla(*self.N("cift")[:2], bekle=1.2)
+            self.tikla(cift[0], cift[1], bekle=1.5)
             self.sayac += 1
-            self.durum_metin = "Çiftleştirildi: %d" % self.sayac
             self.log("Çiftleştirildi (%d)" % self.sayac)
-            self.durum_cb()
+            self.durum("Çiftleştirildi: %d" % self.sayac)
         finally:
             self._biz_bitis = time.monotonic() + 0.4
             self.fare.position = eski
@@ -323,23 +408,27 @@ class Pencere:
         ust.pack(fill="x")
         self.btn = ttk.Button(ust, text="Başlat (Ctrl+F8)", command=bot.degistir)
         self.btn.pack(side="left")
-        ttk.Button(ust, text="Ayarı sıfırla", command=bot.ayar_sifirla).pack(side="left", padx=6)
+        ttk.Button(ust, text="Ekranı tara", command=lambda: threading.Thread(target=bot.tara, daemon=True).start()
+                   ).pack(side="left", padx=6)
 
         ttk.Label(d, text="Eşleştirme", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(10, 2))
         self.mod = tk.IntVar(value=int(bot.ayar.get("mod", 0)))
         for i, m in enumerate(MODLAR):
             ttk.Radiobutton(d, text=m, variable=self.mod, value=i, command=self._kaydet).pack(anchor="w")
+        ttk.Label(d, text="Yeni balık çıkınca", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(10, 2))
+        self.sonuc = tk.IntVar(value=int(bot.ayar.get("sonuc", 0)))
+        for i, m in enumerate(SONUC):
+            ttk.Radiobutton(d, text=m, variable=self.sonuc, value=i, command=self._kaydet).pack(anchor="w")
         s = ttk.Frame(d)
         s.pack(fill="x", pady=(8, 0))
         ttk.Label(s, text="Dokunmazsam dur (dakika)").pack(side="left")
         self.bosta = tk.StringVar(value=str(bot.ayar.get("bosta_dk", 5)))
-        e = ttk.Entry(s, textvariable=self.bosta, width=5)
+        e = ttk.Entry(s, textvariable=self.bosta, width=6)
         e.pack(side="left", padx=6)
         e.bind("<FocusOut>", lambda _e: self._kaydet())
-
-        ttk.Label(d, text="Ayar adımı", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(10, 2))
-        self.adim = tk.Label(d, wraplength=330, justify="left", font=("Segoe UI", 10), fg="#1d4e89")
-        self.adim.pack(anchor="w")
+        e.bind("<Return>", lambda _e: self._kaydet())
+        ttk.Label(d, text="Oyunda Çiftleştirme penceresini açık bırak, başka pencere üstüne gelmesin.",
+                  wraplength=330, foreground="#1d4e89").pack(anchor="w", pady=(8, 0))
         self.kutu = tk.Text(d, height=9, width=46, wrap="word", font=("Segoe UI", 9), state="disabled")
         self.kutu.pack(fill="both", expand=True, pady=(10, 0))
         bot.log_cb = lambda m: k.after(0, self._yaz, m)
@@ -348,12 +437,14 @@ class Pencere:
         self.guncelle()
 
     def _kaydet(self):
-        self.bot.ayar["mod"] = self.mod.get()
+        a = self.bot.ayar
+        a["mod"] = self.mod.get()
+        a["sonuc"] = self.sonuc.get()
         try:
-            self.bot.ayar["bosta_dk"] = max(1.0, float(self.bosta.get().replace(",", ".")))
+            a["bosta_dk"] = max(1.0, float(self.bosta.get().replace(",", ".")))
         except ValueError:
             pass
-        ayar_kaydet(self.bot.ayar)
+        ayar_kaydet(a)
 
     def _yaz(self, m):
         self.kutu.configure(state="normal")
@@ -371,11 +462,6 @@ class Pencere:
         else:
             self.durum.configure(text="DURDU  (Ctrl+F8: başlat)", bg="#a33")
             self.btn.configure(text="Başlat (Ctrl+F8)")
-        if b.ayar_adim < len(ADIMLAR):
-            self.adim.configure(text="%d/%d  Fareyi buraya götür ve Ctrl+F6'ya bas:\n%s" % (
-                b.ayar_adim + 1, len(ADIMLAR), ADIMLAR[b.ayar_adim][1]))
-        else:
-            self.adim.configure(text="Ayar tamam. Oyun pencerelerini taşırsan 'Ayarı sıfırla'.")
 
     def cikis(self):
         self._kaydet()
@@ -385,24 +471,20 @@ class Pencere:
 
 
 # ---------------------------------------------------------------- kısayollar
-def kisayollar(pencere: Pencere, bot: Bot):
-    islem = {1: lambda: bot.nokta_kaydet(), 2: lambda: bot.degistir()}
+def kisayollar(bot: Bot):
     if WIN:
         def calis():
             u32 = ctypes.windll.user32
-            MOD_CONTROL, MOD_NOREPEAT = 0x2, 0x4000
-            for no, vk in ((1, 0x75), (2, 0x77)):        # Ctrl+F6, Ctrl+F8
-                if not u32.RegisterHotKey(None, no, MOD_CONTROL | MOD_NOREPEAT, vk):
-                    bot.log("Kısayol alınamadı (başka program kullanıyor olabilir): Ctrl+F%d" % (6 if no == 1 else 8))
+            if not u32.RegisterHotKey(None, 2, 0x2 | 0x4000, 0x77):        # Ctrl+F8
+                bot.log("Ctrl+F8 kısayolu alınamadı (başka program kullanıyor olabilir); düğmeyi kullan.")
             from ctypes import wintypes
             msg = wintypes.MSG()
             while u32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-                if msg.message == 0x0312 and msg.wParam in islem:      # WM_HOTKEY
-                    threading.Thread(target=islem[msg.wParam], daemon=True).start()
+                if msg.message == 0x0312 and msg.wParam == 2:              # WM_HOTKEY
+                    threading.Thread(target=bot.degistir, daemon=True).start()
         threading.Thread(target=calis, daemon=True).start()
     else:
-        keyboard.GlobalHotKeys({"<ctrl>+<f6>": islem[1], "<ctrl>+<f8>": islem[2]}).start()
-    # "başında mısın" takibi
+        keyboard.GlobalHotKeys({"<ctrl>+<f8>": bot.degistir}).start()
     mouse.Listener(on_move=bot.kullanici_hareketi, on_click=bot.kullanici_hareketi,
                    on_scroll=bot.kullanici_hareketi).start()
     keyboard.Listener(on_press=bot.kullanici_hareketi).start()
@@ -415,10 +497,8 @@ def main():
         return
     bot = Bot()
     p = Pencere(bot)
-    bot.log("PC Fish Yardımcısı v%s açıldı." % SURUM)
-    if not bot.ayar_tamam():
-        bot.log("İlk kullanım: oyunda Çiftleştirme penceresini aç, mavi yazıdaki yere fareyi götürüp Ctrl+F6'ya bas.")
-    kisayollar(p, bot)
+    bot.log("PC Fish Yardımcısı v%s açıldı. Ayar gerekmez; Çiftleştirme penceresini açıp Ctrl+F8'e bas." % SURUM)
+    kisayollar(bot)
     threading.Thread(target=bot.dongu, daemon=True).start()
     p.kok.mainloop()
 

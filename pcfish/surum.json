@@ -1,7 +1,7 @@
 {
- "surum": "1.1.0",
+ "surum": "1.2.0",
  "dosyalar": {
-  "pc_fish.py": "78116c35c0802ab4a44f1418d714a1c68e7c6592db96b98d5d5be77eff5f6278",
-  "PcFish_Baslat.bat": "84d0a4f1b8892420021b4c55766f304dfce740afe03d400a1faa4e8f849b9d88"
+  "pc_fish.py": "08f7a0fbd33280e7c8040d2ac2cfd7562d8c1ca1bf01f9537a237d1d11423c16",
+  "PcFish_Baslat.bat": "06cb8003b1812ca8df6eda88bde96fef20d9b6506b84ec1a6e6867bb859bfc85"
  }
 }
