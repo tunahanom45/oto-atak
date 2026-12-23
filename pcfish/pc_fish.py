@@ -14,7 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-SURUM = "1.3.0"
+SURUM = "1.4.0"
 DOSYA_ADI = "pc_fish.py"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/pcfish/"
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/pcfish/"
@@ -91,7 +91,8 @@ def kendini_guncelle() -> bool:
 # ---------------------------------------------------------------- ayarlar
 MODLAR = ["Sıradaki ilk iki balık", "Aynı tür (yıldız yükselt)", "Farklı tür (yeni balık dene)"]
 SONUC = ["Çiftleştir'e bas (devam et)", "Yerleştir'e bas (akvaryuma koy)"]
-VARSAYILAN = {"mod": 0, "sonuc": 0, "bosta_dk": 5, "olcek": None}
+BIRLESTIR = ["Kapalı", "Normal balık", "Sezonluk balık (ilk sıradaki)"]
+VARSAYILAN = {"mod": 0, "sonuc": 0, "bosta_dk": 5, "olcek": None, "birlestir": 0}
 
 
 def ayar_yukle():
@@ -124,6 +125,11 @@ SABLON_B64 = {
     "tab_akv": "iVBORw0KGgoAAAANSUhEUgAAAB4AAAAUCAIAAAAVyRqTAAAB20lEQVR4nK2Uz0sbQRTHv292NhovpdAgERG17aU3oRWPniPUQ07+A0EIrPGYQgkhkB6EGtJDg/9DBMVDLoXe9dKDOQpiyIKR9iCysr+mh7dNJjQGyebLsvN2eO/zvrxhh1aX32N66s6/ISIQiIiUUrzbaPcmJu6+S3HweuVDd/4tEUAYoKeiRrt3sJVhusQ/v9X6iZFIomcnFlc5L/QeR9YLc5YDt3OFVDpwnU/Wtu7dv+vIV4uy0e5V62dAEMdstX4CANZ2f8e/6wgAMbn/SylAQXz5dvaMZBp+RqtaP+VAKEJIUpgJjSAGb8CYmXvSlFZiJJIjvBBk6LlKRQOJklTIn4HbP8Yhp8Kc0fqEgeuMTJN6p6G+wnjSNQjh2OMxTASejlaB6xhEzv1vAMkXqTG1nGMQaZYBRJNSvgcoqQ2OsvYhADwAAOxxtgZ6QDNd6BOiRZrKdyW3yto1AIVy/nm8YZVqgN4A/IdL5jL0T/diAnJkqFRrpvf1fZm1vxbK+cmgLK4tlPMoHQIfB2heXi5M82qN0MdyZ/P8x1RYx3KnCAAgggJEsZKzWmvxuVZrrVjJcax8DzyQYiVnfT6Kie5zASzBuaE5+n55GxOq62Ars76xZ9u/bq5//gUh4qiqkKGSHQAAAABJRU5ErkJggg==",
     "tab_kalp": "iVBORw0KGgoAAAANSUhEUgAAABoAAAAUCAIAAAAcIrrpAAABDElEQVR4nLWSTwuCQBDFn4spJJmEl6BDdOzcsYNfsO/ksb5Ax+ggeIkogsAS7LA27k7rv6h3Wmff/OaNam1Wa5gUp8l+GNLj8n6KprNap1c6bQCB46rXl0cGIJrO8CYSq8nphQBs6Rgs5gCehyP1XB6Z9JUNQOC4qk1WJBHA7XoejSc2sZiklRYkVq0tTXbXs6ALmqla2cFoU2W3OjqCpESro5cEvUujAsdlX5OJtf863eeE7qLGOE12ucBf0uGrgGq0bS4KiYvT5AsiY1Xp9sOwL7GOVchlexE11lOg0G5LNiMaoWq9ZOny/UlVUomsmQ3QWFbFAvtRGNGYtC6XtmwDsTvLgGsgtrIAvABG6cx1VWaI0wAAAABJRU5ErkJggg==",
     "lv": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAaCAIAAABKLomcAAABm0lEQVR4nMWVMUvDQBTHX0PArjq2OpSDyyKCu2NxyyAEFEq/gCD4ATKVfIOCX6B2ELoVBB10cRdCKE3gVLTpKO1WobYOT2IScrlrPZpHILx3L+/3/tzLXenk8ew2vIPN2qzxqW0YiVbu7pS2rrcLYatUXLVJ1SaSybpCaturA8DFPoQOE+arUYzU0XQ4mg7bXl1GtwJwREVXks0FpzaM56ao8uzsqa7ahAVNACC0EzoM3YHbMq1ayj3tLPCTo8NjxL+9vEd1bpoab7/zhms+6wLAYjyPB9HFJSz9C/b+cqIg5muVDIrsVM9nXUpJv8dMy2BBMwJ/nPsAsHdlpPIxnmNSwxU6zDhYAAClBJsIAmZaNayeKQjj+GSuihVHaoKAUUp8N9Err67QBIp9V/Ndrd97BQDTqunlBnYQyV3buP0O3JYwuLZcLjh0mGkl/kLUZ1pG3P2PcVsOHZb6kbSKHg+m5D49368EVnYtxs+p/GlXDIbkUSPcfmXXogwskawQvJIVBJ4siwBPlgCg42vzpn8/fBUD3tUvCwH/AK2XunpFUf2MAAAAAElFTkSuQmCC",
+    "tab_bir": "iVBORw0KGgoAAAANSUhEUgAAAB4AAAAYCAIAAABiC9roAAADXklEQVR4nIVVzW7bRhD+ZkVF6qUQZSkU1RhQqHurygZaC8gz9Al6KhIfcvHB1+YJctA7+Fi/hYGeKsV5ALoCJJhcyCKZUxyb1uQw5GqVyPBiRfFn99uZ+Wa+IXd0DIAAAFz8ykHFPzM3o2k47lnf0D+ZJZ1fm/EHAElnWAKQ2aUIJE9s4AgkAzJR4P7xj56cY3EhMxz3mvGH8HRegjLLDTMYYChjIW2s3GG8npwTked55q2enAPQWm87aUwFSUAeiQmbL240+ffP/+yAjM4OI6fh5xmAxB9+Wf4PcK0dmE3kHr0x5rrRxN6cdg/AYDAzM69b+qP9Naq6Yghb7tZagTHTKc3bSdTkxvtFEFfeYNUZ3N3MSl8YzASSSJaBttwH1JrXeJyolv4oRJFSRKrWDkosYi75AtfaQRFjiy5FoDU/4CmiqDSo3n7p51k3z356+NTNMz/Pau0AQK390s/TZjTdWO8eHa/5AYw9fbmDqKrr36cAUv/g9uZK7r9P8NQfutE0HPf6J7NVZyDcOACIFGO96gxGZ/YWRE6joAvAzZV/nxagiwt7WTh+1T+ZhuMeFhfAPhiKKqQcB2ATu5U3uFvNtugokpH8PA1P51jM8TbW78jzPJPRHi7CU2AhtYNKxbldXgFQQoTUH4BnLeMslxN2qsuyAtTzhButtTlJcGEKnUBEak9f7sWXfp7JNBC1VpB0hv33+1rr+G8InCFcaz06O8R2ZTLYKTQFcKPJDgHyh81oinia+MOkMxQydrI9OjuU9wwubJVCd68nRV6/s/Lvxav+ySw8nfff76f+gfHXz1MbuuAZkPy5dhoibUaenhIgKmb9eRBVXXvaZ8ijVBP9+NtfYCal9uIdeX3tNLp5hjKvAdTbgc3VN6PeCj4vQzCDQI3fX1MpqN/I07XTECakgsVfM8xhxWB+1uqt1w9gvkvmBJB79GYjnaCt1QCz5B918+xRkoHl85+JQKSkiwjYJtaiZ3VRxXLIugL3+y4TTUW8nIpTqVSVqhAp0xKUYahExy70p8TLLqTSUnKPjktYsm+I5FCWUt/ZZeJqs3OfAMi6h5+XIYAf2oHpUwZ6e9DWRVqNawkmgLjaLO3byEABDVDRZWi7zW58si+U+MPb5RXAJL1V3oIIZNBtmK+W/OLqVI/htgAAAABJRU5ErkJggg==",
+    "arti": "iVBORw0KGgoAAAANSUhEUgAAAB4AAAAeCAIAAAC0Ujn1AAABa0lEQVR4nM2WUVLjMBBEu0f64yTLmfYG2cBdFrgtmrcfchwnJERiSRXz4ZLl9tOoNZ6yHx5/ayAslWLbN5VAayDFCPfwzpxsAj0b35/1GnVE5Jc3SXratTaE76LbWS9cib9vHghpOeo7ej1kyBqZE37PoacO8mcU3w9Ce9tD1jqbCva7i/PHrK9xT2v2kuDKi+OG0JcZ1m/Q1/bVH541EFvrNtjvSim11lpLRISjllJr9ef9Ohx6eT0Sn/fZspSwjbCMyKRE9MWBbh0waAiARNjRufD+3hIsW0LYlgXLBm0Pon28AkJ2RNhCQiJpmZIjjNQygdEPvfua0DJDUcIlQlJmSopYUkwpDodwA52kNyeYrXVcZnZblvnlVoc2Y7ujL3YdX5rnOH9WNIiNHjir642lQ3FNb0mKk9T4cJX4szsZ3NKvYz/8GvoP+ULcs6lOtYU5dLHjPvSaYKs6EMlZDf0fGglkocWdb3PoHyXhr9d55EAoAAAAAElFTkSuQmCC",
+    "birlestir": "iVBORw0KGgoAAAANSUhEUgAAAEEAAAAYCAIAAAAqFActAAAEIElEQVR4nO2XXUwcVRTHz8zszOzMsLuwfOzCAltaJYtraRsKptTF2qqR+gUPYlJ9sembxjRRY2xSkyaaqDExNvENX1oT7QfqS6XiWjCtKzECfsEWlG+WtfsB7DKzOx935vpA1S0GFwpFavi93XvPOXP+5957coc4VtwNtznkf53AGrCpYWOwqWFjsKlhY7CkBrJUZTyI8SDag3RBQayishIAeI9yW49Q/7Tf84b1wPs2w5m6iSQQq1S/zJe0EDfhCwCmpRZ8LxZsr3cAAMZYSaPQaOKLE78b41Df7EwmxJHW6CJ7hoeq2sIOZnKZSQPA3uP5g11zscs66dQeeNo9+Eto+mxyLTUAAGOmOs4ECYIocPENB6sSM1LgJbXr3IgsKwBmxCoG1gzQbR5eieDM/BCWCaByvdz8AFqYJGQKAEgOUFoHAAMj90HL3kfLxgditJ2U40b76WB0XAIQEKvoWMNg5Hp5aUinJHZVGgBgojc102mybder60TOSgFA3cOlKUmebI03vufMczKphLH1rry+wBgYf3v5jrmqGwpyrGxyLt3jD/e+K1Yezqltsuc7BFVBkdD8dxdCjYfL8/Jzmp/34ufg5DPd9Y+4R4eil86nWk6Vp9MyL3CuLTZ/28DAm1klZNPg3VdI3E/anZyu6yM/zgGwBEEYoAMAALbZWROtfOv/LRGVi8vMCy7bWnJ8TWW9geHg5bndjSX3PlE2HOiveSwPKO2z1r78EsG5RYgE0z2d445S65cfDQKAFsOUiQS4vpl2B5cS5e6vorPTCgC/Kg2smancnQsAFisfC4tYXrytOVb+7FsDcT8NAMV/Fqx8JweAxRjhriqMjmm76q2lNayqIpfLWuFx9LeLPSdmDZYmG80AIMbRVBtBMkxmWIuNO330qjHGAVBZapxVgyKrn77za/SSUeijn3rNU/d40dgHkUyDdEqJdhuLWhtvNWGMK2tsC8ORwWmSho6TU74j+TsbinfdR/xwJeR/5YY4BqDMoTQvozF6+V0/u06KYGYDoMoGa15WWGlOoxlT54ehiU+0vyZJmbnwzYx137U9h4pq97u/bwjd+InllHtJ/s2ZIIi6JhfRBJY81n1nQdfnPy8nYtCfrLpHfOjZitG6pIkmHW7hzKtXn3y9PDw6n04YgiCkU0psKJWs0CiK3HHAcbePvPj28K3SMD0RLyxlAEBTtYvn+r4+PstBLkI6Nq5fvsSMlGkfjyQB4FqX2l40uuPB3PIqXlP18GRMjhjRcLLMI9gLLOGpGf/5fgjzg6ekK9VDrjssKVFBhiYm5YUgGGNNQ7ASiPX5j9Ox5n2Br292RqeltkMhiqBXeX4yWbf3EuHcxg//lCx2WxRDym6+EtasGFnBJKJY1PFxkCWzt/wVsU5n6Zbyv35730b8Afz/teQ6vtXNAAAAAElFTkSuQmCC",
+    "tamam": "iVBORw0KGgoAAAANSUhEUgAAADIAAAAWCAIAAAANYFjGAAAC2klEQVR4nO2WX0hTURzHv3c67506zZX/0Zy6Ev/M+SfNKYb9xTJSyx6TUtxDImUPPgQR9FCQ0Uv0oogP9lIExUDKyqdEqB4kdbNpbma4zanZNr3e7d57ehBG+Yc2CPNhn6dzzu98Dx/OOXAORffFYPch+d8CWxPUCoSgViAEtQIhdEP/aVZvyp6UDYOdww+eU/07pQRs1lr1sNZFKwB1mnrUMkpAADg4B5idtNqk1TZxA4Cazu5V9nA81/KlFQAjhN1NvFUQr4lmojkv9/H7pzuz907Jj+pydEPmoSMZlXQoPb0wPeX6WplSKZMy5gWLbrwVgC7xSnmCNi4yDoDBZmyf7HCGrb4t1JvspvRYZYwsZt7l0Jv1dapahUzhcDm6jN0vhQH4f7di6Vie5T/PjIqCWJ9fVyWtCKVCs5IONhRcsC7YFn8u1hTUXMxtsC/Y5n/M1xScuZ18E0CIGCKXyMdnDXNL1vriumv7rgJQhMeUZ2jZFXZmfqY0s6RZ3cStcBa7pUhZ1JjRuPVubUe7qaOMKT4gVznmHPnp+emydBtsAMYsYzpTa1VkhVqpNswYWkytxYwmd39uQkQ8gMf2rneOwWJFIcPKStdKkiOS4QQA94q7caQZUmow4RURyKWRJkip13H6vRGKALQY0L2HurOTst2rbi/v/b20zC4DIISIRHSuOQF4iEck4nr1Uc7DMuVhgRdYjqWltC/lWnNBSgEgIL62LwU/D/F6ZptWpe17/6S6v2Zg+s0fNWrbVIOi9njWsWHj8Fn9ufsfOr2Cd9upm/DvEAkoioqKiLqsbKzYX+7/6gAYmjmfWleWpJWFyf6BFi/wvnaXuScvPu90XjUv8EMTQ5HSyPVxlmN9czgPtyH7bOnFSeMJTapGk6YxfjNOzk36r0X58w2M8oQDUBHllMdMaFBeEAlxylh/UhIvJREpXipQoIhInOF/SQWgtfPs0jcxqBUIvwDeThy4rApCTAAAAABJRU5ErkJggg==",
+    "normal": "iVBORw0KGgoAAAANSUhEUgAAADoAAAAvCAIAAAA9wk5XAAABQElEQVR4nO2XMQ6CMBSGH8aZhJ04uuisN/AeejAO4g3YmRwNOwkncGhsGiJN2/9/wSb9B4Khhc+XvvJRnS53ySe7rQHiUnA1U3A1U3A1U3A1kxnunnu7oe/s+fn64N5cRCqWM7igbiz00Hf4H+AshjVWe8kzICoEXIuyVjwWq2zSavM0Js8l4Lqr8+eAw/FmzxFWYVXX00OG1RxBViHuDCIyT+P79bQ/3aIuUjdt2iOY+27dtB5EM+AvFoONp2zmUnJdTchvNfkCuVVcICLEfFwTsIpryUxxCq5mMsONbjXEaHEbjnirIUbLsuHQxYAYLdGGg3ARo+XasEqrIWLgnxuEixgt14ZDq4sYLdGG43wXMVqKDcftu4jRUmw4utUQo8VtOP3jx2O0enPTfRcx2uS5mSlOwdVMwdVMwdVMZrgf516WVpZM0DUAAAAASUVORK5CYII=",
 }
 SABLON = {k: cv2.imdecode(np.frombuffer(base64.b64decode(v), np.uint8), cv2.IMREAD_COLOR) for k, v in SABLON_B64.items()}
 # 100% ölçekte "Çiftleştir" yazısının ortasına göre konumlar
@@ -131,6 +137,7 @@ SOL_KUTU = (-95, -311)
 SAG_KUTU = (95, -311)
 KALP_ALAN = (-48, -76, 47, -60)       # x1, y1, x2, y2
 OK_KART = (40, 39)                   # yeşil okun sol üstünden kartın ortasına
+SEZON_NORMAL = (-91, 149)           # tür seçme penceresinde "Normal Balık"tan ilk sezonluk balığa
 YERLESTIR_CIFT = 125                 # sonuç ekranında Yerleştir'in ortasından Çiftleştir'e
 
 
@@ -215,6 +222,7 @@ class Bot:
         self.durum_cb = lambda: None
         self._son_durum = ""
         self._son_akv = 0.0               # en son akvaryum seviyesine bakılan an
+        self._son_bir = 0.0               # en son birleştirmeye bakılan an
 
     def log(self, m):
         self.log_cb(time.strftime("%H:%M:%S ") + m)
@@ -321,6 +329,85 @@ class Bot:
         else:
             self.log("Çiftleştirme sekmesine dönülemedi; kalp sekmesine elle bas.")
 
+    def sekme(self, g, ad):
+        """Alt sekme çubuğundaki simgeyi bulur (kalp sekmesiyle aynı hizada olanı)."""
+        kalpler = self.goz.bul(g, "tab_kalp", 0.75, 6)
+        adaylar = [a for a in self.goz.bul(g, ad, 0.75, 4)
+                   if any(abs(k[1] - a[1]) <= self.goz.o(12) and 0 < abs(k[0] - a[0]) <= self.goz.o(260) for k in kalpler)]
+        return max(adaylar, key=lambda b: b[4]) if adaylar else None
+
+    def kalp_sekmesine_don(self):
+        g = ekran()
+        kalpler = self.goz.bul(g, "tab_kalp", 0.75, 6)
+        akv = self.goz.bul(g, "tab_akv", 0.75, 4)
+        kalpler = [k for k in kalpler if any(abs(k[1] - a[1]) <= self.goz.o(12) and 0 < k[0] - a[0] <= self.goz.o(200)
+                                             for a in akv)]
+        if kalpler:
+            k = min(kalpler, key=lambda b: b[0])
+            self.tikla(k[0], k[1], bekle=1.0)
+        else:
+            self.log("Çiftleştirme sekmesine dönülemedi; kalp sekmesine elle bas.")
+
+    def birlestir_dene(self, g):
+        """Hakkı biten (birleştirme listesinde yeşil oklu) 10 balık varsa birleştirir."""
+        self._son_bir = time.monotonic()
+        t = self.sekme(g, "tab_bir")
+        if not t:
+            return
+        self.tikla(t[0], t[1], bekle=1.0)
+        try:
+            for tur in range(12):
+                g = ekran()
+                btn = self.goz.bul(g, "birlestir", 0.8, 1)
+                if not btn:
+                    return
+                bos = [p for p in self.goz.bul(g, "arti", 0.8, 12) if p[1] < btn[0][1]]
+                if not bos:
+                    break                                   # 10/10 doldu
+                bos.sort(key=lambda p: (p[1] // max(1, self.goz.o(30)), p[0]))
+                self.tikla(bos[0][0], bos[0][1], bekle=0.8)
+                k = self.kartlar(ekran())
+                if tur == 0 and len(k) < len(bos):          # 10 balık yoksa hiç başlama
+                    self.listeyi_kapat(ekran(), btn[0])
+                    self.durum("Birleştirmek için %d balık lazım, %d var" % (len(bos), len(k)))
+                    return
+                if not k:
+                    self.listeyi_kapat(ekran(), btn[0])
+                    self.log("Birleştirme yarım kaldı: uygun balık bitti.")
+                    return
+                self.tikla(k[0][0], k[0][1])
+            else:
+                return
+            self.tikla(btn[0][0], btn[0][1], bekle=1.2)
+            g = ekran()
+            tm = self.goz.bul(g, "tamam", 0.8, 1)
+            if tm:
+                if int(self.ayar.get("birlestir", 0)) == 2:
+                    n = self.goz.bul(g, "normal", 0.75, 1)
+                    if n:
+                        self.tikla(n[0][0] + self.goz.o(SEZON_NORMAL[0]), n[0][1] + self.goz.o(SEZON_NORMAL[1]))
+                self.tikla(tm[0][0], tm[0][1], bekle=2.0)
+            self.log("Birleştirildi: 10 balık → 1 balık")
+            for _ in range(3):                              # sonuç / bilgi pencereleri
+                g = ekran()
+                yer = self.goz.bul(g, "yerlestir", 0.8, 1)
+                kp = self.goz.bul(g, "kapat", 0.82, 1)
+                tm = self.goz.bul(g, "tamam", 0.8, 1)
+                if yer:
+                    y = yer[0]
+                    if int(self.ayar.get("sonuc", 0)) == 1:
+                        self.tikla(y[0], y[1], bekle=1.0)
+                    else:
+                        self.tikla(y[0] + self.goz.o(YERLESTIR_CIFT), y[1], bekle=1.0)
+                elif kp:
+                    self.tikla(kp[0][0], kp[0][1], bekle=0.8)
+                elif tm:
+                    self.tikla(tm[0][0], tm[0][1], bekle=0.8)
+                else:
+                    break
+        finally:
+            self.kalp_sekmesine_don()
+
     def listeyi_kapat(self, g, cift):
         xs = [b for b in self.goz.bul(g, "x", 0.8, 5) if b[0] < cift[0]]
         if xs:
@@ -416,6 +503,9 @@ class Bot:
             if time.monotonic() - self._son_akv > 300:         # 5 dakikada bir seviye kontrolü
                 self.akvaryum_seviye(g)
                 return
+            if int(self.ayar.get("birlestir", 0)) and time.monotonic() - self._son_bir > 600:
+                self.birlestir_dene(g)                          # 10 dakikada bir
+                return
             if not self.kalp_var(g, cift):
                 self.durum("Kalp bekleniyor…")
                 time.sleep(3)
@@ -478,6 +568,10 @@ class Pencere:
         self.sonuc = tk.IntVar(value=int(bot.ayar.get("sonuc", 0)))
         for i, m in enumerate(SONUC):
             ttk.Radiobutton(d, text=m, variable=self.sonuc, value=i, command=self._kaydet).pack(anchor="w")
+        ttk.Label(d, text="Hakkı biten 10 balığı birleştir", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(10, 2))
+        self.bir = tk.IntVar(value=int(bot.ayar.get("birlestir", 0)))
+        for i, m in enumerate(BIRLESTIR):
+            ttk.Radiobutton(d, text=m, variable=self.bir, value=i, command=self._kaydet).pack(anchor="w")
         s = ttk.Frame(d)
         s.pack(fill="x", pady=(8, 0))
         ttk.Label(s, text="Dokunmazsam dur (dakika)").pack(side="left")
@@ -499,6 +593,7 @@ class Pencere:
         a = self.bot.ayar
         a["mod"] = self.mod.get()
         a["sonuc"] = self.sonuc.get()
+        a["birlestir"] = self.bir.get()
         try:
             a["bosta_dk"] = max(1.0, float(self.bosta.get().replace(",", ".")))
         except ValueError:
