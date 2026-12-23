@@ -14,10 +14,10 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-SURUM = "1.0.0"
+SURUM = "1.1.0"
 DOSYA_ADI = "pc_fish.py"
-GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
-GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
+GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/pcfish/"
+GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/pcfish/"
 KLASOR = os.path.dirname(os.path.abspath(__file__))
 AYAR_DOSYA = os.path.join(KLASOR, "pc_fish_ayar.json")
 WIN = sys.platform == "win32"
@@ -38,7 +38,7 @@ from pynput import keyboard, mouse  # noqa: E402
 
 # ---------------------------------------------------------------- güncelleme
 def kendini_guncelle() -> bool:
-    """surum.json'daki pc_fish.py özeti bu dosyadan farklıysa yenisini indirir. True → yeniden başlat."""
+    """pcfish/surum.json'daki dosyalardan değişenleri indirir (SHA-256 doğrulamalı). True → yeniden başlat."""
     import urllib.request
 
     def indir(ad, sure):
@@ -52,18 +52,26 @@ def kendini_guncelle() -> bool:
                 return y.read()
     try:
         bilgi = json.loads(indir("surum.json", 6).decode("utf-8"))
-        ozet = bilgi.get("dosyalar", {}).get(DOSYA_ADI)
-        yol = os.path.join(KLASOR, DOSYA_ADI)
-        with open(yol, "rb") as f:
-            if not ozet or hashlib.sha256(f.read()).hexdigest() == ozet:
-                return False
-        veri = indir(DOSYA_ADI, 20)
-        if hashlib.sha256(veri).hexdigest() != ozet:
-            return False
-        with open(yol + ".yeni", "wb") as f:
-            f.write(veri)
-        os.replace(yol + ".yeni", yol)
-        return True
+        yeni = {}
+        for ad, ozet in bilgi.get("dosyalar", {}).items():
+            if "/" in ad or "\\" in ad or ad.startswith("."):
+                continue
+            try:
+                with open(os.path.join(KLASOR, ad), "rb") as f:
+                    if hashlib.sha256(f.read()).hexdigest() == ozet:
+                        continue
+            except OSError:
+                pass
+            veri = indir(ad, 20)
+            if hashlib.sha256(veri).hexdigest() != ozet:
+                return False                  # bozuk indirme: hiçbir şeyi değiştirme
+            yeni[ad] = veri
+        for ad, veri in yeni.items():
+            yol = os.path.join(KLASOR, ad)
+            with open(yol + ".yeni", "wb") as f:
+                f.write(veri)
+            os.replace(yol + ".yeni", yol)
+        return DOSYA_ADI in yeni
     except Exception:
         return False
 

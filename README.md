@@ -9,6 +9,6 @@ Tarayıcı oyunları için tuş otomasyonu (Windows, Python).
 
 Kısayollar: **F7** başlat/durdur · **F6** rota kaydı · **F5** tanı kaydı · **F9** kapat.
 
-## PC Fish Yardımcısı
-`PcFish_Baslat.bat` — PC FISH: Taskbar Aquarium için oto çiftleştirme. Ekrandaki renklere bakıp tıklar,
-sadece sen başındayken çalışır (dokunmazsan birkaç dakikada durur). Ctrl+F6 = ayar noktası, Ctrl+F8 = başlat/durdur.
+## PC Fish Yardımcısı (ayrı uygulama)
+`pcfish/` klasöründe, Oto Atak'tan bağımsız. İndir: `pcfish/PcFish.zip` → bir klasöre çıkar → `PcFish_Baslat.bat`.
+İlk açılışta masaüstüne "PC Fish" kısayolu koyar, kendini `pcfish/surum.json` ile günceller.
