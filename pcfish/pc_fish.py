@@ -14,7 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-SURUM = "1.4.2"
+SURUM = "1.5.0"
 DOSYA_ADI = "pc_fish.py"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/pcfish/"
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/pcfish/"
@@ -92,7 +92,8 @@ def kendini_guncelle() -> bool:
 MODLAR = ["Sıradaki ilk iki balık", "Aynı tür (yıldız yükselt)", "Farklı tür (yeni balık dene)"]
 SONUC = ["Çiftleştir'e bas (devam et)", "Yerleştir'e bas (akvaryuma koy)"]
 BIRLESTIR = ["Kapalı", "Açık"]
-VARSAYILAN = {"mod": 0, "sonuc": 0, "bosta_dk": 5, "olcek": None, "birlestir": 0}
+VARSAYILAN = {"mod": 0, "sonuc": 0, "bosta_dk": 5, "olcek": None, "birlestir": 0,
+              "arka_istek": False, "arka_sonuc": None}
 
 
 def ayar_yukle():
@@ -140,6 +141,27 @@ BIR_YUVA = [(-138, -328), (-47, -328), (44, -328), (135, -328),
             (-138, -235), (-47, -235), (44, -235), (135, -235),
             (-47, -142), (44, -142)]
 YERLESTIR_CIFT = 125                 # sonuç ekranında Yerleştir'in ortasından Çiftleştir'e
+
+
+def arka_tikla(x, y):
+    """Fareyi oynatmadan, tıklamayı doğrudan o noktadaki pencereye mesaj olarak gönderir (yalnız Windows)."""
+    from ctypes import wintypes
+    u32 = ctypes.windll.user32
+    u32.WindowFromPoint.restype = wintypes.HWND
+    u32.WindowFromPoint.argtypes = [wintypes.POINT]
+    u32.ScreenToClient.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+    u32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    hwnd = u32.WindowFromPoint(wintypes.POINT(int(x), int(y)))
+    if not hwnd:
+        return False
+    pt = wintypes.POINT(int(x), int(y))
+    u32.ScreenToClient(hwnd, ctypes.byref(pt))
+    lp = ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF)
+    u32.PostMessageW(hwnd, 0x0200, 0, lp)          # WM_MOUSEMOVE
+    u32.PostMessageW(hwnd, 0x0201, 1, lp)          # WM_LBUTTONDOWN
+    time.sleep(0.06)
+    u32.PostMessageW(hwnd, 0x0202, 0, lp)          # WM_LBUTTONUP
+    return True
 
 
 def ekran():
@@ -224,6 +246,7 @@ class Bot:
         self._son_durum = ""
         self._son_akv = 0.0               # en son akvaryum seviyesine bakılan an
         self._son_bir = 0.0               # en son birleştirmeye bakılan an
+        self.arka = bool(self.ayar.get("arka_istek") and self.ayar.get("arka_sonuc"))
 
     def log(self, m):
         self.log_cb(time.strftime("%H:%M:%S ") + m)
@@ -239,6 +262,10 @@ class Bot:
             self.son_hareket = time.monotonic()
 
     def tikla(self, x, y, bekle=0.45):
+        if self.arka and WIN:
+            arka_tikla(x, y)
+            time.sleep(bekle)
+            return
         self._biz_bitis = time.monotonic() + bekle + 0.6
         self.fare.position = (x, y)
         time.sleep(0.05)
@@ -329,6 +356,39 @@ class Bot:
             self.tikla(k[0], k[1], bekle=1.0)
         else:
             self.log("Çiftleştirme sekmesine dönülemedi; kalp sekmesine elle bas.")
+
+    def arka_test(self, g, cift):
+        """Fareyi oynatmadan tıklama oyunda işe yarıyor mu: akvaryum sekmesine öyle tıklayıp ekranın değiştiğine bakar."""
+        self.arka = False
+        akv = self.sekme(g, "tab_akv")
+        if not WIN or not akv:
+            self.log("Arka plan testi yapılamadı (alt sekmeler görünmüyor).")
+            return
+        arka_tikla(akv[0], akv[1])
+        time.sleep(1.2)
+        oldu = not self.goz.bul(ekran(), "cift", 0.8, 1)
+        if oldu:
+            k = self._kalp_sekmesi(ekran())
+            if k:
+                arka_tikla(k[0], k[1])
+                time.sleep(1.0)
+            if not self.goz.bul(ekran(), "cift", 0.8, 1):
+                self.kalp_sekmesine_don()
+        self.ayar["arka_sonuc"] = oldu
+        ayar_kaydet(self.ayar)
+        self.arka = oldu
+        self.log("Arka plan tıklama testi: " + ("ÇALIŞTI — fare artık oynamayacak." if oldu else
+                 "oyun kabul etmedi, normal fareyle devam."))
+
+    def _kalp_sekmesi(self, g):
+        kalpler = self.goz.bul(g, "tab_kalp", 0.75, 6)
+        akv = self.goz.bul(g, "tab_akv", 0.75, 4)
+        kalpler = [k for k in kalpler if any(abs(k[1] - a[1]) <= self.goz.o(12) and 0 < k[0] - a[0] <= self.goz.o(200)
+                                             for a in akv)]
+        if kalpler:
+            k = min(kalpler, key=lambda b: b[0])
+            return k[0], k[1]
+        return None
 
     def sekme(self, g, ad):
         """Alt sekme çubuğundaki simgeyi bulur (kalp sekmesiyle aynı hizada olanı)."""
@@ -491,6 +551,9 @@ class Bot:
                 time.sleep(3)
                 return
             cift = max(c, key=lambda b: b[4])
+            if self.ayar.get("arka_istek") and self.ayar.get("arka_sonuc") is None:
+                self.arka_test(g, cift)
+                return
             if any(self.ok_parlak(g, b) for b in self.goz.bul(g, "ok", 0.82, 40)):     # liste açık kalmış
                 self.listeyi_kapat(g, cift)
                 return
@@ -566,6 +629,9 @@ class Pencere:
         self.bir = tk.IntVar(value=min(1, int(bot.ayar.get("birlestir", 0))))
         for i, m in enumerate(BIRLESTIR):
             ttk.Radiobutton(d, text=m, variable=self.bir, value=i, command=self._kaydet).pack(anchor="w")
+        self.arka = tk.BooleanVar(value=bool(bot.ayar.get("arka_istek")))
+        ttk.Checkbutton(d, text="Fareyi oynatmadan tıkla (deneysel, ilk başlatmada kendini dener)",
+                        variable=self.arka, command=self._arka_degisti).pack(anchor="w", pady=(10, 0))
         s = ttk.Frame(d)
         s.pack(fill="x", pady=(8, 0))
         ttk.Label(s, text="Dokunmazsam dur (dakika)").pack(side="left")
@@ -593,6 +659,15 @@ class Pencere:
         except ValueError:
             pass
         ayar_kaydet(a)
+
+    def _arka_degisti(self):
+        a = self.bot.ayar
+        a["arka_istek"] = bool(self.arka.get())
+        a["arka_sonuc"] = None              # açılınca yeniden denensin
+        self.bot.arka = False
+        ayar_kaydet(a)
+        if a["arka_istek"]:
+            self.bot.log("Arka plan tıklama: başlatınca önce denenecek.")
 
     def _yaz(self, m):
         self.kutu.configure(state="normal")
