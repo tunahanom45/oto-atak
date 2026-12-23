@@ -14,7 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-SURUM = "1.5.0"
+SURUM = "1.6.0"
 DOSYA_ADI = "pc_fish.py"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/pcfish/"
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/pcfish/"
@@ -93,7 +93,7 @@ MODLAR = ["Sıradaki ilk iki balık", "Aynı tür (yıldız yükselt)", "Farklı
 SONUC = ["Çiftleştir'e bas (devam et)", "Yerleştir'e bas (akvaryuma koy)"]
 BIRLESTIR = ["Kapalı", "Açık"]
 VARSAYILAN = {"mod": 0, "sonuc": 0, "bosta_dk": 5, "olcek": None, "birlestir": 0,
-              "arka_istek": False, "arka_sonuc": None}
+              "arka_istek": False}
 
 
 def ayar_yukle():
@@ -143,24 +143,70 @@ BIR_YUVA = [(-138, -328), (-47, -328), (44, -328), (135, -328),
 YERLESTIR_CIFT = 125                 # sonuç ekranında Yerleştir'in ortasından Çiftleştir'e
 
 
-def arka_tikla(x, y):
-    """Fareyi oynatmadan, tıklamayı doğrudan o noktadaki pencereye mesaj olarak gönderir (yalnız Windows)."""
+YONTEMLER = [("nokta", "post"), ("kok", "post"), ("unity", "post"),
+             ("nokta", "send"), ("kok", "send"), ("unity", "send"), ("unity", "odak")]
+
+
+def _u32():
     from ctypes import wintypes
     u32 = ctypes.windll.user32
     u32.WindowFromPoint.restype = wintypes.HWND
     u32.WindowFromPoint.argtypes = [wintypes.POINT]
+    u32.GetAncestor.restype = wintypes.HWND
+    u32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
     u32.ScreenToClient.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
     u32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-    hwnd = u32.WindowFromPoint(wintypes.POINT(int(x), int(y)))
+    u32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    u32.SendMessageW.restype = ctypes.c_ssize_t
+    u32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    u32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    u32.IsWindowVisible.argtypes = [wintypes.HWND]
+    return u32, wintypes
+
+
+def _hedef(x, y, tur):
+    """Tıklamanın gönderileceği pencere: noktadaki, onun en üst penceresi ya da noktayı kapsayan Unity penceresi."""
+    u32, wt = _u32()
+    h = u32.WindowFromPoint(wt.POINT(int(x), int(y)))
+    if tur == "nokta":
+        return h
+    if tur == "kok":
+        return u32.GetAncestor(h, 2) if h else None          # GA_ROOT
+    bulunan = []
+    CB = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+
+    def bak(hwnd, _):
+        if u32.IsWindowVisible(hwnd):
+            ad = ctypes.create_unicode_buffer(64)
+            u32.GetClassNameW(hwnd, ad, 64)
+            r = wt.RECT()
+            u32.GetWindowRect(hwnd, ctypes.byref(r))
+            if ad.value == "UnityWndClass" and r.left <= x < r.right and r.top <= y < r.bottom:
+                bulunan.append(hwnd)
+        return True
+    u32.EnumWindows(CB(bak), 0)          # en üstteki ilk gelir (şeffaf, tıklama geçiren pencereler dahil)
+    return bulunan[0] if bulunan else None
+
+
+def arka_tikla(x, y, yontem):
+    """Fareyi oynatmadan tıklamayı pencereye mesaj olarak gönderir (yalnız Windows)."""
+    tur, nasil = yontem
+    u32, wt = _u32()
+    hwnd = _hedef(x, y, tur)
     if not hwnd:
         return False
-    pt = wintypes.POINT(int(x), int(y))
+    pt = wt.POINT(int(x), int(y))
     u32.ScreenToClient(hwnd, ctypes.byref(pt))
     lp = ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF)
-    u32.PostMessageW(hwnd, 0x0200, 0, lp)          # WM_MOUSEMOVE
-    u32.PostMessageW(hwnd, 0x0201, 1, lp)          # WM_LBUTTONDOWN
-    time.sleep(0.06)
-    u32.PostMessageW(hwnd, 0x0202, 0, lp)          # WM_LBUTTONUP
+    gonder = u32.SendMessageW if nasil == "send" else u32.PostMessageW
+    if nasil == "odak":
+        gonder(hwnd, 0x0006, 1, 0)                 # WM_ACTIVATE
+        gonder(hwnd, 0x0007, 0, 0)                 # WM_SETFOCUS
+    gonder(hwnd, 0x0200, 0, lp)                    # WM_MOUSEMOVE
+    time.sleep(0.05)
+    gonder(hwnd, 0x0201, 1, lp)                    # WM_LBUTTONDOWN
+    time.sleep(0.08)
+    gonder(hwnd, 0x0202, 0, lp)                    # WM_LBUTTONUP
     return True
 
 
@@ -246,7 +292,8 @@ class Bot:
         self._son_durum = ""
         self._son_akv = 0.0               # en son akvaryum seviyesine bakılan an
         self._son_bir = 0.0               # en son birleştirmeye bakılan an
-        self.arka = bool(self.ayar.get("arka_istek") and self.ayar.get("arka_sonuc"))
+        y = self.ayar.get("arka_yontem")
+        self.arka = tuple(y) if (self.ayar.get("arka_istek") and y) else None
 
     def log(self, m):
         self.log_cb(time.strftime("%H:%M:%S ") + m)
@@ -263,13 +310,24 @@ class Bot:
 
     def tikla(self, x, y, bekle=0.45):
         if self.arka and WIN:
-            arka_tikla(x, y)
+            arka_tikla(x, y, self.arka)
             time.sleep(bekle)
             return
-        self._biz_bitis = time.monotonic() + bekle + 0.6
+        # fareyi sen kullanırken tıklama: 1,5 sn hareketsiz kalmanı bekle (en fazla 20 sn)
+        if self.calisiyor:
+            son = time.monotonic() + 20
+            while time.monotonic() - self.son_hareket < 1.5 and time.monotonic() < son:
+                time.sleep(0.15)
+        eski = tuple(self.fare.position)
+        self._biz_bitis = time.monotonic() + 0.8
         self.fare.position = (x, y)
-        time.sleep(0.05)
-        self.fare.click(mouse.Button.left)
+        time.sleep(0.06)
+        self.fare.press(mouse.Button.left)
+        time.sleep(0.06)
+        self.fare.release(mouse.Button.left)
+        time.sleep(0.07)
+        self.fare.position = eski                    # imleç hemen yerine döner
+        self._biz_bitis = time.monotonic() + 0.3
         time.sleep(bekle)
 
     # --- ekran
@@ -358,27 +416,37 @@ class Bot:
             self.log("Çiftleştirme sekmesine dönülemedi; kalp sekmesine elle bas.")
 
     def arka_test(self, g, cift):
-        """Fareyi oynatmadan tıklama oyunda işe yarıyor mu: akvaryum sekmesine öyle tıklayıp ekranın değiştiğine bakar."""
-        self.arka = False
+        """Fareyi oynatmadan tıklamanın 7 yolunu sırayla dener: akvaryum sekmesine öyle tıklayıp ekran değişti mi bakar."""
+        self.arka = None
         akv = self.sekme(g, "tab_akv")
         if not WIN or not akv:
             self.log("Arka plan testi yapılamadı (alt sekmeler görünmüyor).")
             return
-        arka_tikla(akv[0], akv[1])
-        time.sleep(1.2)
-        oldu = not self.goz.bul(ekran(), "cift", 0.8, 1)
-        if oldu:
+        bulunan = None
+        for i, y in enumerate(YONTEMLER, 1):
+            self.durum("Arka plan testi %d/%d" % (i, len(YONTEMLER)))
+            try:
+                arka_tikla(akv[0], akv[1], y)
+            except Exception as e:
+                self.log("Yöntem %d hata: %r" % (i, e))
+                continue
+            time.sleep(1.2)
+            if not self.goz.bul(ekran(), "cift", 0.8, 1):
+                bulunan = y
+                break
+        if bulunan:
             k = self._kalp_sekmesi(ekran())
             if k:
-                arka_tikla(k[0], k[1])
+                arka_tikla(k[0], k[1], bulunan)
                 time.sleep(1.0)
             if not self.goz.bul(ekran(), "cift", 0.8, 1):
                 self.kalp_sekmesine_don()
-        self.ayar["arka_sonuc"] = oldu
+        self.ayar["arka_yontem"] = list(bulunan) if bulunan else None
         ayar_kaydet(self.ayar)
-        self.arka = oldu
-        self.log("Arka plan tıklama testi: " + ("ÇALIŞTI — fare artık oynamayacak." if oldu else
-                 "oyun kabul etmedi, normal fareyle devam."))
+        self.arka = bulunan
+        self.log("Arka plan testi: " + ("ÇALIŞTI (yöntem %s/%s) — fare artık oynamayacak." % bulunan if bulunan else
+                 "7 yolun hiçbirini oyun kabul etmedi. Normal fareyle devam: sen fareyi kullanırken "
+                 "tıklamaz, imleç sadece bir an gidip hemen geri döner."))
 
     def _kalp_sekmesi(self, g):
         kalpler = self.goz.bul(g, "tab_kalp", 0.75, 6)
@@ -525,7 +593,6 @@ class Bot:
             self.durum("Oyun penceresi bulunamadı")
             time.sleep(4)
             return
-        eski = tuple(self.fare.position)
         try:
             # "Arkadaş Davet Et, Ücretsiz Kalp Kazan" gibi açılır pencereler → Kapat
             kp = self.goz.bul(g, "kapat", 0.82, 1)
@@ -551,7 +618,7 @@ class Bot:
                 time.sleep(3)
                 return
             cift = max(c, key=lambda b: b[4])
-            if self.ayar.get("arka_istek") and self.ayar.get("arka_sonuc") is None:
+            if self.ayar.get("arka_istek") and "arka_yontem" not in self.ayar:
                 self.arka_test(g, cift)
                 return
             if any(self.ok_parlak(g, b) for b in self.goz.bul(g, "ok", 0.82, 40)):     # liste açık kalmış
@@ -595,8 +662,7 @@ class Bot:
             self.log("Çiftleştirildi (%d)" % self.sayac)
             self.durum("Çiftleştirildi: %d" % self.sayac)
         finally:
-            self._biz_bitis = time.monotonic() + 0.4
-            self.fare.position = eski
+            pass
 
 
 # ---------------------------------------------------------------- pencere
@@ -663,8 +729,8 @@ class Pencere:
     def _arka_degisti(self):
         a = self.bot.ayar
         a["arka_istek"] = bool(self.arka.get())
-        a["arka_sonuc"] = None              # açılınca yeniden denensin
-        self.bot.arka = False
+        a.pop("arka_yontem", None)          # açılınca yeniden denensin
+        self.bot.arka = None
         ayar_kaydet(a)
         if a["arka_istek"]:
             self.bot.log("Arka plan tıklama: başlatınca önce denenecek.")
