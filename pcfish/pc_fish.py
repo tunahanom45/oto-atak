@@ -32,8 +32,18 @@ if WIN:
         except Exception:
             pass
 
-import cv2                          # noqa: E402
-import numpy as np                  # noqa: E402
+try:
+    import cv2                      # noqa: E402
+    import numpy as np              # noqa: E402
+except ImportError:                 # eski sürümden güncellendiyse ekran okuma paketlerini kendisi kurar
+    import subprocess
+    py = sys.executable
+    if py.lower().endswith("pythonw.exe"):
+        py = py[:-5] + ".exe"
+    subprocess.call([py, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "numpy", "opencv-python"],
+                    creationflags=0x08000000 if WIN else 0)
+    import cv2                      # noqa: E402
+    import numpy as np              # noqa: E402
 from PIL import ImageGrab           # noqa: E402
 from pynput import keyboard, mouse  # noqa: E402
 
