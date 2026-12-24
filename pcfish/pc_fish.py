@@ -14,7 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-SURUM = "1.7.0"
+SURUM = "1.7.1"
 DOSYA_ADI = "pc_fish.py"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/pcfish/"
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/pcfish/"
@@ -106,7 +106,7 @@ def kendini_guncelle() -> bool:
 
 # ---------------------------------------------------------------- ayarlar
 MODLAR = ["Sıradaki ilk iki balık", "Aynı tür (yıldız yükselt)", "Farklı tür (yeni balık dene)"]
-SONUC = ["Çiftleştir'e bas (devam et)", "Yerleştir'e bas (akvaryuma koy)"]
+SONUC = ["Kapat, seçime dön (balık listede kalır)", "Yerleştir'e bas (akvaryuma koy)"]
 BIRLESTIR = ["Kapalı", "Açık"]
 VARSAYILAN = {"mod": 0, "sonuc": 0, "bosta_dk": 5, "olcek": None, "birlestir": 0,
               "arka_istek": False}
@@ -567,11 +567,7 @@ class Bot:
                 kp = self.goz.bul(g, "kapat", 0.82, 1)
                 tm = self.goz.bul(g, "tamam", 0.8, 1)
                 if yer:
-                    y = yer[0]
-                    if int(self.ayar.get("sonuc", 0)) == 1:
-                        self.tikla(y[0], y[1], bekle=1.0)
-                    else:
-                        self.tikla(y[0] + self.goz.o(YERLESTIR_CIFT), y[1], bekle=1.0)
+                    self.sonuc_gec(g, yer[0])
                 elif kp:
                     self.tikla(kp[0][0], kp[0][1], bekle=0.8)
                 elif tm:
@@ -599,6 +595,24 @@ class Bot:
             self.log("%s — ekran görüntüsü kaydedildi: pcfish_hata.png" % neden)
         except Exception:
             pass
+
+    def sonuc_gec(self, g, y):
+        """Sonuç ekranı ("Yeni bir balık keşfettiniz"). Oradaki Çiftleştir aynı çifti tekrar çiftleştirdiği için
+        basılmaz: ya Yerleştir'e basılır ya da kalp sekmesiyle seçim ekranına dönülür."""
+        if int(self.ayar.get("sonuc", 0)) == 1:
+            self.tikla(y[0], y[1], bekle=1.0)
+            return
+        k = self._kalp_sekmesi(g)
+        if k:
+            self.tikla(k[0], k[1], bekle=1.0)
+            if not self.goz.bul(ekran(), "yerlestir", 0.8, 1):
+                return
+        # olmadıysa paneli X ile kapatıp kalp sekmesinden yeniden aç
+        xs = [b for b in self.goz.bul(g, "x", 0.8, 6) if b[1] < y[1] and b[0] > y[0]]
+        if xs:
+            x = min(xs, key=lambda b: abs(b[0] - y[0]))
+            self.tikla(x[0], x[1], bekle=1.0)
+            self.kalp_sekmesine_don()
 
     def listeyi_kapat(self, g, cift):
         xs = [b for b in self.goz.bul(g, "x", 0.8, 5) if b[0] < cift[0]]
@@ -680,11 +694,7 @@ class Bot:
             # sonuç ekranı ("Yeni bir balık keşfettiniz" / Yerleştir + Çiftleştir)
             yer = self.goz.bul(g, "yerlestir", 0.8, 1)
             if yer:
-                y = yer[0]
-                if int(self.ayar.get("sonuc", 0)) == 1:
-                    self.tikla(y[0], y[1], bekle=1.0)
-                else:
-                    self.tikla(y[0] + self.goz.o(YERLESTIR_CIFT), y[1], bekle=1.0)
+                self.sonuc_gec(g, yer[0])
                 return
             c = self.goz.bul(g, "cift", 0.8, 3)
             if not c:
