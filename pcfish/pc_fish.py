@@ -14,7 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-SURUM = "1.6.2"
+SURUM = "1.6.3"
 DOSYA_ADI = "pc_fish.py"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/pcfish/"
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/pcfish/"
@@ -506,7 +506,7 @@ class Bot:
                 tm = self.goz.bul(ekran(), "tamam", 0.8, 1)
                 if tm:                                      # "Birleştirilecek balık türünü seçin" → oyundaki seçimle Tamam
                     self.tikla(tm[0][0], tm[0][1], bekle=1.0)
-                k = self.kartlar(ekran())
+                k = self.liste_bekle(10 if i == 0 else 1)[1]
                 if i == 0 and len(k) < 10:                  # 10 uygun balık yoksa hiç başlama
                     self.listeyi_kapat(ekran(), btn[0])
                     self.durum("Birleştirmek için 10 balık lazım, %d var" % len(k))
@@ -542,6 +542,25 @@ class Bot:
                     break
         finally:
             self.kalp_sekmesine_don()
+
+    def liste_bekle(self, en_az=2, sure=4.0):
+        """Balık listesi açılınca hazır kartları okur; oyun yavaş çiziyorsa birkaç kez daha bakar."""
+        son = time.monotonic() + sure
+        while True:
+            g = ekran()
+            k = self.kartlar(g)
+            if len(k) >= en_az or time.monotonic() > son:
+                return g, k
+            time.sleep(0.4)
+
+    def hata_kaydet(self, g, neden):
+        """Takıldığı anın ekran görüntüsünü klasöre kaydeder (bana gönderilsin diye)."""
+        try:
+            yol = os.path.join(KLASOR, "pcfish_hata.png")
+            cv2.imwrite(yol, g[0])
+            self.log("%s — ekran görüntüsü kaydedildi: pcfish_hata.png" % neden)
+        except Exception:
+            pass
 
     def listeyi_kapat(self, g, cift):
         xs = [b for b in self.goz.bul(g, "x", 0.8, 5) if b[0] < cift[0]]
@@ -657,9 +676,9 @@ class Bot:
             sol = (cift[0] + self.goz.o(SOL_KUTU[0]), cift[1] + self.goz.o(SOL_KUTU[1]))
             sag = (cift[0] + self.goz.o(SAG_KUTU[0]), cift[1] + self.goz.o(SAG_KUTU[1]))
             self.tikla(*sol, bekle=0.8)
-            g = ekran()
-            k = self.kartlar(g)
+            g, k = self.liste_bekle(2)
             if len(k) < 2:
+                self.hata_kaydet(g, "Listede %d hazır balık görüldü" % len(k))
                 self.listeyi_kapat(g, cift)
                 self.durum("Hazır balık yok, bekleniyor…")
                 time.sleep(10)
@@ -667,7 +686,7 @@ class Bot:
             a, b = self.cift_sec(k)
             self.tikla(a[0], a[1])
             self.tikla(*sag, bekle=0.8)
-            k2 = self.kartlar(ekran())
+            g2, k2 = self.liste_bekle(1)
             yakin = self.goz.o(15)
             aday = [x for x in k2 if abs(x[0] - b[0]) <= yakin and abs(x[1] - b[1]) <= yakin] or \
                    [x for x in k2 if abs(x[0] - a[0]) > yakin or abs(x[1] - a[1]) > yakin]
