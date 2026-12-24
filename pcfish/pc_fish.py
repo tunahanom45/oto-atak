@@ -14,7 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-SURUM = "1.7.1"
+SURUM = "1.7.2"
 DOSYA_ADI = "pc_fish.py"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/pcfish/"
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/pcfish/"
@@ -385,10 +385,9 @@ class Bot:
         kullanımda) ve kilitli yuva atlanır. sifirli=False: çiftleştirme hakkı "0/" olanlar atlanır;
         sifirli=True: yalnızca hakkı bitmiş ("0/") olanlar alınır (birleştirme için)."""
         img, ox, oy = g
-        xs = [b for b in self.goz.bul(g, "x", 0.8, 6) if b[0] < ref_x]
-        if not xs:
+        X = self.liste_x(g, ref_x)
+        if not X:
             return []
-        X = max(xs, key=lambda b: b[0])
         o = self.goz.o
         sonuc = []
         for r in range(4):
@@ -614,10 +613,15 @@ class Bot:
             self.tikla(x[0], x[1], bekle=1.0)
             self.kalp_sekmesine_don()
 
+    def liste_x(self, g, ref_x):
+        """Balık listesinin kırmızı X'i. Panelin kendi X'i (düğmenin ~170 px sağında) hariç; liste panelin
+        solunda ya da (panel ekranın solundaysa) sağında açılabilir."""
+        xs = [b for b in self.goz.bul(g, "x", 0.8, 6) if abs(b[0] - (ref_x + self.goz.o(170))) > self.goz.o(35)]
+        return min(xs, key=lambda b: abs(b[0] - ref_x)) if xs else None
+
     def listeyi_kapat(self, g, cift):
-        xs = [b for b in self.goz.bul(g, "x", 0.8, 5) if b[0] < cift[0]]
-        if xs:
-            x = min(xs, key=lambda b: abs(b[0] - cift[0]))
+        x = self.liste_x(g, cift[0])
+        if x:
             self.tikla(x[0], x[1])
 
     def cift_sec(self, k):
@@ -708,7 +712,7 @@ class Bot:
             if self.ayar.get("arka_istek") and "arka_yontem" not in self.ayar:
                 self.arka_test(g, cift)
                 return
-            if [b for b in self.goz.bul(g, "x", 0.8, 6) if b[0] < cift[0]]:    # liste açık kalmış
+            if self.liste_x(g, cift[0]):                       # liste açık kalmış
                 self.listeyi_kapat(g, cift)
                 return
             if time.monotonic() - self._son_akv > 300:         # 5 dakikada bir seviye kontrolü
