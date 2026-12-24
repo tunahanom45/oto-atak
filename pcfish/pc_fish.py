@@ -14,7 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-SURUM = "1.7.2"
+SURUM = "1.7.3"
 DOSYA_ADI = "pc_fish.py"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/pcfish/"
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/pcfish/"
@@ -302,6 +302,7 @@ class Bot:
         self.fare = mouse.Controller()
         self.calisiyor = False
         self.sayac = 0
+        self.nadir_sayac = 0
         self.son_hareket = time.monotonic()
         self._biz_bitis = 0.0
         self.durum_metin = ""
@@ -379,6 +380,15 @@ class Bot:
         kirmizi = int(((r > 170) & (gr < 130) & (b < 140)).sum())
         return kirmizi >= max(4, self.goz.o(10) ** 2 // 4)
 
+    @staticmethod
+    def renkli(p):
+        """Yazıdaki renkli (yeşil/sarı/turuncu/kırmızı/mor) piksel sayısı: Az Bulunur ve üstü nadirlikler renkli yazılır,
+        Yaygın gri/açık mavi."""
+        if p.size == 0:
+            return 0
+        h = cv2.cvtColor(p, cv2.COLOR_BGR2HSV)
+        return int(((h[..., 2] > 140) & (h[..., 1] > 110) & ((h[..., 0] < 85) | (h[..., 0] > 135))).sum())
+
     def kartlar(self, g, ref_x, sifirli=False):
         """Açık balık listesindeki kullanılabilir kartlar: [(orta_x, orta_y, küçük_resim)].
         Liste, sağ üstündeki kırmızı X'ten bulunur (paneldeki X'in solunda olan). Soluk kart (dinleniyor /
@@ -410,6 +420,9 @@ class Bot:
                          cv2.minMaxLoc(cv2.matchTemplate(etiket, s0, cv2.TM_CCOEFF_NORMED))[1] > esik)
                 if sifir != sifirli:
                     continue
+                nadir = self.renkli(img[cy + o(10):cy + o(30), cx - o(38):cx + o(38)]) > self.goz.o(9) ** 2
+                if sifirli and nadir:
+                    continue                           # Az Bulunur ve üstü asla birleştirilmez
                 kucuk = cv2.resize(cv2.cvtColor(p, cv2.COLOR_BGR2GRAY), (12, 12)).astype(int).ravel()
                 sonuc.append((cx + ox, cy + oy, kucuk))
         return sonuc
@@ -598,6 +611,19 @@ class Bot:
     def sonuc_gec(self, g, y):
         """Sonuç ekranı ("Yeni bir balık keşfettiniz"). Oradaki Çiftleştir aynı çifti tekrar çiftleştirdiği için
         basılmaz: ya Yerleştir'e basılır ya da kalp sekmesiyle seçim ekranına dönülür."""
+        img, ox, oy = g
+        cx, cy = y[0] + self.goz.o(72) - ox, y[1] - self.goz.o(293) - oy
+        if self.renkli(img[max(0, cy - self.goz.o(10)):cy + self.goz.o(10), max(0, cx - self.goz.o(60)):cx + self.goz.o(60)]) \
+                > self.goz.o(8) ** 2:
+            self.nadir_sayac += 1
+            self.log("★ NADİR BALIK ÇIKTI! (bu oturumda %d) — listede duruyor." % self.nadir_sayac)
+            self.hata_kaydet(g, "Nadir balık")
+            if WIN:
+                try:
+                    import winsound
+                    winsound.MessageBeep(0x40)
+                except Exception:
+                    pass
         if int(self.ayar.get("sonuc", 0)) == 1:
             self.tikla(y[0], y[1], bekle=1.0)
             return
