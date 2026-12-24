@@ -14,7 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-SURUM = "1.6.3"
+SURUM = "1.6.4"
 DOSYA_ADI = "pc_fish.py"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/pcfish/"
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/pcfish/"
@@ -49,6 +49,17 @@ from pynput import keyboard, mouse  # noqa: E402
 
 
 # ---------------------------------------------------------------- güncelleme
+GUNCELLEME_LOG = os.path.join(KLASOR, "pcfish_guncelleme.txt")
+
+
+def _glog(m):
+    try:
+        with open(GUNCELLEME_LOG, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + m + "\n")
+    except OSError:
+        pass
+
+
 def kendini_guncelle() -> bool:
     """pcfish/surum.json'daki dosyalardan değişenleri indirir (SHA-256 doğrulamalı). True → yeniden başlat."""
     import urllib.request
@@ -59,11 +70,13 @@ def kendini_guncelle() -> bool:
                                           headers={"Accept": "application/vnd.github.raw", "User-Agent": "PcFish"})
             with urllib.request.urlopen(iste, timeout=sure) as y:
                 return y.read()
-        except Exception:
-            with urllib.request.urlopen(GUNCELLEME_ADRES + ad + "?t=%d" % time.time(), timeout=sure) as y:
+        except Exception as e:
+            _glog("API'den alınamadı (%s): %r" % (ad, e))
+            iste = urllib.request.Request(GUNCELLEME_ADRES + ad + "?t=%d" % time.time(), headers={"User-Agent": "PcFish"})
+            with urllib.request.urlopen(iste, timeout=sure) as y:
                 return y.read()
     try:
-        bilgi = json.loads(indir("surum.json", 6).decode("utf-8"))
+        bilgi = json.loads(indir("surum.json", 8).decode("utf-8"))
         yeni = {}
         for ad, ozet in bilgi.get("dosyalar", {}).items():
             if "/" in ad or "\\" in ad or ad.startswith("."):
@@ -74,8 +87,9 @@ def kendini_guncelle() -> bool:
                         continue
             except OSError:
                 pass
-            veri = indir(ad, 20)
+            veri = indir(ad, 30)
             if hashlib.sha256(veri).hexdigest() != ozet:
+                _glog("bozuk indirme: %s" % ad)
                 return False                  # bozuk indirme: hiçbir şeyi değiştirme
             yeni[ad] = veri
         for ad, veri in yeni.items():
@@ -83,8 +97,10 @@ def kendini_guncelle() -> bool:
             with open(yol + ".yeni", "wb") as f:
                 f.write(veri)
             os.replace(yol + ".yeni", yol)
+        _glog("sunucu %s, bu %s, değişen: %s" % (bilgi.get("surum"), SURUM, ", ".join(yeni) or "yok"))
         return DOSYA_ADI in yeni
-    except Exception:
+    except Exception as e:
+        _glog("güncelleme yapılamadı: %r" % e)
         return False
 
 
@@ -825,6 +841,11 @@ def main():
         return
     bot = Bot()
     p = Pencere(bot)
+    try:
+        with open(GUNCELLEME_LOG, encoding="utf-8") as f:
+            bot.log("Güncelleme: " + f.read().strip().splitlines()[-1][20:])
+    except (OSError, IndexError):
+        pass
     bot.log("PC Fish Yardımcısı v%s açıldı. Ayar gerekmez; Çiftleştirme penceresini açıp Ctrl+F8'e bas." % SURUM)
     kisayollar(bot)
     threading.Thread(target=bot.dongu, daemon=True).start()
