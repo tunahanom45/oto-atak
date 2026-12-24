@@ -14,7 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-SURUM = "1.6.1"
+SURUM = "1.6.2"
 DOSYA_ADI = "pc_fish.py"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/pcfish/"
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/pcfish/"
@@ -320,14 +320,23 @@ class Bot:
             while time.monotonic() - self.son_hareket < 1.5 and time.monotonic() < son:
                 time.sleep(0.15)
         eski = tuple(self.fare.position)
-        self._biz_bitis = time.monotonic() + 0.8
+        self._biz_bitis = time.monotonic() + 2.0
+        # oyun düşük kare hızında çalışabiliyor: imleci kademeli götür, oyun yeni yeri görsün, sonra bas
+        x0, y0 = eski
+        for i in range(1, 5):
+            self.fare.position = (int(x0 + (x - x0) * i / 4), int(y0 + (y - y0) * i / 4))
+            time.sleep(0.02)
         self.fare.position = (x, y)
-        time.sleep(0.06)
+        time.sleep(0.15)
+        self.fare.move(1, 0)
+        time.sleep(0.03)
+        self.fare.move(-1, 0)
+        time.sleep(0.12)
         self.fare.press(mouse.Button.left)
-        time.sleep(0.06)
+        time.sleep(0.12)
         self.fare.release(mouse.Button.left)
-        time.sleep(0.07)
-        self.fare.position = eski                    # imleç hemen yerine döner
+        time.sleep(0.15)
+        self.fare.position = eski                    # imleç yerine döner
         self._biz_bitis = time.monotonic() + 0.3
         time.sleep(bekle)
 
