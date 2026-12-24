@@ -14,7 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-SURUM = "1.6.0"
+SURUM = "1.6.1"
 DOSYA_ADI = "pc_fish.py"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/pcfish/"
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/pcfish/"
@@ -140,6 +140,7 @@ OK_KART = (40, 39)                   # yeşil okun sol üstünden kartın ortas�
 BIR_YUVA = [(-138, -328), (-47, -328), (44, -328), (135, -328),
             (-138, -235), (-47, -235), (44, -235), (135, -235),
             (-47, -142), (44, -142)]
+IPTAL_TAMAM = 95                    # tür seçme penceresinde Tamam'dan İptal'e
 YERLESTIR_CIFT = 125                 # sonuç ekranında Yerleştir'in ortasından Çiftleştir'e
 
 
@@ -241,7 +242,7 @@ class Goz:
         """Çiftleştir ya da Yerleştir düğmesini farklı boyutlarda arayıp oyunun ölçeğini bulur."""
         img = g[0]
         en_iyi = (0, None)
-        for ad in ("cift", "yerlestir", "kapat", "lv"):
+        for ad in ("cift", "yerlestir", "kapat", "lv", "tamam"):
             for o in np.arange(0.5, 2.51, 0.05):
                 s = SABLON[ad]
                 s = cv2.resize(s, None, fx=o, fy=o, interpolation=cv2.INTER_AREA if o < 1 else cv2.INTER_NEAREST)
@@ -332,7 +333,7 @@ class Bot:
 
     # --- ekran
     def hazirla(self, g):
-        if self.goz.olcek is None or not any(self.goz.bul(g, a, 0.75, 1) for a in ("cift", "yerlestir", "kapat", "lv")):
+        if self.goz.olcek is None or not any(self.goz.bul(g, a, 0.75, 1) for a in ("cift", "yerlestir", "kapat", "lv", "tamam")):
             if not self.goz.olcek_bul(g):
                 return False
             if self.ayar.get("olcek") != self.goz.olcek:
@@ -493,6 +494,9 @@ class Bot:
             secilen = 0
             for i, (dx, dy) in enumerate(BIR_YUVA):
                 self.tikla(bx + self.goz.o(dx), by + self.goz.o(dy), bekle=0.8)
+                tm = self.goz.bul(ekran(), "tamam", 0.8, 1)
+                if tm:                                      # "Birleştirilecek balık türünü seçin" → oyundaki seçimle Tamam
+                    self.tikla(tm[0][0], tm[0][1], bekle=1.0)
                 k = self.kartlar(ekran())
                 if i == 0 and len(k) < 10:                  # 10 uygun balık yoksa hiç başlama
                     self.listeyi_kapat(ekran(), btn[0])
@@ -599,6 +603,13 @@ class Bot:
             if kp:
                 self.tikla(kp[0][0], kp[0][1], bekle=0.8)
                 self.log("Açılır pencere kapatıldı.")
+                return
+            # yarıda kalmış "tür seçin" penceresi → İptal
+            tm = self.goz.bul(g, "tamam", 0.8, 1)
+            if tm and not self.goz.bul(g, "yerlestir", 0.8, 1):
+                self.tikla(tm[0][0] + self.goz.o(IPTAL_TAMAM), tm[0][1], bekle=0.8)
+                self.log("Açık kalan seçim penceresi kapatıldı.")
+                self.kalp_sekmesine_don()
                 return
             # sonuç ekranı ("Yeni bir balık keşfettiniz" / Yerleştir + Çiftleştir)
             yer = self.goz.bul(g, "yerlestir", 0.8, 1)
