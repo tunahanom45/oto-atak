@@ -14,7 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-SURUM = "1.6.4"
+SURUM = "1.7.0"
 DOSYA_ADI = "pc_fish.py"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/pcfish/"
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/pcfish/"
@@ -145,6 +145,7 @@ SABLON_B64 = {
     "tab_bir": "iVBORw0KGgoAAAANSUhEUgAAAB4AAAAYCAIAAABiC9roAAADXklEQVR4nIVVzW7bRhD+ZkVF6qUQZSkU1RhQqHurygZaC8gz9Al6KhIfcvHB1+YJctA7+Fi/hYGeKsV5ALoCJJhcyCKZUxyb1uQw5GqVyPBiRfFn99uZ+Wa+IXd0DIAAAFz8ykHFPzM3o2k47lnf0D+ZJZ1fm/EHAElnWAKQ2aUIJE9s4AgkAzJR4P7xj56cY3EhMxz3mvGH8HRegjLLDTMYYChjIW2s3GG8npwTked55q2enAPQWm87aUwFSUAeiQmbL240+ffP/+yAjM4OI6fh5xmAxB9+Wf4PcK0dmE3kHr0x5rrRxN6cdg/AYDAzM69b+qP9Naq6Yghb7tZagTHTKc3bSdTkxvtFEFfeYNUZ3N3MSl8YzASSSJaBttwH1JrXeJyolv4oRJFSRKrWDkosYi75AtfaQRFjiy5FoDU/4CmiqDSo3n7p51k3z356+NTNMz/Pau0AQK390s/TZjTdWO8eHa/5AYw9fbmDqKrr36cAUv/g9uZK7r9P8NQfutE0HPf6J7NVZyDcOACIFGO96gxGZ/YWRE6joAvAzZV/nxagiwt7WTh+1T+ZhuMeFhfAPhiKKqQcB2ATu5U3uFvNtugokpH8PA1P51jM8TbW78jzPJPRHi7CU2AhtYNKxbldXgFQQoTUH4BnLeMslxN2qsuyAtTzhButtTlJcGEKnUBEak9f7sWXfp7JNBC1VpB0hv33+1rr+G8InCFcaz06O8R2ZTLYKTQFcKPJDgHyh81oinia+MOkMxQydrI9OjuU9wwubJVCd68nRV6/s/Lvxav+ySw8nfff76f+gfHXz1MbuuAZkPy5dhoibUaenhIgKmb9eRBVXXvaZ8ijVBP9+NtfYCal9uIdeX3tNLp5hjKvAdTbgc3VN6PeCj4vQzCDQI3fX1MpqN/I07XTECakgsVfM8xhxWB+1uqt1w9gvkvmBJB79GYjnaCt1QCz5B918+xRkoHl85+JQKSkiwjYJtaiZ3VRxXLIugL3+y4TTUW8nIpTqVSVqhAp0xKUYahExy70p8TLLqTSUnKPjktYsm+I5FCWUt/ZZeJqs3OfAMi6h5+XIYAf2oHpUwZ6e9DWRVqNawkmgLjaLO3byEABDVDRZWi7zW58si+U+MPb5RXAJL1V3oIIZNBtmK+W/OLqVI/htgAAAABJRU5ErkJggg==",
     "birlestir": "iVBORw0KGgoAAAANSUhEUgAAAEEAAAAYCAIAAAAqFActAAAEIElEQVR4nO2XXUwcVRTHz8zszOzMsLuwfOzCAltaJYtraRsKptTF2qqR+gUPYlJ9sembxjRRY2xSkyaaqDExNvENX1oT7QfqS6XiWjCtKzECfsEWlG+WtfsB7DKzOx935vpA1S0GFwpFavi93XvPOXP+5957coc4VtwNtznkf53AGrCpYWOwqWFjsKlhY7CkBrJUZTyI8SDag3RBQayishIAeI9yW49Q/7Tf84b1wPs2w5m6iSQQq1S/zJe0EDfhCwCmpRZ8LxZsr3cAAMZYSaPQaOKLE78b41Df7EwmxJHW6CJ7hoeq2sIOZnKZSQPA3uP5g11zscs66dQeeNo9+Eto+mxyLTUAAGOmOs4ECYIocPENB6sSM1LgJbXr3IgsKwBmxCoG1gzQbR5eieDM/BCWCaByvdz8AFqYJGQKAEgOUFoHAAMj90HL3kfLxgditJ2U40b76WB0XAIQEKvoWMNg5Hp5aUinJHZVGgBgojc102mybder60TOSgFA3cOlKUmebI03vufMczKphLH1rry+wBgYf3v5jrmqGwpyrGxyLt3jD/e+K1Yezqltsuc7BFVBkdD8dxdCjYfL8/Jzmp/34ufg5DPd9Y+4R4eil86nWk6Vp9MyL3CuLTZ/28DAm1klZNPg3VdI3E/anZyu6yM/zgGwBEEYoAMAALbZWROtfOv/LRGVi8vMCy7bWnJ8TWW9geHg5bndjSX3PlE2HOiveSwPKO2z1r78EsG5RYgE0z2d445S65cfDQKAFsOUiQS4vpl2B5cS5e6vorPTCgC/Kg2smancnQsAFisfC4tYXrytOVb+7FsDcT8NAMV/Fqx8JweAxRjhriqMjmm76q2lNayqIpfLWuFx9LeLPSdmDZYmG80AIMbRVBtBMkxmWIuNO330qjHGAVBZapxVgyKrn77za/SSUeijn3rNU/d40dgHkUyDdEqJdhuLWhtvNWGMK2tsC8ORwWmSho6TU74j+TsbinfdR/xwJeR/5YY4BqDMoTQvozF6+V0/u06KYGYDoMoGa15WWGlOoxlT54ehiU+0vyZJmbnwzYx137U9h4pq97u/bwjd+InllHtJ/s2ZIIi6JhfRBJY81n1nQdfnPy8nYtCfrLpHfOjZitG6pIkmHW7hzKtXn3y9PDw6n04YgiCkU0psKJWs0CiK3HHAcbePvPj28K3SMD0RLyxlAEBTtYvn+r4+PstBLkI6Nq5fvsSMlGkfjyQB4FqX2l40uuPB3PIqXlP18GRMjhjRcLLMI9gLLOGpGf/5fgjzg6ekK9VDrjssKVFBhiYm5YUgGGNNQ7ASiPX5j9Ox5n2Br292RqeltkMhiqBXeX4yWbf3EuHcxg//lCx2WxRDym6+EtasGFnBJKJY1PFxkCWzt/wVsU5n6Zbyv35730b8Afz/teQ6vtXNAAAAAElFTkSuQmCC",
     "tamam": "iVBORw0KGgoAAAANSUhEUgAAADIAAAAWCAIAAAANYFjGAAAC2klEQVR4nO2WX0hTURzHv3c67506zZX/0Zy6Ev/M+SfNKYb9xTJSyx6TUtxDImUPPgQR9FCQ0Uv0oogP9lIExUDKyqdEqB4kdbNpbma4zanZNr3e7d57ehBG+Yc2CPNhn6dzzu98Dx/OOXAORffFYPch+d8CWxPUCoSgViAEtQIhdEP/aVZvyp6UDYOdww+eU/07pQRs1lr1sNZFKwB1mnrUMkpAADg4B5idtNqk1TZxA4Cazu5V9nA81/KlFQAjhN1NvFUQr4lmojkv9/H7pzuz907Jj+pydEPmoSMZlXQoPb0wPeX6WplSKZMy5gWLbrwVgC7xSnmCNi4yDoDBZmyf7HCGrb4t1JvspvRYZYwsZt7l0Jv1dapahUzhcDm6jN0vhQH4f7di6Vie5T/PjIqCWJ9fVyWtCKVCs5IONhRcsC7YFn8u1hTUXMxtsC/Y5n/M1xScuZ18E0CIGCKXyMdnDXNL1vriumv7rgJQhMeUZ2jZFXZmfqY0s6RZ3cStcBa7pUhZ1JjRuPVubUe7qaOMKT4gVznmHPnp+emydBtsAMYsYzpTa1VkhVqpNswYWkytxYwmd39uQkQ8gMf2rneOwWJFIcPKStdKkiOS4QQA94q7caQZUmow4RURyKWRJkip13H6vRGKALQY0L2HurOTst2rbi/v/b20zC4DIISIRHSuOQF4iEck4nr1Uc7DMuVhgRdYjqWltC/lWnNBSgEgIL62LwU/D/F6ZptWpe17/6S6v2Zg+s0fNWrbVIOi9njWsWHj8Fn9ufsfOr2Cd9upm/DvEAkoioqKiLqsbKzYX+7/6gAYmjmfWleWpJWFyf6BFi/wvnaXuScvPu90XjUv8EMTQ5HSyPVxlmN9czgPtyH7bOnFSeMJTapGk6YxfjNOzk36r0X58w2M8oQDUBHllMdMaFBeEAlxylh/UhIvJREpXipQoIhInOF/SQWgtfPs0jcxqBUIvwDeThy4rApCTAAAAABJRU5ErkJggg==",
+    "sifir": "iVBORw0KGgoAAAANSUhEUgAAAAoAAAALCAIAAADJDItPAAABDklEQVR4nH2QP0sCcQBA3/040Tg1C0klq7OyPE8pM6ulwZbA9ramom/Q0Pdo6kM0lUQQYg4ShC06WP4ZojhJMDBPLLxaWvOtb3pPUqIH/I8Y4QAZyKz5tHBQi4Te251CsTzt97waH8DuzroMxDX1+Gi/Wq0lE/rcrD+XfwCcimMvkxZAKhmt15tn5xfZ6/zqig4/QHo7YRgtAXi9k+12B3huvLldLo9bAeKxpXLlSQCSJA2tITAYfFuWZbfbFlR/IODL3ZUEYJr9MYcDmPA4ge5nf2sjVqs1ur0vATSaL6o6M+Ud30zphtEy+wMtslh6rPyFXd3cz4eCpyeHvZ55mb1dDqs2WS4UK0hCGn3tF5kCWRDi0FpVAAAAAElFTkSuQmCC",
 }
 SABLON = {k: cv2.imdecode(np.frombuffer(base64.b64decode(v), np.uint8), cv2.IMREAD_COLOR) for k, v in SABLON_B64.items()}
 # 100% ölçekte "Çiftleştir" yazısının ortasına göre konumlar
@@ -378,19 +379,40 @@ class Bot:
         kirmizi = int(((r > 170) & (gr < 130) & (b < 140)).sum())
         return kirmizi >= max(4, self.goz.o(10) ** 2 // 4)
 
-    def kartlar(self, g):
-        """Listede yeşil oklu (hazır) kartlar: [(orta_x, orta_y, küçük_resim)]."""
+    def kartlar(self, g, ref_x, sifirli=False):
+        """Açık balık listesindeki kullanılabilir kartlar: [(orta_x, orta_y, küçük_resim)].
+        Liste, sağ üstündeki kırmızı X'ten bulunur (paneldeki X'in solunda olan). Soluk kart (dinleniyor /
+        kullanımda) ve kilitli yuva atlanır. sifirli=False: çiftleştirme hakkı "0/" olanlar atlanır;
+        sifirli=True: yalnızca hakkı bitmiş ("0/") olanlar alınır (birleştirme için)."""
         img, ox, oy = g
+        xs = [b for b in self.goz.bul(g, "x", 0.8, 6) if b[0] < ref_x]
+        if not xs:
+            return []
+        X = max(xs, key=lambda b: b[0])
+        o = self.goz.o
         sonuc = []
-        for b in self.goz.bul(g, "ok", 0.82, 40):
-            if not self.ok_parlak(g, b):
-                continue                   # soluk ok = balık dinleniyor
-            x, y = b[2] + self.goz.o(OK_KART[0]), b[3] + self.goz.o(OK_KART[1])
-            r = self.goz.o(22)
-            parca = img[max(0, y - r - oy):y + r - oy, max(0, x - r - ox):x + r - ox]
-            kucuk = cv2.resize(cv2.cvtColor(parca, cv2.COLOR_BGR2GRAY), (12, 12)).astype(int).ravel() if parca.size else np.zeros(144, int)
-            sonuc.append((x, y, kucuk))
-        sonuc.sort(key=lambda k: (k[1] // max(1, self.goz.o(40)), k[0]))     # satır satır, soldan sağa
+        for r in range(4):
+            for c in range(3):
+                cx, cy = X[0] + o(-218 + c * 92) - ox, X[1] + o(113 + r * 92) - oy
+                y1, y2, x1, x2 = cy - o(35), cy + o(35), cx - o(35), cx + o(35)
+                if y1 < 0 or x1 < 0 or y2 > img.shape[0] or x2 > img.shape[1]:
+                    continue
+                p = img[y1:y2, x1:x2]
+                v = cv2.cvtColor(p, cv2.COLOR_BGR2HSV)[..., 2].mean()
+                if v < 85 or p.std() < 42:
+                    continue                           # soluk (dinleniyor/kullanımda) ya da kilitli
+                etiket = img[max(0, cy - o(48)):cy - o(26), x1:x2]
+                s0 = SABLON["sifir"]
+                if etiket.size and abs(self.goz.olcek - 1) > 0.01:      # yazıyı %100 boyuta getirip karşılaştır
+                    etiket = cv2.resize(etiket, None, fx=1 / self.goz.olcek, fy=1 / self.goz.olcek,
+                                        interpolation=cv2.INTER_AREA)
+                esik = 0.94 if abs(self.goz.olcek - 1) <= 0.01 else 0.85
+                sifir = (etiket.shape[0] >= s0.shape[0] and etiket.shape[1] >= s0.shape[1] and
+                         cv2.minMaxLoc(cv2.matchTemplate(etiket, s0, cv2.TM_CCOEFF_NORMED))[1] > esik)
+                if sifir != sifirli:
+                    continue
+                kucuk = cv2.resize(cv2.cvtColor(p, cv2.COLOR_BGR2GRAY), (12, 12)).astype(int).ravel()
+                sonuc.append((cx + ox, cy + oy, kucuk))
         return sonuc
 
     def ok_parlak(self, g, b):
@@ -522,7 +544,7 @@ class Bot:
                 tm = self.goz.bul(ekran(), "tamam", 0.8, 1)
                 if tm:                                      # "Birleştirilecek balık türünü seçin" → oyundaki seçimle Tamam
                     self.tikla(tm[0][0], tm[0][1], bekle=1.0)
-                k = self.liste_bekle(10 if i == 0 else 1)[1]
+                k = self.liste_bekle(bx, 10 if i == 0 else 1, sifirli=True)[1]
                 if i == 0 and len(k) < 10:                  # 10 uygun balık yoksa hiç başlama
                     self.listeyi_kapat(ekran(), btn[0])
                     self.durum("Birleştirmek için 10 balık lazım, %d var" % len(k))
@@ -559,12 +581,12 @@ class Bot:
         finally:
             self.kalp_sekmesine_don()
 
-    def liste_bekle(self, en_az=2, sure=4.0):
+    def liste_bekle(self, ref_x, en_az=2, sure=4.0, sifirli=False):
         """Balık listesi açılınca hazır kartları okur; oyun yavaş çiziyorsa birkaç kez daha bakar."""
         son = time.monotonic() + sure
         while True:
             g = ekran()
-            k = self.kartlar(g)
+            k = self.kartlar(g, ref_x, sifirli)
             if len(k) >= en_az or time.monotonic() > son:
                 return g, k
             time.sleep(0.4)
@@ -676,7 +698,7 @@ class Bot:
             if self.ayar.get("arka_istek") and "arka_yontem" not in self.ayar:
                 self.arka_test(g, cift)
                 return
-            if any(self.ok_parlak(g, b) for b in self.goz.bul(g, "ok", 0.82, 40)):     # liste açık kalmış
+            if [b for b in self.goz.bul(g, "x", 0.8, 6) if b[0] < cift[0]]:    # liste açık kalmış
                 self.listeyi_kapat(g, cift)
                 return
             if time.monotonic() - self._son_akv > 300:         # 5 dakikada bir seviye kontrolü
@@ -692,7 +714,7 @@ class Bot:
             sol = (cift[0] + self.goz.o(SOL_KUTU[0]), cift[1] + self.goz.o(SOL_KUTU[1]))
             sag = (cift[0] + self.goz.o(SAG_KUTU[0]), cift[1] + self.goz.o(SAG_KUTU[1]))
             self.tikla(*sol, bekle=0.8)
-            g, k = self.liste_bekle(2)
+            g, k = self.liste_bekle(cift[0], 2)
             if len(k) < 2:
                 self.hata_kaydet(g, "Listede %d hazır balık görüldü" % len(k))
                 self.listeyi_kapat(g, cift)
@@ -702,7 +724,7 @@ class Bot:
             a, b = self.cift_sec(k)
             self.tikla(a[0], a[1])
             self.tikla(*sag, bekle=0.8)
-            g2, k2 = self.liste_bekle(1)
+            g2, k2 = self.liste_bekle(cift[0], 1)
             yakin = self.goz.o(15)
             aday = [x for x in k2 if abs(x[0] - b[0]) <= yakin and abs(x[1] - b[1]) <= yakin] or \
                    [x for x in k2 if abs(x[0] - a[0]) > yakin or abs(x[1] - a[1]) > yakin]
