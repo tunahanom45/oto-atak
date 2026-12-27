@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.4.6"
+SURUM = "2.4.7"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -3150,6 +3150,9 @@ class OtoAtak:
                 time.sleep(0.5)
 
     def baslat(self) -> bool:
+        if getattr(self, "izinsiz", False):
+            self.log("Bu bilgisayarın Oto Atak izni yok.")
+            return False
         self.hata = ""
         self.bilgi = ""
         if self.arka is not None:
@@ -6195,10 +6198,93 @@ def tek_kopya() -> bool:
     return True
 
 
+# ---- cihaz izni ----
+# Her bilgisayarın kalıcı bir cihaz kodu var (Windows MachineGuid'den). İzin listesi açık depodaki lisans.json'da:
+# {"zorunlu": true/false, "cihazlar": {"KOD": "ad"}}. zorunlu açıkken listede olmayan cihazda program açılmaz.
+# İnternet yoksa son başarılı kontrol 3 gün geçerli; hiç kontrol yapılamadıysa açılır (sahibi kilitlenmesin).
+LISANS_ONBELLEK = os.path.join(_KLASOR, "oto_atak_izin.json")
+
+
+def cihaz_kodu() -> str:
+    kimlik = ""
+    if sys.platform == "win32":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0,
+                                winreg.KEY_READ | getattr(winreg, "KEY_WOW64_64KEY", 0)) as k:
+                kimlik = str(winreg.QueryValueEx(k, "MachineGuid")[0])
+        except OSError:
+            pass
+    if not kimlik:
+        import uuid
+        kimlik = "%012x" % uuid.getnode()
+    import hashlib
+    h = hashlib.sha256(("otoatak:" + kimlik.lower()).encode()).hexdigest()[:10].upper()
+    return h[:5] + "-" + h[5:]
+
+
+def izin_kontrol() -> tuple:
+    """(izinli_mi, mesaj)."""
+    import urllib.request
+    kod = cihaz_kodu()
+    bilgi = None
+    for adres in (GUNCELLEME_API + "lisans.json?ref=main", GUNCELLEME_ADRES + "lisans.json?t=%d" % time.time()):
+        try:
+            iste = urllib.request.Request(adres, headers={"Accept": "application/vnd.github.raw", "User-Agent": "OtoAtak"})
+            with urllib.request.urlopen(iste, timeout=8) as y:
+                bilgi = json.loads(y.read().decode("utf-8"))
+            break
+        except Exception:
+            continue
+    if bilgi is None:                       # internet yok: son kontrol
+        try:
+            with open(LISANS_ONBELLEK, encoding="utf-8") as f:
+                o = json.load(f)
+            if o.get("kod") == kod and time.time() - float(o.get("at", 0)) < 3 * 86400:
+                return bool(o.get("izin")), ""
+            if o.get("kod") == kod and not o.get("izin"):
+                return False, "Bu bilgisayarın Oto Atak izni yok."
+        except (OSError, ValueError):
+            pass
+        return True, ""
+    izin = (not bilgi.get("zorunlu")) or kod in (bilgi.get("cihazlar") or {})
+    try:
+        with open(LISANS_ONBELLEK, "w", encoding="utf-8") as f:
+            json.dump({"kod": kod, "izin": izin, "at": time.time()}, f)
+    except OSError:
+        pass
+    return izin, ("" if izin else "Bu bilgisayarın Oto Atak izni yok.")
+
+
+def izin_yok_penceresi(kod: str, mesaj: str) -> None:
+    k = tk.Tk()
+    k.title("Oto Atak")
+    k.attributes("-topmost", True)
+    ttk.Label(k, text=mesaj, font=("Segoe UI", 11, "bold"), padding=(16, 14, 16, 4)).pack()
+    ttk.Label(k, text="İzin almak için bu cihaz kodunu Oto Atak'ı veren kişiye gönder:", padding=(16, 0)).pack()
+    e = ttk.Entry(k, font=("Consolas", 16), justify="center", width=14)
+    e.insert(0, kod)
+    e.configure(state="readonly")
+    e.pack(padx=16, pady=10)
+
+    def kopyala():
+        k.clipboard_clear()
+        k.clipboard_append(kod)
+    f = ttk.Frame(k, padding=(16, 0, 16, 14))
+    f.pack()
+    ttk.Button(f, text="Kodu kopyala", command=kopyala).pack(side="left", padx=4)
+    ttk.Button(f, text="Kapat", command=k.destroy).pack(side="left", padx=4)
+    k.mainloop()
+
+
 def main() -> None:
     if "--guncelleme-yok" not in sys.argv and kendini_guncelle():
         import subprocess
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "--guncelleme-yok"] + KOPYA_ARG)
+        return
+    izin, mesaj = izin_kontrol()
+    if not izin:
+        izin_yok_penceresi(cihaz_kodu(), mesaj)
         return
     for _ in range(20):                    # güncelleme sonrası yeniden açılışta eski kopyanın kapanmasını bekle
         if tek_kopya():
@@ -6214,7 +6300,7 @@ def main() -> None:
         k.destroy()
         return
     bot = OtoAtak()
-    bot.log("Oto Atak v%s açıldı." % SURUM)
+    bot.log("Oto Atak v%s açıldı. Cihaz kodu: %s" % (SURUM, cihaz_kodu()))
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_guncelleme.txt"), encoding="utf-8") as f:
             son = f.read().strip().splitlines()[-1]
@@ -6224,6 +6310,17 @@ def main() -> None:
     pencere = Pencere(bot)
     threading.Thread(target=bot.dongu, daemon=True).start()
     threading.Thread(target=bot.hareket_dongu, daemon=True).start()
+
+    def izin_izle():                       # açıkken izin kaldırılırsa saatte bir kontrolde durur
+        while True:
+            time.sleep(3600)
+            try:
+                if not izin_kontrol()[0]:
+                    bot.durdur("Bu bilgisayarın Oto Atak izni kaldırıldı.", ses=True)
+                    bot.izinsiz = True
+            except Exception:
+                pass
+    threading.Thread(target=izin_izle, daemon=True).start()
 
     KISA = {K_ROTA[1]: lambda: pencere.rota_degistir(), K_BASLA[1]: lambda: pencere.degistir(), K_KAPAT[1]: lambda: pencere.cikis()}
     if K_TANI[1]:
