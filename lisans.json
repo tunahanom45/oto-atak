@@ -5,6 +5,46 @@
   "4acfb4b855d654cff4b67087aab94cea3e0f2692db55c9894765dbd26f6870c0": {
    "ad": "Sahip",
    "bitis": "2099-12-31"
+  },
+  "10d1bb572fcda95b34bab627c0031ac2324d76ffd9c0db6c7779c58537ce4f76": {
+   "ad": "Pin 1",
+   "bitis": "2027-01-26"
+  },
+  "9b8f0b2ebc29c52afafdce26544d148c5216ee5c85fdd7352e3e9f4e4066d292": {
+   "ad": "Pin 2",
+   "bitis": "2027-01-26"
+  },
+  "15cebc8d24a7ea4b3b905f6dacb702b261ad904c06c30f6938401bb3e7c577d5": {
+   "ad": "Pin 3",
+   "bitis": "2027-01-26"
+  },
+  "b602fb991b046ab546a81b9df2b9cec2f523e81498bf06f835b3d659a445fdd1": {
+   "ad": "Pin 4",
+   "bitis": "2027-01-26"
+  },
+  "808cd32650336ea103a2a4d3b6cdd50ac11d65471d2af2bfb4d2051f14e2f973": {
+   "ad": "Pin 5",
+   "bitis": "2027-01-26"
+  },
+  "5c6897efabad79d5e27ec6291e55e37860e386b9b4af51c4e4b2c0a53dc3f4df": {
+   "ad": "Pin 6",
+   "bitis": "2027-01-26"
+  },
+  "9aaa536833d1f6b472cb8bd86fa772f26b5c31079da1fc5932da29c0d962b679": {
+   "ad": "Pin 7",
+   "bitis": "2027-01-26"
+  },
+  "3da6fb6c13a46a89e5062b4bfae3316f6632f0cecfd14a2160ba1c1e0ee7610c": {
+   "ad": "Pin 8",
+   "bitis": "2027-01-26"
+  },
+  "19fddaf6b486c9aba4728612c6473643d1653463571075c58a3f045aec8391de": {
+   "ad": "Pin 9",
+   "bitis": "2027-01-26"
+  },
+  "cd7f078e0246af57355edc3d531321a08273a41c7de7abcd29461e67bdf18edd": {
+   "ad": "Pin 10",
+   "bitis": "2027-01-26"
   }
  }
 }
