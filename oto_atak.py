@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.4.4"
+SURUM = "2.4.5"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1038,13 +1038,26 @@ YAKLAS_JS = r"""
 (() => {
   const G = window.__oaOyun;
   if (!G || !G.ents || G.stopped || !G.targetId) return 'yok';
-  const t = G.ents.get(G.targetId);
+  let t = G.ents.get(G.targetId);
   if (!t || t.kind !== 2) return 'yok';
   if (G.walkToTarget || G.moveTarget || window.__oaYuruKes) return 'ok';
-  let uzak = false;
-  try { uzak = G.reachDist(t) > G.selfRange() - 8; } catch (e) { return 'yok'; }
-  if (!uzak) return 'ok';
-  G.walkToTarget = true; G.autoAttack = true;
+  let menzil, d;
+  try { menzil = G.selfRange() - 8; d = G.reachDist(t); } catch (e) { return 'yok'; }
+  if (d <= menzil) return 'ok';
+  // Tab uzaktakini seçtiyse: daha yakın canlı canavar varsa onu seç
+  let en = null, ed = Infinity;
+  for (const m of G.ents.values()) {
+    if (m.kind !== 2 || (m.hp !== undefined && m.hp <= 0) || m.dead) continue;
+    const md = G.reachDist(m);
+    if (md < ed) { ed = md; en = m; }
+  }
+  if (en && en.id !== t.id && ed < d - 30) {
+    try { G.setTarget(en.id); } catch (e) { G.targetId = en.id; }
+    t = en; d = ed;
+  }
+  if (d <= menzil) return 'yakin';
+  if (d > 700) return 'uzak';                  // çok uzak: peşinden koşma
+  G.walkToTarget = true;                       // yalnız yürü; saldırıyı program basar (otomatik av açılmaz)
   return 'yuru';
 })()
 """
