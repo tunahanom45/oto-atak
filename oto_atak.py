@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.4.9"
+SURUM = "2.4.10"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -6297,7 +6297,12 @@ def izin_kontrol(yeni_pin: str = "") -> tuple:
     kayit = (bilgi.get("pinler") or {}).get(pin_ozet(pin)) if pin else None
     pin_cihaz = str((kayit or {}).get("cihaz") or "").strip().upper()
     cihaz_izinli = kod in (bilgi.get("cihazlar") or {})
-    pin_izinli = kalan is not None and kalan > 0 and pin_cihaz in (kod, "*")
+    askida = bool((kayit or {}).get("askida"))
+    pin_izinli = kalan is not None and kalan > 0 and pin_cihaz in (kod, "*") and not askida
+    if askida and not cihaz_izinli and bilgi.get("zorunlu"):
+        o.update({"kod": kod, "izin": False, "at": time.time()})
+        _izin_yaz(o)
+        return False, "Bu e-pin askıya alındı.", None
     if yeni_pin and not pin_izinli:
         if kalan is None:
             return False, "E-pin geçersiz.", None
