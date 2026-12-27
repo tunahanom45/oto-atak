@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.4.5"
+SURUM = "2.4.6"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -151,6 +151,9 @@ VARSAYILAN = {
     "kontrolde_one_getir": True,   # bot kontrolü çıkınca oyun penceresini öne getir
     "dirilis_yer": "burada",       # "burada": öldüğün yerde doğ (geri sayımı bekler) · "sehir": köyde/şehirde doğ
     "dur_dk": 0.0,                 # 0 = zamanlayıcı kapalı
+    "hizli_sat": False,            # çantadaki seçili nadirlikteki eşyaları birkaç dakikada bir oyunun "Hızlı sat"ıyla sat
+    "hizli_sat_r": ["white", "blue", "orange"],
+    "hizli_sat_dk": 3.0,
     "toplama_aktif": False,        # etraftaki canavarları sırayla çekip üstüne topla
     "toplama_sayi": 4,             # kaç canavar çekilsin
     "toplama_tus": "1",            # çekmek için basılacak tuş (saldırı ya da uzak beceri)
@@ -1016,6 +1019,39 @@ HEDEF_TURU_JS = r"""
   }
   return t && t.kind === 2 ? 'canavar' : 'bos';
 })()
+"""
+# Hızlı sat (oyundaki Çanta → "Hızlı sat" düğmesinin aynısı: {"t":"sell","items":[id…]}, 80'erli). Çanta, oyun
+# arayüzünün React durumundan okunur (self.bag). Kilitli, artılı, taşlı, evrimli, eşsiz/elit, 4+ efsunlu eşyalar satılmaz.
+HIZLI_SAT_JS = r"""
+((rar) => {
+  const S = window.__oaB;
+  if (!S || !S.ws || S.ws.readyState !== 1) return JSON.stringify({ok: false, neden: 'baglanti'});
+  let self = null;
+  const kok = document.getElementById('root') || document.body;
+  const kk = Object.keys(kok).find(x => x.startsWith('__reactContainer$'));
+  let yigin = kk ? [kok[kk]] : [];
+  if (!yigin.length) for (const el of document.querySelectorAll('div')) {
+    const k = Object.keys(el).find(x => x.startsWith('__reactFiber$')); if (k) { let f = el[k]; while (f.return) f = f.return; yigin = [f]; break; } }
+  let n = 0;
+  while (yigin.length && !self && n < 60000) {
+    const f = yigin.pop(); n++;
+    let h = f.memoizedState;
+    for (let i = 0; h && typeof h === 'object' && 'next' in h && i < 60; i++, h = h.next) {
+      const v = h.memoizedState;
+      if (v && typeof v === 'object' && Array.isArray(v.bag) && 'gems' in v && v.equip) { self = v; break; }
+    }
+    if (f.sibling) yigin.push(f.sibling);
+    if (f.child) yigin.push(f.child);
+  }
+  if (!self) return JSON.stringify({ok: false, neden: 'canta'});
+  const sat = self.bag.filter(it => it && rar.includes(it.rarity) && !it.locked && !it.elite && !it.ms && !it.ms2 &&
+      !((it.plus || 0) > 0) && !((it.evo || 0) > 0) &&
+      !(it.stones && Object.values(it.stones).some(x => (x || 0) > 0)) && !((it.ench || []).length >= 4));
+  const ids = sat.map(it => it.id);
+  for (let i = 0; i < ids.length; i += 80)
+    S.ws.send(JSON.stringify({t: 'sell', items: ids.slice(i, i + 80), req: 'oa' + Date.now().toString(36) + i}));
+  return JSON.stringify({ok: true, n: ids.length, canta: self.bag.length});
+})(%s)
 """
 # Durdurunca: programın oyuna verdiği yürüme işlerini (hedefe yürü, bir noktaya yürü, otomatik saldırı) sil;
 # yoksa karakter durdurduktan sonra birkaç saniye o noktaya/hedefe yürümeye devam ediyordu.
@@ -4733,6 +4769,23 @@ class OtoAtak:
             if neden and self.ayar.get("telefon_dur", True):
                 self.telefon("Durdu", neden, 4)
 
+    def _hizli_sat(self) -> None:
+        r = [x for x in self.ayar.get("hizli_sat_r", []) if x in ("white", "blue", "orange", "crimson")]
+        if not r:
+            return
+        try:
+            self.arka.istek("Runtime.evaluate", {"expression": BOSS_WS_JS, "returnByValue": True})   # bağlantı kancası
+            u = self.arka.istek("Runtime.evaluate", {"expression": HIZLI_SAT_JS % json.dumps(r), "returnByValue": True})
+            d = json.loads((u.get("result") or {}).get("value") or "{}")
+        except Exception:
+            return
+        if d.get("ok") and d.get("n"):
+            ad = {"white": "beyaz", "blue": "mavi", "orange": "turuncu", "crimson": "kızıl"}
+            self.log("Hızlı sat: %d eşya satıldı (%s)." % (d["n"], ", ".join(ad[x] for x in r)))
+        elif not d.get("ok") and d.get("neden") == "canta" and not getattr(self, "_sat_uyarildi", False):
+            self._sat_uyarildi = True
+            self.log("Hızlı sat: çanta okunamadı (oyun güncellenmiş olabilir).")
+
     def _durunca_birak(self) -> None:
         """Durdurunca: yürüme tuşlarını bırak, oyundaki yürüme/otomatik saldırı işlerini sil."""
         time.sleep(0.15)                   # döngüler kendi tuşlarını bıraksın
@@ -4874,6 +4927,9 @@ class OtoAtak:
             if self._bitis and simdi >= self._bitis:
                 self.durdur("Süre doldu, durduruldu.", ses=True)
                 continue
+            if a.get("hizli_sat") and self.arka is not None and simdi >= self._sonraki.get("hizli_sat", 0):
+                self._sonraki["hizli_sat"] = simdi + max(0.5, float(a.get("hizli_sat_dk", 3) or 3)) * 60
+                self._hizli_sat()
             self._hud_guncelle()
             can = self._can_yuzde() if self._hud_ok else None
             k_kalan = self.kontrol_kalan()
@@ -5646,6 +5702,18 @@ class Pencere:
         ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
         self._alan(s2, r, "Şu kadar dakika sonra dur (0 = kapalı)", a, "dur_dk", "sayi"); r += 1
         ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
+        self._onay(s2, r, "Hızlı sat (çantayı oyunun Hızlı sat'ıyla boşalt)", a, "hizli_sat"); r += 1
+        f_sat = ttk.Frame(s2)
+        f_sat.grid(row=r, column=0, columnspan=3, sticky="w", padx=(18, 0)); r += 1
+        self._sat_v = {}
+        for k_, ad_ in (("white", "Beyaz"), ("blue", "Mavi"), ("orange", "Turuncu"), ("crimson", "Kızıl")):
+            v_ = tk.BooleanVar(value=k_ in a.get("hizli_sat_r", []))
+            self._sat_v[k_] = v_
+            ttk.Checkbutton(f_sat, text=ad_, variable=v_, command=self._sat_degisti).pack(side="left", padx=(0, 6))
+        self._alan(s2, r, "Hızlı sat aralığı (dk)", a, "hizli_sat_dk", "sayi"); r += 1
+        ttk.Label(s2, text="Kilitli, artılı, taşlı, evrimli ve 4+ efsunlu eşyalar hiç satılmaz.",
+                  foreground="#666").grid(row=r, column=0, columnspan=3, sticky="w", padx=(18, 0)); r += 1
+        ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
         self._onay(s2, r, "Gezin: WASD ile yürü", a, "hareket_aktif"); r += 1
         self._v_tur = tk.StringVar(value=a.get("hareket_tur", "cember"))
         ttk.Radiobutton(s2, text="Çember içinde rastgele", value="cember", variable=self._v_tur, command=self.uygula).grid(row=r, column=0, columnspan=3, sticky="w", padx=(14, 0)); r += 1
@@ -5919,6 +5987,10 @@ class Pencere:
         e.pack(side="left", padx=(6, 0))
         self._bagla(e)
         self.alanlar.append((kaynak, k, v, tur))
+
+    def _sat_degisti(self) -> None:
+        self.bot.ayar["hizli_sat_r"] = [k for k, v in self._sat_v.items() if v.get()]
+        self.uygula()
 
     def _onay(self, ust, r, ad, kaynak, k) -> None:
         v = tk.BooleanVar(value=bool(kaynak[k]))
