@@ -1,4 +1,10 @@
 {
  "zorunlu": false,
- "cihazlar": {}
+ "cihazlar": {},
+ "pinler": {
+  "4acfb4b855d654cff4b67087aab94cea3e0f2692db55c9894765dbd26f6870c0": {
+   "ad": "Sahip (tuna)",
+   "bitis": "2099-12-31"
+  }
+ }
 }

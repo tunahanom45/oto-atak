@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.4.7"
+SURUM = "2.4.8"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -3151,7 +3151,7 @@ class OtoAtak:
 
     def baslat(self) -> bool:
         if getattr(self, "izinsiz", False):
-            self.log("Bu bilgisayarın Oto Atak izni yok.")
+            self.log("Oto Atak izni bitti: programı kapatıp yeniden açınca e-pin girebilirsin.")
             return False
         self.hata = ""
         self.bilgi = ""
@@ -6198,10 +6198,11 @@ def tek_kopya() -> bool:
     return True
 
 
-# ---- cihaz izni ----
-# Her bilgisayarın kalıcı bir cihaz kodu var (Windows MachineGuid'den). İzin listesi açık depodaki lisans.json'da:
-# {"zorunlu": true/false, "cihazlar": {"KOD": "ad"}}. zorunlu açıkken listede olmayan cihazda program açılmaz.
-# İnternet yoksa son başarılı kontrol 3 gün geçerli; hiç kontrol yapılamadıysa açılır (sahibi kilitlenmesin).
+# ---- izin (e-pin) ----
+# İzin listesi açık depodaki lisans.json'da: {"zorunlu": bool, "cihazlar": {"KOD": "ad"},
+#   "pinler": {"<sha256(oapin:PIN)>": {"ad": "...", "bitis": "YYYY-MM-DD"}}}. Pinlerin kendisi değil özeti durur.
+# zorunlu açıkken: listede cihazı olan ya da süresi geçmemiş bir e-pin girmiş bilgisayar açar. Tarih, saat
+# oynamasın diye GitHub'ın yanıtındaki saatten alınır. İnternet yoksa son başarılı kontrol 3 gün geçerli.
 LISANS_ONBELLEK = os.path.join(_KLASOR, "oto_atak_izin.json")
 
 
@@ -6223,58 +6224,121 @@ def cihaz_kodu() -> str:
     return h[:5] + "-" + h[5:]
 
 
-def izin_kontrol() -> tuple:
-    """(izinli_mi, mesaj)."""
+def pin_ozet(pin: str) -> str:
+    import hashlib
+    temiz = "".join(c for c in pin.upper() if c.isalnum())
+    return hashlib.sha256(("oapin:" + temiz).encode()).hexdigest()
+
+
+def _izin_oku() -> dict:
+    try:
+        with open(LISANS_ONBELLEK, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _izin_yaz(o: dict) -> None:
+    try:
+        with open(LISANS_ONBELLEK, "w", encoding="utf-8") as f:
+            json.dump(o, f)
+    except OSError:
+        pass
+
+
+def _lisans_indir():
+    """(lisans sözlüğü ya da None, sunucu saati unix)."""
     import urllib.request
-    kod = cihaz_kodu()
-    bilgi = None
+    from email.utils import parsedate_to_datetime
     for adres in (GUNCELLEME_API + "lisans.json?ref=main", GUNCELLEME_ADRES + "lisans.json?t=%d" % time.time()):
         try:
             iste = urllib.request.Request(adres, headers={"Accept": "application/vnd.github.raw", "User-Agent": "OtoAtak"})
             with urllib.request.urlopen(iste, timeout=8) as y:
-                bilgi = json.loads(y.read().decode("utf-8"))
-            break
+                veri = json.loads(y.read().decode("utf-8"))
+                try:
+                    saat = parsedate_to_datetime(y.headers.get("Date")).timestamp()
+                except Exception:
+                    saat = time.time()
+            return veri, saat
         except Exception:
             continue
-    if bilgi is None:                       # internet yok: son kontrol
-        try:
-            with open(LISANS_ONBELLEK, encoding="utf-8") as f:
-                o = json.load(f)
-            if o.get("kod") == kod and time.time() - float(o.get("at", 0)) < 3 * 86400:
-                return bool(o.get("izin")), ""
-            if o.get("kod") == kod and not o.get("izin"):
-                return False, "Bu bilgisayarın Oto Atak izni yok."
-        except (OSError, ValueError):
-            pass
-        return True, ""
-    izin = (not bilgi.get("zorunlu")) or kod in (bilgi.get("cihazlar") or {})
+    return None, time.time()
+
+
+def _pin_bitis(bilgi: dict, pin: str):
+    """Pin listede varsa bitiş anı (unix, gün sonu), yoksa None."""
+    import datetime
+    k = (bilgi.get("pinler") or {}).get(pin_ozet(pin)) if pin else None
+    if not k:
+        return None
     try:
-        with open(LISANS_ONBELLEK, "w", encoding="utf-8") as f:
-            json.dump({"kod": kod, "izin": izin, "at": time.time()}, f)
-    except OSError:
-        pass
-    return izin, ("" if izin else "Bu bilgisayarın Oto Atak izni yok.")
+        g = datetime.datetime.strptime(str(k.get("bitis", "2099-12-31")), "%Y-%m-%d")
+        return (g + datetime.timedelta(days=1)).timestamp()
+    except ValueError:
+        return None
 
 
-def izin_yok_penceresi(kod: str, mesaj: str) -> None:
+def izin_kontrol(yeni_pin: str = "") -> tuple:
+    """(izinli_mi, mesaj, kalan_gun ya da None)."""
+    kod, o = cihaz_kodu(), _izin_oku()
+    pin = yeni_pin or o.get("pin", "")
+    bilgi, saat = _lisans_indir()
+    if bilgi is None:                       # internet yok: son kontrol
+        if yeni_pin:
+            return False, "İnternete bağlanılamadı, e-pin kontrol edilemedi.", None
+        if o.get("kod") == kod and time.time() - float(o.get("at", 0)) < 3 * 86400:
+            return bool(o.get("izin")), ("" if o.get("izin") else "Oto Atak izni yok."), None
+        return (o.get("izin") is not False), ("" if o.get("izin") is not False else "Oto Atak izni yok."), None
+    kalan = None
+    bitis = _pin_bitis(bilgi, pin)
+    if bitis is not None:
+        kalan = (bitis - saat) / 86400
+    cihaz_izinli = kod in (bilgi.get("cihazlar") or {})
+    pin_izinli = kalan is not None and kalan > 0
+    if yeni_pin and not pin_izinli:
+        return False, ("Bu e-pin'in süresi dolmuş." if kalan is not None else "E-pin geçersiz."), None
+    izin = (not bilgi.get("zorunlu")) or cihaz_izinli or pin_izinli
+    if pin_izinli and yeni_pin:
+        o["pin"] = yeni_pin.strip().upper()
+    o.update({"kod": kod, "izin": izin, "at": time.time()})
+    _izin_yaz(o)
+    if izin:
+        return True, "", (kalan if pin_izinli and not cihaz_izinli else None)
+    return False, ("E-pin'inin süresi doldu." if kalan is not None else "Oto Atak'ı kullanmak için e-pin gir."), None
+
+
+def izin_penceresi(mesaj: str) -> bool:
+    """E-pin girme penceresi. True: geçerli e-pin girildi."""
+    sonuc = {"ok": False}
     k = tk.Tk()
     k.title("Oto Atak")
     k.attributes("-topmost", True)
-    ttk.Label(k, text=mesaj, font=("Segoe UI", 11, "bold"), padding=(16, 14, 16, 4)).pack()
-    ttk.Label(k, text="İzin almak için bu cihaz kodunu Oto Atak'ı veren kişiye gönder:", padding=(16, 0)).pack()
-    e = ttk.Entry(k, font=("Consolas", 16), justify="center", width=14)
-    e.insert(0, kod)
-    e.configure(state="readonly")
-    e.pack(padx=16, pady=10)
+    ttk.Label(k, text=mesaj, font=("Segoe UI", 11, "bold"), padding=(16, 14, 16, 6)).pack()
+    ttk.Label(k, text="E-pin kodunu gir:", padding=(16, 0)).pack()
+    v = tk.StringVar()
+    e = ttk.Entry(k, textvariable=v, font=("Consolas", 15), justify="center", width=20)
+    e.pack(padx=16, pady=8)
+    e.focus_set()
+    durum = ttk.Label(k, text="", foreground="#a33", padding=(16, 0))
+    durum.pack()
 
-    def kopyala():
-        k.clipboard_clear()
-        k.clipboard_append(kod)
-    f = ttk.Frame(k, padding=(16, 0, 16, 14))
+    def dene(_e=None):
+        durum.configure(text="Kontrol ediliyor…", foreground="#555")
+        k.update_idletasks()
+        ok, m, kalan = izin_kontrol(v.get().strip())
+        if ok:
+            sonuc["ok"] = True
+            k.destroy()
+        else:
+            durum.configure(text=m, foreground="#a33")
+    e.bind("<Return>", dene)
+    f = ttk.Frame(k, padding=(16, 8, 16, 14))
     f.pack()
-    ttk.Button(f, text="Kodu kopyala", command=kopyala).pack(side="left", padx=4)
+    ttk.Button(f, text="Etkinleştir", command=dene).pack(side="left", padx=4)
     ttk.Button(f, text="Kapat", command=k.destroy).pack(side="left", padx=4)
+    ttk.Label(k, text="Cihaz kodu: " + cihaz_kodu(), foreground="#888", padding=(16, 0, 16, 10)).pack()
     k.mainloop()
+    return sonuc["ok"]
 
 
 def main() -> None:
@@ -6282,10 +6346,11 @@ def main() -> None:
         import subprocess
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "--guncelleme-yok"] + KOPYA_ARG)
         return
-    izin, mesaj = izin_kontrol()
+    izin, mesaj, kalan = izin_kontrol()
     if not izin:
-        izin_yok_penceresi(cihaz_kodu(), mesaj)
-        return
+        if not izin_penceresi(mesaj):
+            return
+        izin, mesaj, kalan = izin_kontrol()
     for _ in range(20):                    # güncelleme sonrası yeniden açılışta eski kopyanın kapanmasını bekle
         if tek_kopya():
             break
@@ -6301,6 +6366,8 @@ def main() -> None:
         return
     bot = OtoAtak()
     bot.log("Oto Atak v%s açıldı. Cihaz kodu: %s" % (SURUM, cihaz_kodu()))
+    if kalan is not None:
+        bot.log("E-pin süresi: %s kaldı." % ("%d gün" % int(kalan) if kalan >= 1 else "%d saat" % max(1, int(kalan * 24))))
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_guncelleme.txt"), encoding="utf-8") as f:
             son = f.read().strip().splitlines()[-1]
@@ -6316,7 +6383,7 @@ def main() -> None:
             time.sleep(3600)
             try:
                 if not izin_kontrol()[0]:
-                    bot.durdur("Bu bilgisayarın Oto Atak izni kaldırıldı.", ses=True)
+                    bot.durdur("Oto Atak izni bitti (e-pin süresi doldu ya da izin kaldırıldı).", ses=True)
                     bot.izinsiz = True
             except Exception:
                 pass
