@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.4.3"
+SURUM = "2.4.4"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1015,6 +1015,20 @@ HEDEF_TURU_JS = r"""
     return 'oyuncu';
   }
   return t && t.kind === 2 ? 'canavar' : 'bos';
+})()
+"""
+# Durdurunca: programın oyuna verdiği yürüme işlerini (hedefe yürü, bir noktaya yürü, otomatik saldırı) sil;
+# yoksa karakter durdurduktan sonra birkaç saniye o noktaya/hedefe yürümeye devam ediyordu.
+DUR_JS = r"""
+(() => {
+  const G = window.__oaOyun;
+  window.__oaYuruKes = 0;
+  if (!G || G.stopped) return 'yok';
+  G.moveTarget = null; G.walkToTarget = false; G.autoAttack = false;
+  if ('pendingGather' in G) G.pendingGather = -1;
+  if ('interactNpc' in G) G.interactNpc = null;
+  try { if (G.input && typeof G.input.reset === 'function') G.input.reset(); } catch (e) {}   // basılı kalmış tuşlar
+  return 'ok';
 })()
 """
 # Yakın dövüşçü: Tab ile seçilen canavar menzil dışındaysa oyun saldırı tuşuyla yürümüyor ("Hedef çok uzak").
@@ -4697,6 +4711,7 @@ class OtoAtak:
                 self.ozet["sure"] += time.monotonic() - self.ozet["bas"]
                 self.ozet["bas"] = 0.0
             self.calisiyor = False
+        threading.Thread(target=self._durunca_birak, daemon=True).start()
         if neden:
             self.hata = neden
             self.log("Durdu: " + neden)
@@ -4704,6 +4719,22 @@ class OtoAtak:
             bip()
             if neden and self.ayar.get("telefon_dur", True):
                 self.telefon("Durdu", neden, 4)
+
+    def _durunca_birak(self) -> None:
+        """Durdurunca: yürüme tuşlarını bırak, oyundaki yürüme/otomatik saldırı işlerini sil."""
+        time.sleep(0.15)                   # döngüler kendi tuşlarını bıraksın
+        if self.calisiyor:
+            return
+        for t in ("w", "a", "s", "d"):
+            try:
+                self._tus_durum(t, False)
+            except Exception:
+                pass
+        if self.arka is not None:
+            try:
+                self.arka.istek("Runtime.evaluate", {"expression": DUR_JS, "returnByValue": True})
+            except Exception:
+                pass
 
     # ---- ekran bilgisi (arka plan modu) ----
     def _hud_guncelle(self) -> None:
