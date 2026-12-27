@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.4.2"
+SURUM = "2.4.3"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1015,6 +1015,23 @@ HEDEF_TURU_JS = r"""
     return 'oyuncu';
   }
   return t && t.kind === 2 ? 'canavar' : 'bos';
+})()
+"""
+# Yakın dövüşçü: Tab ile seçilen canavar menzil dışındaysa oyun saldırı tuşuyla yürümüyor ("Hedef çok uzak").
+# Canavara tıklamış gibi oyunun kendi "hedefe yürü + otomatik saldır"ını açar. Kaçış (KACIS) beklerken ya da
+# program bir yere yürütürken (moveTarget) dokunmaz.
+YAKLAS_JS = r"""
+(() => {
+  const G = window.__oaOyun;
+  if (!G || !G.ents || G.stopped || !G.targetId) return 'yok';
+  const t = G.ents.get(G.targetId);
+  if (!t || t.kind !== 2) return 'yok';
+  if (G.walkToTarget || G.moveTarget || window.__oaYuruKes) return 'ok';
+  let uzak = false;
+  try { uzak = G.reachDist(t) > G.selfRange() - 8; } catch (e) { return 'yok'; }
+  if (!uzak) return 'ok';
+  G.walkToTarget = true; G.autoAttack = true;
+  return 'yuru';
 })()
 """
 # Kulelerde yalnızca boss: boss katı / aşaması değilse hedefi bırak ve vurma; boss aşamasında en büyük canlı
@@ -5108,6 +5125,14 @@ class OtoAtak:
             if a["hedef_aktif"] and a["akilli_hedef"] and self._hud_ok and not self._hedef_var():
                 time.sleep(0.05)
                 continue
+
+            # yakın dövüşçü: hedef uzaktaysa ona yürüt (oyun saldırı tuşuyla kendisi yürümüyor)
+            if self.arka is not None and not self._boss_vur and not self._ozel_hedef and simdi >= self._sonraki.get("yaklas", 0):
+                self._sonraki["yaklas"] = simdi + 0.4
+                try:
+                    self.arka.istek("Runtime.evaluate", {"expression": YAKLAS_JS, "returnByValue": True})
+                except Exception:
+                    pass
 
             # 5a) beceri tekrarları: oyun ilk basışı (karakter başka hareketteyken) kaçırmış olabilir
             for k, (tus, zamanlar) in list(self._tekrar.items()):
