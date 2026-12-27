@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.4.8"
+SURUM = "2.4.9"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -6200,7 +6200,8 @@ def tek_kopya() -> bool:
 
 # ---- izin (e-pin) ----
 # İzin listesi açık depodaki lisans.json'da: {"zorunlu": bool, "cihazlar": {"KOD": "ad"},
-#   "pinler": {"<sha256(oapin:PIN)>": {"ad": "...", "bitis": "YYYY-MM-DD"}}}. Pinlerin kendisi değil özeti durur.
+#   "pinler": {"<sha256(oapin:PIN)>": {"ad": "...", "bitis": "YYYY-MM-DD", "cihaz": "KOD"}}}. Pinlerin kendisi değil
+#   özeti durur. Her pin tek bilgisayarda çalışır: "cihaz" boşsa pin o bilgisayara bağlanana kadar çalışmaz.
 # zorunlu açıkken: listede cihazı olan ya da süresi geçmemiş bir e-pin girmiş bilgisayar açar. Tarih, saat
 # oynamasın diye GitHub'ın yanıtındaki saatten alınır. İnternet yoksa son başarılı kontrol 3 gün geçerli.
 LISANS_ONBELLEK = os.path.join(_KLASOR, "oto_atak_izin.json")
@@ -6293,10 +6294,21 @@ def izin_kontrol(yeni_pin: str = "") -> tuple:
     bitis = _pin_bitis(bilgi, pin)
     if bitis is not None:
         kalan = (bitis - saat) / 86400
+    kayit = (bilgi.get("pinler") or {}).get(pin_ozet(pin)) if pin else None
+    pin_cihaz = str((kayit or {}).get("cihaz") or "").strip().upper()
     cihaz_izinli = kod in (bilgi.get("cihazlar") or {})
-    pin_izinli = kalan is not None and kalan > 0
+    pin_izinli = kalan is not None and kalan > 0 and pin_cihaz in (kod, "*")
     if yeni_pin and not pin_izinli:
-        return False, ("Bu e-pin'in süresi dolmuş." if kalan is not None else "E-pin geçersiz."), None
+        if kalan is None:
+            return False, "E-pin geçersiz.", None
+        if kalan <= 0:
+            return False, "Bu e-pin'in süresi dolmuş.", None
+        if not pin_cihaz:
+            o["bekleyen_pin"] = yeni_pin.strip().upper()
+            _izin_yaz(o)
+            return False, ("E-pin doğru, bu bilgisayara bağlanmayı bekliyor.\nCihaz kodunu (%s) Oto Atak'ı veren kişiye "
+                           "gönder; bağlandıktan sonra tekrar Etkinleştir'e bas." % kod), None
+        return False, "Bu e-pin başka bir bilgisayara bağlı.", None
     izin = (not bilgi.get("zorunlu")) or cihaz_izinli or pin_izinli
     if pin_izinli and yeni_pin:
         o["pin"] = yeni_pin.strip().upper()
@@ -6304,6 +6316,10 @@ def izin_kontrol(yeni_pin: str = "") -> tuple:
     _izin_yaz(o)
     if izin:
         return True, "", (kalan if pin_izinli and not cihaz_izinli else None)
+    if kalan is not None and kalan > 0 and pin_cihaz and pin_cihaz != kod:
+        return False, "Bu e-pin başka bir bilgisayara bağlı.", None
+    if kalan is not None and kalan > 0:
+        return False, "E-pin bu bilgisayara henüz bağlanmadı. Cihaz kodu: %s" % kod, None
     return False, ("E-pin'inin süresi doldu." if kalan is not None else "Oto Atak'ı kullanmak için e-pin gir."), None
 
 
@@ -6315,11 +6331,11 @@ def izin_penceresi(mesaj: str) -> bool:
     k.attributes("-topmost", True)
     ttk.Label(k, text=mesaj, font=("Segoe UI", 11, "bold"), padding=(16, 14, 16, 6)).pack()
     ttk.Label(k, text="E-pin kodunu gir:", padding=(16, 0)).pack()
-    v = tk.StringVar()
+    v = tk.StringVar(value=_izin_oku().get("bekleyen_pin", "") or _izin_oku().get("pin", ""))
     e = ttk.Entry(k, textvariable=v, font=("Consolas", 15), justify="center", width=20)
     e.pack(padx=16, pady=8)
     e.focus_set()
-    durum = ttk.Label(k, text="", foreground="#a33", padding=(16, 0))
+    durum = ttk.Label(k, text="", foreground="#a33", padding=(16, 0), wraplength=360, justify="center")
     durum.pack()
 
     def dene(_e=None):

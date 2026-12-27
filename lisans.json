@@ -4,7 +4,8 @@
  "pinler": {
   "4acfb4b855d654cff4b67087aab94cea3e0f2692db55c9894765dbd26f6870c0": {
    "ad": "Sahip",
-   "bitis": "2099-12-31"
+   "bitis": "2099-12-31",
+   "cihaz": "*"
   },
   "10d1bb572fcda95b34bab627c0031ac2324d76ffd9c0db6c7779c58537ce4f76": {
    "ad": "Pin 1",
