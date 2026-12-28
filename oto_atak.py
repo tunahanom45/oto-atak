@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "3.2.1"
+SURUM = "3.2.2"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1341,7 +1341,7 @@ YOL_JS = r"""
 EJDER_JS = r"""
 (() => {
   const S = window.__oaB || (window.__oaB = {list: null, at: 0, skew: 0, ws: null});
-  const DK = window.__oaEjderDin || (window.__oaEjderDin = new WeakSet());
+  const DK = window.__oaEjderDin2 || (window.__oaEjderDin2 = new WeakSet());
   if (S.ws && !DK.has(S.ws)) {
     DK.add(S.ws);
     S.ws.addEventListener('message', ev => {
@@ -1818,7 +1818,7 @@ def kule_kat(f: int, puzzle: str) -> dict:
 ZINDAN_JS = r"""
 (() => {
   const S = window.__oaB; if (!S || !S.ws) return JSON.stringify({hazir: false});
-  const DZ = window.__oaZindanDin || (window.__oaZindanDin = new WeakSet());
+  const DZ = window.__oaZindanDin2 || (window.__oaZindanDin2 = new WeakSet());
   S.zindan = S.zindan || {};
   if (!DZ.has(S.ws)) {
     DZ.add(S.ws);
@@ -3876,6 +3876,8 @@ class OtoAtak:
         hazir = [k for k in burada if kalan[k] is not None and kalan[k] <= 0]
         if not hazir and burada and all(kalan[k] is None for k in burada) and simdi - self._kule_koy_t > 8:
             hazir = burada[:]                      # süre bilgisi gelmedi: denemekten zarar yok, oyun bekleme süresini söyler
+        elif simdi - self._kule_koy_t > 40:        # yalnızca birinin bilgisi gelmiyor: onu da sonsuza dek bekletme
+            hazir += [k for k in burada if kalan[k] is None]
         # her zindanın hazır olduğu an (tarayıcı saati, ms): en uzun süredir hazır bekleyene öncelik
         for k0 in secili:
             b0 = bilgi.get(k0)
