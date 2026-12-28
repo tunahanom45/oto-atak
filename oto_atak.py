@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "3.0.5"
+SURUM = "3.0.6"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -67,8 +67,18 @@ def kendini_guncelle() -> bool:
         for ad, ozet in bilgi.get("dosyalar", {}).items():
             if "/" in ad or "\\" in ad or ad.startswith("."):
                 continue                      # yalnızca bu klasördeki dosyalar
-            veri = indir(ad, 20)
-            if hashlib.sha256(veri).hexdigest() != ozet:
+            try:                              # değişmeyen dosyayı indirme (GitHub'ın saatlik sınırı dolmasın)
+                with open(os.path.join(klasor, ad), "rb") as f:
+                    if hashlib.sha256(f.read()).hexdigest() == ozet:
+                        continue
+            except OSError:
+                pass
+            for deneme in range(3):           # yeni yayında sunucu kısa süre eski kopyayı verebiliyor
+                veri = indir(ad, 20)
+                if hashlib.sha256(veri).hexdigest() == ozet:
+                    break
+                time.sleep(1.5)
+            else:
                 yaz("bozuk indirme: %s" % ad)
                 return False                  # bozuk indirme: hiçbir şeyi değiştirme
             yeni[ad] = veri
