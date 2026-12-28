@@ -1301,12 +1301,7 @@ def ac(ana, bot, kalan):
                 self._tazele_buyuk(d, hata)
             g, self._son_yer = getattr(self, "_son_yer", ""), self.kok.geometry()
             if self._tur % 5 == 0 and g == self._son_yer:   # pencere taşınırken karışma; 2 saniyede bir: en üstte tut
-                ust = bool(b.ayar.get("hep_ustte", True))
-                if ust:
-                    self.kok.attributes("-topmost", False)
-                    self.kok.attributes("-topmost", True)
-                elif self.kok.attributes("-topmost"):
-                    self.kok.attributes("-topmost", False)
+                ana.ustte_tut(self.kok, bool(b.ayar.get("hep_ustte", True)))
 
         def _tazele_buyuk(self, d, hata):
             b, c = bot, d["cal"]

@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "3.1.1"
+SURUM = "3.1.2"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -5839,6 +5839,23 @@ class BossTakip:
         return [x[1:] for x in out]
 
 
+def ustte_tut(kok, ust: bool) -> None:
+    """Pencereyi diğer programların üstünde tutar. Yalnızca gerekince dokunur: eskiden her pencere 2 saniyede bir
+    kendini öne alıyordu, üst üste duran iki Oto Atak penceresi sürekli yer değiştiriyordu."""
+    try:
+        if ust != getattr(kok, "_oa_ust", None):
+            kok._oa_ust = ust
+            kok.attributes("-topmost", ust)
+        elif ust and sys.platform == "win32":
+            import ctypes
+            oku = ctypes.windll.user32.GetWindowLongW
+            if not oku(int(kok.frame(), 16), -20) & 0x8:        # Windows "en üstte" özelliğini kaldırmış: geri ver
+                kok.attributes("-topmost", False)
+                kok.attributes("-topmost", True)
+    except Exception:
+        pass
+
+
 class Pencere:
     def __init__(self, bot: OtoAtak):
         self.bot = bot
@@ -6373,15 +6390,7 @@ class Pencere:
         self._ustte_t = getattr(self, "_ustte_t", 0) + 1
         if self._ustte_t >= 10:                      # 2 saniyede bir
             self._ustte_t = 0
-            ust = bool(b.ayar.get("hep_ustte", True))
-            try:
-                if ust:
-                    self.kok.attributes("-topmost", False)   # Windows'ta yeniden en üste çıkması için kapatıp aç
-                    self.kok.attributes("-topmost", True)
-                elif self.kok.attributes("-topmost"):
-                    self.kok.attributes("-topmost", False)
-            except Exception:
-                pass
+            ustte_tut(self.kok, bool(b.ayar.get("hep_ustte", True)))
         self.balik_etiket.config(text=b.balik_ozet() + ("\nŞu an: " + {"hazir": "olta atılıyor", "bekle": "şamandıra suda, bekleniyor",
                                  "vurdu": "vurdu!", "tut": "balık çekiliyor", "sonuc": "sonuç", "yok": "\"Olta At\" düğmesi yok"}.get(b._balik_faz, "—")
                                  if b.calisiyor and b.ayar.get("mod") == "balik" else ""))
