@@ -513,7 +513,7 @@ def ac(ana, bot, kalan):
             self.govde = bos(sag)
             self.govde.pack(fill="both", expand=True)
             self.govde.pack_propagate(False)
-            self._boy_is, self._cekiliyor, self._gb, self._pb = None, False, (0, 0), (0, 0)
+            self._boy_is, self._cekiliyor, self._gb, self._pb, self._boy_t = None, False, (0, 0), (0, 0), 0.0
             tk.Misc.bind(self.govde, "<Configure>", self._govde_boyu, add="+")
             tk.Misc.bind(self.kok, "<Configure>", self._pencere_boyu, add="+")
 
@@ -567,21 +567,23 @@ def ac(ana, bot, kalan):
             """Kenardan çekilirken içerik olduğu gibi durur; fare bırakılınca bir kez dizilir."""
             if e.widget is not self.kok or self.kucuk or (e.width, e.height) == self._pb:
                 return
-            self._pb = (e.width, e.height)
-            if not self._cekiliyor and fare_basili():
+            self._pb, self._boy_t = (e.width, e.height), time.monotonic()
+            if not self._cekiliyor:
                 self._cekiliyor = True
-                for ad, f in self.sayfa_kutu.items():         # arkadaki sayfalar da yük olmasın
-                    if ad != self.sayfa or self.sonuc is not None:
-                        tk.Place.place_forget(self._kab(f))
-                        f._oa_boy = None
-            if self._boy_is:
-                self.kok.after_cancel(self._boy_is)
-            self._boy_is = self.kok.after(40 if self._cekiliyor else 1, self._boy_uygula)
+                if fare_basili():
+                    for ad, f in self.sayfa_kutu.items():         # arkadaki sayfalar da yük olmasın
+                        if ad != self.sayfa or self.sonuc is not None:
+                            tk.Place.place_forget(self._kab(f))
+                            f._oa_boy = None
+            if self._boy_is is None:
+                self._boy_is = self.kok.after(40, self._boy_uygula)
 
         def _boy_uygula(self):
+            """Boy değişmesi durunca içeriği pencereye oturtur. Fare düğmesi basılı görünse bile en çok 0,35 sn bekler:
+            Windows düğmeyi yanlış bildirirse içerik eski boyunda takılı kalıyordu."""
             self._boy_is = None
-            if fare_basili() and self._cekiliyor:
-                self._boy_is = self.kok.after(40, self._boy_uygula)
+            if time.monotonic() - self._boy_t < (0.35 if fare_basili() else 0.05):
+                self._boy_is = self.kok.after(30, self._boy_uygula)
                 return
             self._cekiliyor = False
             if not self.kucuk:
@@ -974,6 +976,14 @@ def ac(ana, bot, kalan):
 
         def _tazele(self):
             b = bot
+            if not self.kucuk and time.monotonic() - self._boy_t > 0.6:
+                # güvence: boy olayı ya da zamanlayıcı kaçtıysa bile içerik pencereyle aynı boyda olsun
+                boy = (self.kok.winfo_width(), self.kok.winfo_height())
+                if boy[0] > 400 and boy != (self.buyuk.winfo_width(), self.buyuk.winfo_height()):
+                    self._pb = boy
+                    if self._boy_is:
+                        self.kok.after_cancel(self._boy_is)
+                    self._boy_uygula()
             if self._cekiliyor:                      # pencere boyutlandırılıyor
                 return
             self._tur += 1
@@ -992,7 +1002,8 @@ def ac(ana, bot, kalan):
                 self._tazele_kucuk(d, hata)
             else:
                 self._tazele_buyuk(d, hata)
-            if self._tur % 5 == 0 and not fare_basili():   # taşırken / tıklarken karışma; 2 saniyede bir: en üstte tut
+            g, self._son_yer = getattr(self, "_son_yer", ""), self.kok.geometry()
+            if self._tur % 5 == 0 and g == self._son_yer:   # pencere taşınırken karışma; 2 saniyede bir: en üstte tut
                 ust = bool(b.ayar.get("hep_ustte", True))
                 if ust:
                     self.kok.attributes("-topmost", False)
