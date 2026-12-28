@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "3.0.8"
+SURUM = "3.0.9"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -46,8 +46,28 @@ def kendini_guncelle() -> bool:
                 f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + t + "\n")
         except OSError:
             pass
+    def son_kayit() -> str:
+        """Depodaki en son kaydın numarası: git'in kendi adresinden. Ne gecikmesi ne saatlik sınırı var; bu numarayla
+        indirilen dosya hep o sürümün kendisidir (raw adresi "main" ile 5 dakikaya kadar eski dosya verebiliyordu)."""
+        try:
+            iste = urllib.request.Request("https://github.com/tunahanom45/oto-atak.git/info/refs?service=git-upload-pack",
+                                          headers={"User-Agent": "git/2.40"})
+            with urllib.request.urlopen(iste, timeout=6) as y:
+                m = re.search(rb"([0-9a-f]{40}) refs/heads/main\b", y.read(200000))
+            return m.group(1).decode() if m else ""
+        except Exception as e:
+            yaz("son kayıt okunamadı: %r" % e)
+            return ""
+    kayit = son_kayit()
+
     def indir(ad: str, sure: int) -> bytes:
-        """Önce önbelleksiz API, olmazsa (ör. saatlik sınır) raw adresi."""
+        """Önce son kaydın adresi, sonra önbelleksiz API, olmazsa raw adresi."""
+        if kayit:
+            try:
+                with urllib.request.urlopen(GUNCELLEME_ADRES.replace("/main/", "/%s/" % kayit) + ad, timeout=sure) as y:
+                    return y.read()
+            except Exception as e:
+                yaz("kayıttan indirilemedi (%s): %r" % (ad, e))
         try:
             iste = urllib.request.Request(GUNCELLEME_API + ad + "?ref=main",
                                           headers={"Accept": "application/vnd.github.raw", "User-Agent": "OtoAtak"})
