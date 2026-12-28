@@ -4,6 +4,7 @@ oto_atak.py tarafından açılır; ayarların kaydı ve kısayollar oradaki Penc
 import json
 import os
 import re
+import sys
 import time
 import tkinter as tk
 from tkinter import ttk
@@ -38,6 +39,18 @@ def kisa(n) -> str:
             v = n / b
             return (("%.0f" if v >= 100 else "%.1f") % v).replace(".", ",") + " " + ad
     return "%d" % n
+
+
+def fare_basili() -> bool:
+    """Fare düğmesi basılı mı (pencere kenarından / başlığından çekilirken)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        return bool((u.GetAsyncKeyState(1) | u.GetAsyncKeyState(2)) & 0x8000)
+    except Exception:
+        return False
 
 
 _ikonlar = {}
@@ -500,8 +513,9 @@ def ac(ana, bot, kalan):
             self.govde = bos(sag)
             self.govde.pack(fill="both", expand=True)
             self.govde.pack_propagate(False)
-            self._boy_is, self._boy_t, self._gb = None, 0.0, (0, 0)
-            tk.Misc.bind(self.govde, "<Configure>", self._boy_degisti, add="+")
+            self._boy_is, self._cekiliyor, self._gb, self._pb = None, False, (0, 0), (0, 0)
+            tk.Misc.bind(self.govde, "<Configure>", self._govde_boyu, add="+")
+            tk.Misc.bind(self.kok, "<Configure>", self._pencere_boyu, add="+")
 
         def _kaydir(self):
             return C.CTkScrollableFrame(self.govde, fg_color=BG, scrollbar_button_color=CIZ,
@@ -542,26 +556,36 @@ def ac(ana, bot, kalan):
             self._yerlestir(f)
             tk.Misc.tkraise(self._kab(f))
 
-        def _boy_degisti(self, e):
-            """Kenardan çekilirken içerik her adımda yeniden dizilmesin: el durunca bir kez dizilir."""
-            if (e.width, e.height) == self._gb:
-                return
-            ilk = self._gb == (0, 0)
+        def _govde_boyu(self, e):
+            """Gövdenin boyu yalnızca _boy_uygula'dan sonra değişir: görünen sayfayı ona göre diz."""
             self._gb = (e.width, e.height)
-            self._boy_t = time.monotonic()
-            if self._boy_is:
-                self.kok.after_cancel(self._boy_is)
-                self._boy_is = None
-            if ilk:
-                self._boy_uygula()
-            else:
-                self._boy_is = self.kok.after(90, self._boy_uygula)
-
-        def _boy_uygula(self):
-            self._boy_is = None
             f = self.sonuc or self.sayfa_kutu.get(self.sayfa)
             if f is not None:
                 self._yerlestir(f)                   # arkadaki sayfalar öne gelince dizilir
+
+        def _pencere_boyu(self, e):
+            """Kenardan çekilirken içerik olduğu gibi durur; fare bırakılınca bir kez dizilir."""
+            if e.widget is not self.kok or self.kucuk or (e.width, e.height) == self._pb:
+                return
+            self._pb = (e.width, e.height)
+            if not self._cekiliyor and fare_basili():
+                self._cekiliyor = True
+                for ad, f in self.sayfa_kutu.items():         # arkadaki sayfalar da yük olmasın
+                    if ad != self.sayfa or self.sonuc is not None:
+                        tk.Place.place_forget(self._kab(f))
+                        f._oa_boy = None
+            if self._boy_is:
+                self.kok.after_cancel(self._boy_is)
+            self._boy_is = self.kok.after(40 if self._cekiliyor else 1, self._boy_uygula)
+
+        def _boy_uygula(self):
+            self._boy_is = None
+            if fare_basili() and self._cekiliyor:
+                self._boy_is = self.kok.after(40, self._boy_uygula)
+                return
+            self._cekiliyor = False
+            if not self.kucuk:
+                tk.Place.place_configure(self.buyuk, x=0, y=0, width=self._pb[0], height=self._pb[1])
 
         def _hazirla_sirada(self):
             """Açılıştan sonra sayfaları birer birer arkada hazırlar: ilk tıklamada da beklenmesin."""
@@ -879,8 +903,12 @@ def ac(ana, bot, kalan):
             if self.kok.winfo_viewable():
                 self._boy_sakla()
             self.kucuk = kucuk
-            (self.buyuk if kucuk else self.mini).pack_forget()
-            (self.mini if kucuk else self.buyuk).pack(fill="both", expand=True)
+            if kucuk:
+                tk.Place.place_forget(self.buyuk)
+                self.mini.pack(fill="both", expand=True)
+            else:
+                self.mini.pack_forget()
+                self._pb = (0, 0)
             en, boy = KUCUK_BOY if kucuk else BUYUK_BOY
             self.kok.minsize(*(KUCUK_BOY if kucuk else (780, 545)))
             g = str(a.get("boy_kucuk" if kucuk else "boy_buyuk") or "")
@@ -896,6 +924,11 @@ def ac(ana, bot, kalan):
                 if x0 - 20 <= x <= x0 + gw - 100 and y0 - 20 <= y <= y0 + gh - 80:
                     g += "+%d+%d" % (x, y)
             self.kok.geometry(g)
+            if not kucuk:
+                self.kok.update_idletasks()
+                if self._pb == (0, 0) and self.kok.winfo_width() > 400:       # boy olayı gelmezse
+                    self._pb = (self.kok.winfo_width(), self.kok.winfo_height())
+                    self._boy_uygula()
             a["kucuk_pencere"] = kucuk
             ana.ayar_kaydet(a)
 
@@ -941,7 +974,7 @@ def ac(ana, bot, kalan):
 
         def _tazele(self):
             b = bot
-            if time.monotonic() - self._boy_t < 0.5:          # pencere boyutlandırılıyor
+            if self._cekiliyor:                      # pencere boyutlandırılıyor
                 return
             self._tur += 1
             d = self._durum()
@@ -959,7 +992,7 @@ def ac(ana, bot, kalan):
                 self._tazele_kucuk(d, hata)
             else:
                 self._tazele_buyuk(d, hata)
-            if self._tur % 5 == 0:                      # 2 saniyede bir: en üstte tut
+            if self._tur % 5 == 0 and not fare_basili():   # taşırken / tıklarken karışma; 2 saniyede bir: en üstte tut
                 ust = bool(b.ayar.get("hep_ustte", True))
                 if ust:
                     self.kok.attributes("-topmost", False)

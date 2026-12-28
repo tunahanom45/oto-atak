@@ -1,7 +1,7 @@
 {
- "surum": "3.0.3",
+ "surum": "3.0.4",
  "dosyalar": {
-  "oto_atak.py": "4d13a5717d3e1c2e6cc90a3e07d96f23af44aae0ab7c812fb50ea70146207f30",
+  "oto_atak.py": "49f6bf4d710be04abb58d010596711c327249f1a6655c204c7e7a2138415e762",
   "OtoAtak_Baslat.bat": "c515b597472117c2dc6b5323299d01e5ba3a6e9b790307386768ec6b12e1a689",
   "OtoAtak_Tarayici.bat": "f18d2c0871d943c334fb45e976524b6bf7101bf20292c42f8419e9bea3c730b0",
   "OtoAtak_Uygulama.bat": "a86f1cbc10b3d8d21479630f6d542b31842b3c24ede4830a39257ab98287e7f0",
@@ -14,6 +14,6 @@
   "OtoAtak_Baslat4.bat": "821af1d07e87749f075ad494e5062faf2f9551884a6e6f3dd16ac4a7f261bd95",
   "OtoAtak_Tarayici4.bat": "319115d0c8b3a10676f613786f27b02e4d0e3a8b6b09887fd041fc26c20b7162",
   "OtoAtak_Uygulama4.bat": "01510a78b0cee964894dd4da770c3aa5605d06c4db8de6fef55c6e3f54fa33b1",
-  "oto_atak_pencere.py": "1f7629e01304588791734a24c7029717f0758647b058f77de3b1c34feddaec70"
+  "oto_atak_pencere.py": "9c8dadd89601f0ed90869dada8469eb700f921705edef04136bc03790ed1aee3"
  }
 }
