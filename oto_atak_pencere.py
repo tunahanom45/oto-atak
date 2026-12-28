@@ -41,12 +41,13 @@ def kisa(n) -> str:
     return "%d" % n
 
 
-_ikonlar = {}
+_resimler, _yazitip = {}, {}
 
 
-def ikon(ad, renk, b=18):
-    if (ad, renk, b) in _ikonlar:
-        return _ikonlar[ad, renk, b]
+def ikon(ad, renk, b, zem):
+    """b piksellik simge, zem renginin üstüne çizilmiş."""
+    if ("i", ad, renk, b, zem) in _resimler:
+        return _resimler["i", ad, renk, b, zem]
     n, w = 96, 8
     im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -73,245 +74,290 @@ def ikon(ad, renk, b=18):
         d.rounded_rectangle((12, 18, 84, 66), 14, outline=renk, width=w); L(30, 66, 30, 84, 50, 66)
     elif ad == "ara":
         d.ellipse((14, 14, 62, 62), outline=renk, width=w + 1); L(57, 57, 82, 82, ww=w + 3)
-    _ikonlar[ad, renk, b] = r = C.CTkImage(im, size=(b, b))
+    a = Image.new("RGB", (b, b), zem)
+    k = im.resize((b, b), Image.LANCZOS)
+    a.paste(k, (0, 0), k)
+    _resimler["i", ad, renk, b, zem] = r = ImageTk.PhotoImage(a)
     return r
 
 
-class _Hafif:
-    """Tek parçalı hızlı öğe. customtkinter'ın yazı ve kutuları 2-3 pencere parçasından oluşuyor; yüzlerce satırda
-    sayfa geçişi yavaşlıyordu. Ekran ölçeğini (%125 vb.) ve ölçek değişmesini kendisi izler."""
-    def _hazirla(self, uygula):
-        self._oa_uygula = uygula
-        C.ScalingTracker.add_widget(self._oa_olcek, self)
-        self._oa_o = C.ScalingTracker.get_widget_scaling(self)
-        uygula(self._oa_o)
-
-    def _oa_olcek(self, o, _pencere=None):
-        self._oa_o = o
-        self._oa_uygula(o)
-
-    def destroy(self):
-        try:
-            C.ScalingTracker.remove_widget(self._oa_olcek, self)
-        except Exception:
-            pass
-        super().destroy()
-
-    def _bosluk(self, a):
-        for k in ("padx", "pady"):
-            if k in a:
-                v = a[k]
-                a[k] = tuple(round(x * self._oa_o) for x in v) if isinstance(v, tuple) else round(v * self._oa_o)
-        return a
-
-    def pack(self, **a):
-        super().pack(**self._bosluk(a))
-
-    def grid(self, **a):
-        super().grid(**self._bosluk(a))
-
-    grid_configure = grid
+def kutu_resmi(w, h, r, ic, kenar, dis):
+    """Yuvarlak köşeli küçük kutu (düğme, yazı kutusu, çubuk ucu) resmi."""
+    k = ("k", w, h, r, ic, kenar, dis)
+    if k not in _resimler:
+        n = 4
+        im = Image.new("RGB", (w * n, h * n), dis)
+        ImageDraw.Draw(im).rounded_rectangle((0, 0, w * n - 1, h * n - 1), min(r * n, h * n // 2), fill=ic,
+                                             outline=kenar or ic, width=n)
+        _resimler[k] = ImageTk.PhotoImage(im.resize((w, h), Image.LANCZOS))
+    return _resimler[k]
 
 
-def zemin(u):
-    """Bir öğenin arka plan rengi (içine konan hafif öğeler aynı renkte olsun)."""
-    try:
-        r = u.cget("fg_color")
-        if isinstance(r, str) and r != "transparent":
-            return r
-        return zemin(u.master)
-    except Exception:
-        return u.cget("bg")
-
-
-class Satir(_Hafif, tk.Frame):
-    def __init__(self, u, renk=None, height=0, width=0):
-        tk.Frame.__init__(self, u, bg=renk or zemin(u), bd=0, highlightthickness=0)
-        self._hazirla(lambda o: self.configure(height=round(height * o), width=round(width * o)) if height or width else None)
-
-
-_koseler = {}
-
-
-def _kose(r, ic, kenar, dis):
-    """Yuvarlak köşe resimleri: sol üst, sağ üst, sol alt, sağ alt."""
-    k = (r, ic, kenar, dis)
-    if k not in _koseler:
+def koseler(r, ic, kenar, dis):
+    k = ("c", r, ic, kenar, dis)
+    if k not in _resimler:
         n = 8
         b = Image.new("RGB", (r * 2 * n, r * 2 * n), dis)
         ImageDraw.Draw(b).ellipse((0, 0, r * 2 * n - 1, r * 2 * n - 1), fill=ic, outline=kenar, width=n)
         b = b.resize((r * 2, r * 2), Image.LANCZOS)
-        _koseler[k] = [ImageTk.PhotoImage(b.crop(x)) for x in
-                       ((0, 0, r, r), (r, 0, r * 2, r), (0, r, r, r * 2), (r, r, r * 2, r * 2))]
-    return _koseler[k]
+        _resimler[k] = [ImageTk.PhotoImage(b.crop(x)) for x in
+                        ((0, 0, r, r), (r, 0, r * 2, r), (0, r, r, r * 2), (r, r, r * 2, r * 2))]
+    return _resimler[k]
 
 
-class Kart(_Hafif, tk.Frame):
-    """Yuvarlak köşeli kutu: düz çerçeve + 4 küçük köşe resmi. Boyu değişince yeniden çizilmesi gerekmez."""
-    def __init__(self, u, renk=KART, kenar=CIZ, r=12, width=0, height=0):
-        tk.Frame.__init__(self, u, bg=renk, bd=0, highlightthickness=1)
-        self._oa_k = [tk.Label(self, bd=0, padx=0, pady=0, highlightthickness=0, bg=renk) for _ in range(4)]
-        for i, e in enumerate(self._oa_k):
-            e.place(relx=i % 2, rely=i // 2, anchor=("nw", "ne", "sw", "se")[i], bordermode="outside")
-        self._oa_dis, self._oa_ic, self._oa_r = zemin(u), renk, r
-
-        def uygula(o):
-            if width or height:
-                self.configure(width=round(width * o), height=round(height * o))
-            self.kenar(kenar)
-        self._hazirla(uygula)
-
-    def kenar(self, renk):
-        if renk != getattr(self, "_oa_kenar", None) or getattr(self, "_oa_ko", 0) != self._oa_o:
-            self._oa_kenar, self._oa_ko = renk, self._oa_o
-            self.configure(highlightbackground=renk, highlightcolor=renk)
-            for e, im in zip(self._oa_k, _kose(max(3, round(self._oa_r * self._oa_o)), self._oa_ic, renk, self._oa_dis)):
-                e.configure(image=im)
+def anahtar_resmi(acik, o, dis):
+    k = ("a", acik, o, dis)
+    if k not in _resimler:
+        n, w, h = 4, round(38 * o), round(20 * o)
+        im = Image.new("RGB", (w * n, h * n), dis)
+        d, H = ImageDraw.Draw(im), h * n
+        d.rounded_rectangle((n, H * .14, w * n - n, H * .86), H * .36, fill=KOR if acik else "#3a3f4d")
+        x = w * n - H if acik else 0
+        d.ellipse((x, 0, x + H - 1, H - 1), fill="#ffffff")
+        _resimler[k] = ImageTk.PhotoImage(im.resize((w, h), Image.LANCZOS))
+    return _resimler[k]
 
 
-def bos(u, height=0):
-    return Satir(u, height=height)
-
-
-class Etiket(_Hafif, tk.Label):
-    """Yazı. width / height verilirse piksel cinsindendir (boş resim sayesinde)."""
-    def __init__(self, u, t="", b=13, w="normal", r=YAZ, sar=0, renk=None, width=0, height=0, anchor="w", justify="left", **a):
-        if width or height:
-            if u.tk not in _bos_resim:
-                _bos_resim[u.tk] = tk.PhotoImage(master=u, width=1, height=1)
-            a.update(image=_bos_resim[u.tk], compound="center")
-        tk.Label.__init__(self, u, text=t, fg=r, bg=renk or zemin(u), bd=0, padx=0, pady=0, highlightthickness=0,
-                          anchor=anchor, justify=justify, **a)
-
-        def uygula(o):
-            self.configure(font=(F, -round(b * o), w), wraplength=round(sar * o))
-            if width or height:
-                self.configure(width=round(width * o), height=round(height * o))
-        self._hazirla(uygula)
-
-    def configure(self, cnf=None, **a):
-        if "text_color" in a:
-            a["fg"] = a.pop("text_color")
-        return super().configure(cnf, **a)
-
-
-_bos_resim = {}
-
-
-def yazi(u, t="", b=13, w="normal", r=YAZ, wraplength=0, **a):
-    return Etiket(u, t, b, w, r, sar=wraplength, **a)
-
-
-class Cubuk(_Hafif, tk.Frame):
-    """Yuvarlak uçlu doluluk çubuğu; boyu değişince yeniden çizilmesi gerekmez."""
-    def __init__(self, u, height=9, zemin_r=IC, width=0):
-        self._oa_dis, self._oa_zemin, self._oa_h = zemin(u), zemin_r, height
-        tk.Frame.__init__(self, u, bg=zemin_r, bd=0, highlightthickness=0)
-        self.dolu = tk.Frame(self, bd=0, highlightthickness=0)
-        self._oa_uc = [tk.Label(x, bd=0, padx=0, pady=0, highlightthickness=0) for x in (self, self, self.dolu, self.dolu)]
-        self._oa_v, self._oa_renk = 0.0, KIR
-        for i, e in enumerate(self._oa_uc):
-            e.place(relx=i % 2, y=0, anchor="ne" if i % 2 else "nw")
-        self.dolu.lift()
-
-        def uygula(o):
-            self.configure(height=round(height * o), width=round(width * o))
-            self._ciz()
-        self._hazirla(uygula)
-
-    def _ciz(self):
-        r = max(3, round(self._oa_h * self._oa_o))
-        self.dolu.configure(bg=self._oa_renk)
-        ust = _uclar(r, self._oa_zemin, self._oa_dis), _uclar(r, self._oa_renk, self._oa_dis)[:1] + _uclar(r, self._oa_renk, self._oa_zemin)[1:]
-        for e, im in zip(self._oa_uc, ust[0] + ust[1]):
-            e.configure(image=im)
-
-    def ayarla(self, v, renk):
-        if renk != self._oa_renk:
-            self._oa_renk = renk
-            self._ciz()
-        if abs(v - self._oa_v) > 0.004 or (v > 0.004) != (self._oa_v > 0.004):
-            self._oa_v = v
-            if v > 0.004:
-                self.dolu.place(x=0, y=0, relheight=1, relwidth=max(v, 0.03))
-            else:
-                self.dolu.place_forget()
-
-
-def _uclar(r, ic, dis):
-    """Çubuğun yuvarlak sol ve sağ ucu."""
-    k = ("uc", r, ic, dis)
-    if k not in _koseler:
-        n = 8
-        b = Image.new("RGB", (r * n, r * n), dis)          # r: çubuğun yüksekliği (tam piksel)
-        ImageDraw.Draw(b).ellipse((0, 0, r * n - 1, r * n - 1), fill=ic)
-        b = b.resize((r, r), Image.LANCZOS)
-        _koseler[k] = [ImageTk.PhotoImage(b.crop(x)) for x in ((0, 0, r // 2, r), (r - r // 2, 0, r, r))]
-    return _koseler[k]
-
-
-class Kaydir(tk.Frame):
-    """Kaydırılabilir sayfa: içerik `ic` çerçevesinde, sağda ince çubuk."""
-    def __init__(self, u):
-        super().__init__(u, bg=BG)
-        o = C.ScalingTracker.get_widget_scaling(self)
-        self.tuval = tk.Canvas(self, bg=BG, highlightthickness=0, bd=0, yscrollincrement=1)
-        self.yol = tk.Frame(self, bg=BG, width=round(8 * o))
-        self.cubuk = tk.Frame(self.yol, bg=CIZ, cursor="arrow")
-        self.yol.pack(side="right", fill="y", padx=(round(4 * o), 0), pady=round(4 * o))
-        self.tuval.pack(side="left", fill="both", expand=True)
-        self.ic = Satir(self.tuval, BG)
-        self.no = self.tuval.create_window(0, 0, window=self.ic, anchor="nw")
-        self.tuval.configure(yscrollcommand=self._yer)
-        self.tuval.bind("<Configure>", lambda e: self.tuval.itemconfigure(self.no, width=e.width))
-        self.ic.bind("<Configure>", lambda e: self.tuval.configure(scrollregion=(0, 0, e.width, e.height)))
+class Kay(tk.Frame):
+    """İnce kaydırma çubuğu (yscrollcommand / yview ile)."""
+    def __init__(self, u, hedef, zem=BG):
+        super().__init__(u, bg=zem)
+        self.hedef, self._ab = hedef, None
+        self.cubuk = tk.Frame(self, bg="#343948", cursor="arrow")
         self.cubuk.bind("<Button-1>", lambda e: setattr(self, "_tut", e.y))
-        self.cubuk.bind("<B1-Motion>", self._surukle)
-        self.yol.bind("<Button-1>", lambda e: self.kay(-1 if e.y < self.cubuk.winfo_y() else 1, 0.8))
+        self.cubuk.bind("<B1-Motion>", lambda e: self.hedef.yview_moveto(
+            (self.cubuk.winfo_y() + e.y - self._tut) / max(1, self.winfo_height())))
+        self.bind("<Button-1>", lambda e: self.hedef.yview_scroll(-1 if e.y < self.cubuk.winfo_y() else 1, "pages"))
 
-    def _yer(self, a, b):
+    def set(self, a, b):
         a, b = float(a), float(b)
-        if (a, b) == getattr(self, "_ab", None):
+        if (a, b) != self._ab:
+            self._ab = (a, b)
+            if a <= 0 and b >= 1:
+                self.cubuk.place_forget()
+            else:
+                self.cubuk.place(x=0, relwidth=1, rely=a, relheight=max(0.05, b - a))
+
+
+class Yuzey(tk.Frame):
+    """Her şeyin tek yüzeye çizildiği alan. Ölçüler ekran ölçeğinden (%100, %125 ...) bağımsız verilir.
+
+    Windows her yazıyı, düğmeyi, kutuyu ayrı pencere sayar; yüzlercesini taşımak boyutlandırırken takılma yapıyordu.
+    Burada boy değişince `ciz(yuzey, en, boy)` her şeyi yeniden çizer: birkaç milisaniye sürer."""
+    def __init__(self, u, ciz, zem=BG, kay=False):
+        super().__init__(u, bg=zem)
+        self.ciz, self.zem, self.kay_var = ciz, zem, kay
+        self.c = tk.Canvas(self, bg=zem, highlightthickness=0, bd=0, yscrollincrement=1)
+        self.kay = Kay(self, self.c, zem) if kay else None
+        if kay:
+            self.c.configure(yscrollcommand=self.kay.set)
+        self.o, self.boy, self.imza = 1.0, (0, 0), None
+        self.bolge, self.uz, self.gomulu = [], None, {}
+        self.c.bind("<Button-1>", self._tik)
+        self.c.bind("<Motion>", self._gez)
+        self.c.bind("<Leave>", lambda _e: self._uzeri(None))
+        self.tik_once, self.alan_l = None, []
+
+    # --- yerleşim
+    def yer(self, x, y, w, h):
+        """Yüzeyi (piksel) yerine koyar ve boyu değiştiyse yeniden çizer."""
+        self.place(x=x, y=y, width=w, height=h)
+        if (w, h) != self.boy:
+            self.boy = (w, h)
+            k = round(8 * self.o) if self.kay_var else 0
+            self.c.place(x=0, y=0, width=max(1, w - k), height=h)
+            if self.kay_var:
+                self.kay.place(x=w - k, y=0, width=k, height=h)
+            self.yenile()
+
+    def yenile(self):
+        w, h = self.boy
+        if w < 20:
             return
-        self._ab = (a, b)
-        if a <= 0 and b >= 1:
-            self.cubuk.place_forget()
+        self.o = o = C.ScalingTracker.get_widget_scaling(self)
+        c = self.c
+        c.delete("!kal")
+        self.bolge, self.goren, self.alan_l = [], set(), []
+        en = (w - (round(14 * o) if self.kay_var else 0)) / o
+        son = self.ciz(self, en, h / o) or h / o
+        for ad, (no, _w) in self.gomulu.items():
+            if ad not in self.goren:
+                c.itemconfigure(no, state="hidden")
+        c.configure(scrollregion=(0, 0, w, max(h, round(son * o)) if self.kay_var else h))
+
+    def guncelle(self, imza):
+        """Gösterilen bilgi değiştiyse yeniden çizer."""
+        if imza != self.imza:
+            self.imza = imza
+            self.yenile()
+
+    # --- fare
+    def _bul(self, e):
+        x, y = self.c.canvasx(e.x) / self.o, self.c.canvasy(e.y) / self.o
+        for b in reversed(self.bolge):
+            if b[0] <= x < b[0] + b[2] and b[1] <= y < b[1] + b[3]:
+                return b
+        return None
+
+    def _tik(self, e):
+        b = self._bul(e)
+        if self.tik_once:
+            self.tik_once()
+        if b and b[4]:
+            b[4]()
+        return "break"        # customtkinter her tıklamada odağı bu yüzeye veriyor; açılan yazı kutusu odakta kalsın
+
+    def _gez(self, e):
+        self._uzeri(self._bul(e))
+
+    def _uzeri(self, b):
+        ad = b[5] if b else None
+        self.c.configure(cursor=("hand2" if b and b[4] else ""))
+        if ad != self.uz:
+            self.uz = ad
+            self.yenile()
+
+    def tikla(self, x, y, w, h, is_, ad=None):
+        """ad verilirse fare üstüne gelince yeniden çizilir (self.uz == ad)."""
+        self.bolge.append((x, y, w, h, is_, ad))
+
+    # --- çizim
+    def p(self, v):
+        return round(v * self.o)
+
+    def _tip(self, b, w):
+        k = (b, w, self.o)
+        if k not in _yazitip:
+            f = tkfont.Font(family=F, size=-round(b * self.o), weight=w)
+            _yazitip[k] = (f, f.metrics("linespace"), {})
+        return _yazitip[k]
+
+    def olc(self, t, b=13, w="normal"):
+        f, _s, o = self._tip(b, w)
+        if t not in o:
+            if len(o) > 3000:
+                o.clear()
+            o[t] = f.measure(t)
+        return o[t] / self.o
+
+    def satir_boy(self, b=13, w="normal"):
+        return self._tip(b, w)[1] / self.o
+
+    def sigdir(self, t, en, b=13, w="normal"):
+        """Sığmayan yazıyı … ile kısaltır."""
+        if self.olc(t, b, w) <= en:
+            return t
+        while t and self.olc(t + "…", b, w) > en:
+            t = t[:-1]
+        return t.rstrip() + "…"
+
+    def yz(self, x, y, t, b=13, w="normal", r=YAZ, yon="nw", en=None):
+        if en is not None:
+            t = self.sigdir(t, en, b, w)
+        self.c.create_text(self.p(x), self.p(y), text=t, font=self._tip(b, w)[0], fill=r, anchor=yon)
+
+    def bol(self, t, en, b=12):
+        """Yazıyı verilen ene göre satırlara böler."""
+        cik = []
+        for par in t.split("\n"):
+            sat = ""
+            for k in par.split(" "):
+                y = (sat + " " + k) if sat else k
+                if sat and self.olc(y, b) > en:
+                    cik.append(sat)
+                    sat = k
+                else:
+                    sat = y
+            cik.append(sat)
+        return cik
+
+    def paragraf(self, x, y, t, en, b=12, r=SOL):
+        """Çok satırlı yazı; boyunu döndürür."""
+        s = self.bol(t, en, b)
+        self.c.create_text(self.p(x), self.p(y), text="\n".join(s), font=self._tip(b, "normal")[0], fill=r, anchor="nw")
+        return len(s) * self.satir_boy(b)
+
+    def kutu(self, x, y, w, h, r=12, ic=KART, kenar=CIZ, dis=None):
+        """Boyu değişen büyük kutu: dikdörtgen + 4 köşe resmi."""
+        c = self.c
+        no = [c.create_rectangle(0, 0, 0, 0, fill=ic, outline=kenar)]
+        for i, im in enumerate(koseler(max(3, self.p(r)), ic, kenar, dis or self.zem)):
+            no.append(c.create_image(0, 0, image=im, anchor=("nw", "ne", "sw", "se")[i]))
+        self.kutu_boy(no, x, y, w, h)
+        return no
+
+    def kutu_boy(self, no, x, y, w, h):
+        c, x0, y0, x1, y1 = self.c, self.p(x), self.p(y), self.p(x + w), self.p(y + h)
+        c.coords(no[0], x0, y0, x1 - 1, y1 - 1)
+        for i in range(4):
+            c.coords(no[1 + i], x1 if i % 2 else x0, y1 if i // 2 else y0)
+
+    def resim(self, x, y, im, yon="nw"):
+        self.c.create_image(self.p(x), self.p(y), image=im, anchor=yon)
+
+    def kart(self, x, y, w, baslik=None, sag=None, h=10):
+        no = self.kutu(x, y, w, h)
+        if baslik:
+            self.yz(x + 14, y + 12, baslik, 14, "bold")
+            if sag:
+                self.yz(x + w - 14, y + 14, sag, 12, r=SOL, yon="ne", en=w - 40 - self.olc(baslik, 14, "bold"))
+        return no
+
+    def dugme(self, x, y, w, h, t, is_, ic=CIZ, r=YAZ, b=12, kalin="normal", dis=None, kose=8, ustu="#363b4b", ad=None):
+        ad = ad or t
+        self.resim(x, y, kutu_resmi(self.p(w), self.p(h), self.p(kose), ustu if self.uz == ad and is_ else ic, None, dis or self.zem))
+        self.yz(x + w / 2, y + h / 2, t, b, kalin, r, "center")
+        self.tikla(x, y, w, h, is_, ad)
+
+    def cubuk(self, x, y, w, h, v, renk, zem=IC, dis=KART):
+        """Yuvarlak uçlu doluluk çubuğu."""
+        c, H = self.c, max(3, self.p(h))
+        x0, y0, W = self.p(x), self.p(y), self.p(w)
+        im = kutu_resmi(H, H, H, zem, None, dis)
+        for ic_, W_, uc in ((zem, W, im), (renk, max(H, round(W * min(1, v))) if v > 0.004 else 0, None)):
+            if not W_:
+                continue
+            uc = uc or kutu_resmi(H, H, H, ic_, None, dis if v > 0.996 else zem)
+            c.create_image(x0 + W_ - H, y0, image=uc, anchor="nw")
+            c.create_image(x0, y0, image=kutu_resmi(H, H, H, ic_, None, dis), anchor="nw")
+            if W_ > H:
+                c.create_rectangle(x0 + H // 2, y0, x0 + W_ - (H + 1) // 2, y0 + H, fill=ic_, width=0)
+
+    def anahtar(self, x, y, acik, is_, dis=KART):
+        self.resim(x, y, anahtar_resmi(bool(acik), self.o, dis))
+        self.tikla(x - 6, y - 5, 50, 30, is_)
+
+    def secim_en(self, sec, b=12):
+        return sum(self.olc(ad, b) + 22 for _k, ad in sec) + 4
+
+    def secim(self, x, y, sec, secili, is_, h=30, dis=KART, b=12):
+        w = self.secim_en(sec, b)
+        self.resim(x, y, kutu_resmi(self.p(w), self.p(h), self.p(8), IC, None, dis))
+        x += 2
+        for k, ad in sec:
+            e = self.olc(ad, b) + 22
+            if k == secili:
+                self.resim(x, y + 2, kutu_resmi(self.p(e), self.p(h - 4), self.p(6), KOR, None, IC))
+            self.yz(x + e / 2, y + h / 2, ad, b, "bold" if k == secili else "normal", KOYU if k == secili else YAZ, "center")
+            self.tikla(x, y, e, h, lambda k=k: is_(k))
+            x += e
+
+    def pencere(self, ad, w_, x, y, w, h):
+        """Gerçek bir öğe (yazı kutusu, tablo) yerleştirir."""
+        self.goren.add(ad)
+        a = dict(width=max(1, self.p(w)), height=max(1, self.p(h)), state="normal")
+        if ad in self.gomulu and self.gomulu[ad][1] is w_:
+            no = self.gomulu[ad][0]
+            self.c.coords(no, self.p(x), self.p(y))
+            self.c.itemconfigure(no, **a)
         else:
-            self.cubuk.place(x=0, relwidth=1, rely=a, relheight=max(0.05, b - a))
+            if ad in self.gomulu:
+                self.c.delete(self.gomulu[ad][0])
+            self.gomulu[ad] = (self.c.create_window(self.p(x), self.p(y), window=w_, anchor="nw", tags="kal", **a), w_)
 
-    def _surukle(self, e):
-        self.tuval.yview_moveto((self.cubuk.winfo_y() + e.y - self._tut) / max(1, self.yol.winfo_height()))
-
-    def kay(self, yon, oran_=0.12):
-        if self.ic.winfo_reqheight() > self.tuval.winfo_height():
-            self.tuval.yview_scroll(int(yon * oran_ * self.tuval.winfo_height()), "units")
-
-
-def kart(u, baslik=None, sag=None):
-    """(kart, sağ üst yazı etiketi)"""
-    f = Kart(u)
-    e = None
-    if baslik:
-        h = bos(f)
-        h.pack(fill="x", padx=14, pady=(10, 4))
-        yazi(h, baslik, 14, "bold", height=22).pack(side="left")
-        if sag is not None:
-            e = yazi(h, sag, 12, r=SOL, height=22)
-            e.pack(side="right")
-    return f, e
-
-
-def koy(w, **a):
-    """Yalnızca değişen özelliği uygular (her yenilemede boşuna çizim olmasın)."""
-    son = w.__dict__.setdefault("_oa_son", {})
-    d = {k: v for k, v in a.items() if son.get(k) != v}
-    if d:
-        son.update(d)
-        w.configure(**d)
-
-
-def oran(p, v, renk):
-    p.ayarla(max(0.0, min(1.0, v)), renk)
+    def pencere_sil(self, ad):
+        if ad in self.gomulu:
+            self.c.delete(self.gomulu.pop(ad)[0])
 
 
 class Metin(tk.StringVar):
@@ -345,7 +391,8 @@ def ac(ana, bot, kalan):
             self.kok = C.CTk(fg_color=BG)
             self.kok.title(ana.KOPYA_AD + "  v" + ana.SURUM)
             self.kok.attributes("-topmost", bool(a.get("hep_ustte", True)))
-            self.alanlar, self.ogeler, self.sayfa_kutu, self.menu = [], [], {}, {}
+            self.alanlar, self.ogeler, self.sayfa_kutu = [], [], {}
+            self.duz = None                 # açık yazı kutusu: (yüzey, değişken, tk.Entry)
             self._mesaj_sayi = 0
             self._acik_bildirim = []
             self._tp, self._tp_t = [], 0.0
@@ -358,7 +405,6 @@ def ac(ana, bot, kalan):
             self._ogeleri_kur(a)
             self.takip = ana.BossTakip(bot, sessiz=ana.IKINCI)
             self._cerceve()
-            self._kucuk_kur()
             self.git("Ana panel")
             self.kok.protocol("WM_DELETE_WINDOW", self.cikis)
             self._boyutla(bool(a.get("kucuk_pencere")))
@@ -372,7 +418,6 @@ def ac(ana, bot, kalan):
             self.kok.tk.call("bind", ".", "<Configure>", 'if {"%W" eq "."} {\n' + str(betik) + "\n}")
             for t in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
                 self.kok.bind_all(t, self._teker)
-            self.kok.after(600, self._hazirla_sirada)
 
         # ---------------------------------------------------------------- ayar listesi
         def _ekle(self, sayfa, grup, ad, tur, kaynak, k, acik="", ara="", sec=None):
@@ -509,234 +554,97 @@ def ac(ana, bot, kalan):
             self.ogeler.append(Oge("Ana panel", "Başlayınca", "Başlat'a basınca ne yapsın", "secim", self._v_mod,
                                    ara="mod saldırı zindan balık bahçe kule", sec=MODLAR))
 
-        # ---------------------------------------------------------------- satır çizimi
-        def _kutu(self, u, v, gen=70, **a):
-            e = C.CTkEntry(u, textvariable=v, width=gen, height=28, font=(F, 13), fg_color=IC, border_color=CIZ,
-                           border_width=1, text_color=YAZ, justify="center", **a)
-            e.bind("<FocusOut>", lambda _e: self.uygula())
-            e.bind("<Return>", lambda _e: self.uygula())
-            return e
-
-        def _anahtar(self, u, v, komut=None):
-            return C.CTkSwitch(u, text="", width=42, variable=v, command=komut or self.uygula, progress_color=KOR,
-                               button_color="#ffffff", button_hover_color="#ffffff", fg_color="#3a3f4d")
-
-        def _dugme(self, u, t, komut, gen=60, **a):
-            a.setdefault("fg_color", CIZ)
-            a.setdefault("hover_color", "#363b4b")
-            a.setdefault("text_color", YAZ)
-            a.setdefault("font", (F, 12))
-            return C.CTkButton(u, text=t, width=gen, height=28, corner_radius=8, command=komut, **a)
-
-        def _secim(self, u, v, sec):
-            """Yan yana düğmeler; aynı değişkeni gösteren bütün kopyalar birlikte değişir."""
-            sec = [(k, "  %s  " % b) for k, b in sec]
-            ad = dict(sec)
-            ters = {b: k for k, b in sec}
-
-            def sectir(x):
-                v.set(ters[x])
-                self.uygula()
-            s = C.CTkSegmentedButton(u, values=[b for _k, b in sec], command=sectir, font=(F, 12), height=30,
-                                     fg_color=IC, unselected_color=IC, unselected_hover_color=CIZ,
-                                     selected_color=KOR, selected_hover_color=KOR, text_color=YAZ)
-            s.set(ad.get(v.get(), sec[0][1]))
-            iz = v.trace_add("write", lambda *_: s.set(ad.get(v.get(), sec[0][1])))
-            tk.Misc.bind(s, "<Destroy>", lambda _e: self._iz_sil(v, iz))
-            return s
-
-        @staticmethod
-        def _iz_sil(v, iz):
-            try:
-                v.trace_remove("write", iz)
-            except Exception:
-                pass
-
-        def _mod_sec(self, k, ac_):
-            """Balık / bahçe / zindan düğmesi: aynı anda yalnızca biri açık olur, kapatınca saldırıya döner."""
-            self._v_mod.set(k if ac_ else "saldiri")
-            self.uygula()
-
-        def _satir_ciz(self, u, o, aranan="", yer=False):
-            f = Satir(u)
-            f.pack(fill="x", padx=14, pady=3)
-            if o.tur == "metin":
-                e = Etiket(f, "", 12, r=SOL, sar=330, textvariable=o.v)
-                e.pack(side="left", fill="x")
-                return
-            if o.tur == "kanal":
-                sag = Satir(f)
-                sag.pack(side="bottom", fill="x", pady=(4, 0))
-                self._dugme(sag, "Dene", self._konu_dene, 50).pack(side="right", padx=(6, 0))
-                self._dugme(sag, "Yeni", self._konu_yeni, 50).pack(side="right", padx=(6, 0))
-                self._kutu(sag, o.v, 120).pack(side="left", fill="x", expand=True)
-            elif o.tur == "onay":
-                self._anahtar(f, o.v).pack(side="right")
-            elif o.tur == "mod":
-                self._anahtar(f, o.v, lambda: self._mod_sec(o.sec, o.v.get())).pack(side="right")
-            elif o.tur == "satis":
-                self._anahtar(f, o.v, self._sat_degisti).pack(side="right")
-            elif o.tur == "ikili":
-                self._anahtar(f, o.v).pack(side="right")
-                self._kutu(f, o.v2, 62).pack(side="right", padx=(0, 10))
-            elif o.tur == "secim":
-                self._secim(f, o.v, o.sec).pack(side="right")
-            elif o.tur == "okey":
-                C.CTkButton(f, textvariable=o.v, width=80, height=28, corner_radius=8, command=self.okey_degistir, font=(F, 12),
-                            fg_color=CIZ, hover_color="#363b4b", text_color=YAZ).pack(side="right")
-            else:
-                self._kutu(f, o.v, 130 if o.tur == "yazi" else 70).pack(side="right")
-            sol = Satir(f)
-            sol.pack(side="left", fill="x", expand=True)
-            i = o.ad_s.find(aranan) if aranan else -1
-            if i >= 0:
-                h = Satir(sol)
-                h.pack(anchor="w")
-                n = i + len(aranan)
-                for t, vur in ((o.ad[:i], 0), (o.ad[i:n], 1), (o.ad[n:], 0)):
-                    if t:
-                        Etiket(h, t, 13, "bold" if vur else "normal", KOR if vur else YAZ).pack(side="left")
-            else:
-                Etiket(sol, o.ad, 13).pack(anchor="w")
-            alt = o.acik
-            if yer:
-                alt = o.sayfa + ((" · " + o.acik) if o.acik else "")
-            if alt:
-                e = Etiket(sol, alt, 11, r=SOL, sar=480 if yer else 260)
-                e.pack(anchor="w")
-
-                def sigdir(ev):                      # açıklama, sağdaki düğmenin altında kalmasın
-                    if ev.width > 60:
-                        if "_oa_tam" not in e.__dict__:
-                            e._oa_tam = tkfont.Font(font=e.cget("font")).measure(alt) + 4
-                        w_ = 0 if ev.width >= e._oa_tam else ev.width - 6
-                        if e.__dict__.get("_oa_en") != w_:
-                            e._oa_en = w_
-                            e.configure(wraplength=w_)
-                sol.bind("<Configure>", sigdir)
-
-        def _gruplar(self, ogeler):
-            g = {}
-            for o in ogeler:
-                g.setdefault(o.grup, []).append(o)
-            return g
-
         # ---------------------------------------------------------------- çerçeve
         def _cerceve(self):
-            self.buyuk = bos(self.kok)
-            yan = Satir(self.buyuk, YAN, width=176)
-            yan.pack(side="left", fill="y")
-            yan.pack_propagate(False)
-            yazi(yan, "Oto Atak", 21, "bold").pack(anchor="w", padx=18, pady=(18, 0))
-            yazi(yan, "%d. hesap  ·  v%s" % (ana.KOPYA, ana.SURUM), 11, r=SOL, height=16).pack(anchor="w", padx=18, pady=(0, 14))
-            for ad, i in SAYFALAR:
-                b = C.CTkButton(yan, text="  " + ad, image=ikon(i, SOL), anchor="w", height=38, corner_radius=9, font=(F, 13),
-                                fg_color="transparent", hover_color="#1a1d26", text_color="#b9bfcd", command=lambda ad=ad: self.git(ad))
-                b.pack(fill="x", padx=10, pady=2)
-                self.menu[ad] = (b, i)
-            self._dugme(yan, "Küçük pencere", lambda: self._boyutla(True), fg_color=KART).pack(side="bottom", fill="x", padx=12, pady=(8, 14))
-            if kalan is not None:
-                t = "E-pin: %d gün kaldı" % int(kalan) if kalan >= 1 else "E-pin: bugün bitiyor"
-                yazi(yan, t, 11, r=SOL, height=16).pack(side="bottom")
-            sag = bos(self.buyuk)
-            sag.pack(side="left", fill="both", expand=True, padx=16, pady=14)
-            ust = bos(sag)
-            ust.pack(fill="x", pady=(0, 10))
-            self.basla = C.CTkButton(ust, text="", width=130, height=42, corner_radius=10, font=(F, 14, "bold"), command=self.degistir)
-            self.basla.pack(side="right")
-            d = Kart(ust, r=10, height=42, width=236)
-            d.pack(side="right", padx=10)
-            d.pack_propagate(False)
-            self.nokta = yazi(d, "●", 15, r=SOL)
-            self.nokta.pack(side="left", padx=(12, 6))
-            self.hap = yazi(d, "", 12, "bold", anchor="w")
-            self.hap.pack(side="left")
-            s = Kart(ust, r=10, height=42)
-            s.pack(side="left", fill="x", expand=True)
-            s.pack_propagate(False)
-            C.CTkLabel(s, text="", image=ikon("ara", SOL, 17)).pack(side="left", padx=(13, 4))
-            self.ara_ipucu = yazi(s, "Ctrl+K", 11, r=SOL)
-            self.ara_ipucu.pack(side="right", padx=12)
-            o = C.ScalingTracker.get_widget_scaling(s)
-            self.ara_v = tk.StringVar()
-            self.ara = tk.Entry(s, textvariable=self.ara_v, bd=0, highlightthickness=0, relief="flat", bg=KART, fg=YAZ, insertbackground=YAZ,
-                                selectbackground="#4a3322", selectforeground=YAZ, font=(F, -round(14 * o)), width=5)
-            self.ara.pack(side="left", fill="x", expand=True)
-            ip = yazi(s, "Özellik ara: mola, iksir, boss…", 14, r=SOL)
-            ip.bind("<Button-1>", lambda _e: self.ara.focus_set())
-
-            def ipucu(*_):
-                if self.ara_v.get():
-                    ip.place_forget()
-                else:
-                    ip.place(in_=self.ara, x=2, rely=0.5, anchor="w", relwidth=1)
-            self.ara_v.trace_add("write", ipucu)
-            ipucu()
+            self.buyuk = tk.Frame(self.kok, bg=BG)
+            self.yan = Yuzey(self.buyuk, self._ciz_yan, YAN)
+            self.ust = Yuzey(self.buyuk, self._ciz_ust)
+            self.mini = Yuzey(self.kok, self._ciz_mini)
+            for y in (self.yan, self.ust, self.mini):
+                y.tik_once = self._duz_bitir
+            self.ara = tk.Entry(self.ust.c, bd=0, highlightthickness=0, relief="flat", bg=KART, fg=YAZ, insertbackground=YAZ,
+                                selectbackground="#4a3322", selectforeground=YAZ)
+            self.ara_acik = False
             self.ara.bind("<KeyRelease>", self._ara_yazildi)
-            self.ara.bind("<FocusIn>", lambda _e: s.kenar(KOR), add="+")
-            self.ara.bind("<FocusOut>", lambda _e: s.kenar(CIZ), add="+")
-            self.hata = yazi(sag, "", 12, r=KIR, anchor="w", justify="left", wraplength=780, height=18)
-            self.govde = bos(sag)
-            self.govde.pack(fill="both", expand=True)
-            self.govde.pack_propagate(False)
-            self._boy_is, self._cekiliyor, self._gb, self._pb, self._boy_t = None, False, (0, 0), (0, 0), 0.0
+            self.ara.bind("<FocusIn>", lambda _e: self._ara_durum(True))
+            self.ara.bind("<FocusOut>", lambda _e: self._ara_durum(False))
+            self.boss_tablo = self.mesaj_kutu = self._sonuc_y = None
+            self._boss_durum = self._ozet_yazi = ""
+            self._d = {"cal": False, "renk": KIR, "yer": "Durdu"}
+            self._ana = self._mini = None
+            self._boy_is, self._cekiliyor, self._pb, self._boy_t = None, False, (0, 0), 0.0
             self._boy_sira, self._son_diz = 0.0, None
             self._olcum = {"ara": [], "diz": [], "bas": 0.0, "is": 0.0}
-            tk.Misc.bind(self.govde, "<Configure>", self._govde_boyu, add="+")
             tk.Misc.bind(self.kok, "<Configure>", self._pencere_boyu, add="+")
 
-        def _teker(self, e):
-            f = self.sonuc or self.sayfa_kutu.get(self.sayfa)
-            if isinstance(f, Kaydir) and str(e.widget).startswith(str(f)):
-                f.kay(-1 if e.num == 4 or getattr(e, "delta", 0) > 0 else 1)
+        def _ciz_yan(self, c, w, h):
+            c.yz(18, 18, "Oto Atak", 21, "bold")
+            c.yz(18, 47, "%d. hesap  ·  v%s" % (ana.KOPYA, ana.SURUM), 11, r=SOL)
+            y = 77
+            for ad, i in SAYFALAR:
+                s, u = ad == self.sayfa, c.uz == ad
+                ic = "#2a1c12" if s else "#1a1d26" if u else YAN
+                if s or u:
+                    c.resim(10, y, kutu_resmi(c.p(w - 20), c.p(38), c.p(9), ic, None, YAN))
+                c.resim(22, y + 10, ikon(i, KOR if s else SOL, c.p(18), ic))
+                c.yz(54, y + 19, ad, 13, "bold" if s else "normal", KOR if s else "#b9bfcd", "w")
+                c.tikla(10, y, w - 20, 38, lambda ad=ad: self.git(ad), ad)
+                y += 42
+            if kalan is not None:
+                c.yz(w / 2, h - 58, "E-pin: %d gün kaldı" % int(kalan) if kalan >= 1 else "E-pin: bugün bitiyor", 11, r=SOL, yon="center")
+            c.dugme(12, h - 46, w - 24, 32, "Küçük pencere", lambda: self._boyutla(True), KART, ustu=CIZ)
 
-        def _kaydir(self):
-            return Kaydir(self.govde)
+        def _ciz_ust(self, c, w, h):
+            d = self._d
+            cal = d["cal"]
+            c.dugme(w - 130, 0, 130, 42, ("Durdur   " if cal else "Başlat   ") + ana.K_BASLA[0].capitalize(), self.degistir,
+                    KOR if cal else YES, KOYU if cal else "#06281a", 14, "bold", kose=10, ustu="#ff9d5c" if cal else "#52e0a0", ad="basla")
+            x = w - 130 - 10 - 236
+            c.kutu(x, 0, 236, 42, 10)
+            c.resim(x + 14, 16, kutu_resmi(c.p(10), c.p(10), c.p(5), d["renk"], None, KART))
+            c.yz(x + 32, 21, d["yer"], 12, "bold", yon="w", en=192)
+            w = x - 10
+            dolu = bool(self.ara.get())
+            c.kutu(0, 0, w, 42, 10, kenar=KOR if self.ara_acik else CIZ)
+            c.resim(13, 12, ikon("ara", KOR if self.ara_acik else SOL, c.p(17), KART))
+            ip = "Esc: temizle" if dolu else "Ctrl+K"
+            c.yz(w - 12, 21, ip, 11, r=SOL, yon="e")
+            en = w - 38 - 20 - c.olc(ip, 11)
+            c.tikla(0, 0, w, 42, self._ara_odak)
+            if dolu or self.ara_acik:
+                self.ara.configure(font=(F, -c.p(14)))
+                c.pencere("ara", self.ara, 38, 8, en, 26)
+            else:
+                c.yz(39, 21, "Özellik ara: mola, iksir, boss…", 14, r=SOL, yon="w", en=en)
+            if self._hata_son:
+                c.yz(4, 48, self._hata_son, 12, r=KIR, en=c.boy[0] / c.o - 8)
 
-        def _sayfa(self, ad):
-            """Sayfayı (yoksa) kurar. Bütün sayfalar üst üste durur; geçişte yalnızca öne alınır."""
-            f = self.sayfa_kutu.get(ad)
-            if f is None:
-                k = {"Ana panel": self._ana_kur, "Bosslar": self._boss_kur, "Mesajlar": self._mesaj_kur}.get(ad)
-                f = self.sayfa_kutu[ad] = k() if k else self._ayar_kur(ad)
-                self._yerlestir(f)
-                if self.sayfa and ad != self.sayfa:
-                    self._one_al(self.sonuc or self.sayfa_kutu[self.sayfa])      # arkada hazırlanan öne geçmesin
-            return f
+        # --- boyutlandırma
+        def _on(self):
+            return self.mini if self.kucuk else self.sonuc or self.sayfa_kutu.get(self.sayfa)
 
-        @staticmethod
-        def _kab(f):
-            return f
-
-        def _yerlestir(self, f):
-            """Sayfayı gövdenin şimdiki boyuna getirir (boyu zaten doğruysa dokunmaz)."""
-            en, boy = self._gb
-            if en < 50 or f.__dict__.get("_oa_boy") == (en, boy):
+        def _yerles(self):
+            """Bütün yüzeyleri pencerenin şimdiki boyuna göre yerine koyar."""
+            w, h = self._pb
+            if w < 50 or h < 50:
                 return
-            f._oa_boy = (en, boy)
-            sut = getattr(f, "_oa_sut", None)
-            if sut:                                  # dar pencerede iki sütun alt alta gelir
-                dar = en < 700 * C.ScalingTracker.get_widget_scaling(f)
-                if f.__dict__.get("_oa_dar") != dar:
-                    f._oa_dar = dar
-                    f.ic.columnconfigure(1, weight=0 if dar else 1, uniform="" if dar else "k")
-                    f.ic.columnconfigure(0, uniform="" if dar else "k")
-                    sut[1].grid_configure(row=1 if dar else 0, column=0 if dar else 1, padx=(0, 4) if dar else (5, 4))
-            tk.Place.place_configure(self._kab(f), x=0, y=0, width=en, height=boy)
-
-        def _one_al(self, f):
-            self._yerlestir(f)
-            tk.Misc.tkraise(self._kab(f))
-
-        def _govde_boyu(self, e):
-            self._gb = (e.width, e.height)
-            f = self.sonuc or self.sayfa_kutu.get(self.sayfa)
+            if self.kucuk:
+                self.mini.yer(0, 0, w, h)
+                return
+            o = C.ScalingTracker.get_widget_scaling(self.kok)
+            p = lambda v: round(v * o)
+            self.buyuk.place(x=0, y=0, width=w, height=h)
+            ust_h = 42 + (22 if self._hata_son else 0)
+            self.yan.yer(0, 0, p(176), h)
+            self.ust.yer(p(192), p(14), w - p(208), p(ust_h))
+            f = self._on()
             if f is not None:
-                self._yerlestir(f)                   # arkadaki sayfalar öne gelince dizilir
+                y = p(14 + ust_h + 10)
+                f.yer(p(192), y, w - p(194), h - y)
 
         def _pencere_boyu(self, e):
             """İçerik pencereyi canlı izler; çizim yetişemezse aradaki adımlar atlanır, son boy hep uygulanır."""
-            if e.widget is not self.kok or self.kucuk or (e.width, e.height) == self._pb:
+            if e.widget is not self.kok or (e.width, e.height) == self._pb:
                 return
             onceki = self._boy_t
             self._pb, self._boy_t = (e.width, e.height), time.monotonic()
@@ -745,22 +653,17 @@ def ac(ana, bot, kalan):
             else:
                 self._cekiliyor = True
                 self._olcum = {"ara": [], "diz": [], "bas": self._boy_t, "is": time.thread_time()}
-                on = self.sonuc or self.sayfa_kutu.get(self.sayfa)
-                for f in self.sayfa_kutu.values():            # arkadaki sayfalar yük olmasın
-                    if f is not on:
-                        tk.Place.place_forget(self._kab(f))
-                        f._oa_boy = None
             if self._boy_t >= self._boy_sira:
                 self._boy_diz()
             if self._boy_is is None:
                 self._boy_is = self.kok.after(15, self._boy_uygula)
 
         def _boy_diz(self):
-            if self.kucuk or self._son_diz == self._pb:
+            if self._son_diz == self._pb:
                 return
             t = time.monotonic()
             self._son_diz = self._pb
-            tk.Place.place_configure(self.buyuk, x=0, y=0, width=self._pb[0], height=self._pb[1])
+            self._yerles()
             self.kok.update_idletasks()
             b = time.monotonic()
             self._olcum["diz"].append(b - t)
@@ -787,60 +690,90 @@ def ac(ana, bot, kalan):
                 self.sayfa, len(ara), sure, 1000 * sum(o["diz"]) / len(o["diz"]), 1000 * max(o["diz"]),
                 1000 * sum(ara) / len(ara), 1000 * max(ara), min(100, 100 * (time.thread_time() - o["is"]) / sure), *self._pb))
 
-        def _hazirla_sirada(self):
-            """Açılıştan sonra sayfaları birer birer arkada hazırlar: ilk tıklamada da beklenmesin."""
-            for ad, _i in SAYFALAR:
-                if ad not in self.sayfa_kutu:
-                    self._sayfa(ad)
-                    self.kok.after(250, self._hazirla_sirada)
+        def _teker(self, e):
+            f = self._on()
+            if not isinstance(f, Yuzey) or not str(e.widget).startswith(str(f)):
+                return
+            try:
+                if e.widget.winfo_class() in ("Text", "Treeview"):     # tablo ve mesaj kutusu kendi kayar
                     return
+            except Exception:
+                pass
+            if f.c.yview() != (0.0, 1.0):
+                f.c.yview_scroll((-1 if e.num == 4 or getattr(e, "delta", 0) > 0 else 1) * f.p(70), "units")
+
+        def _sayfa(self, ad):
+            f = self.sayfa_kutu.get(ad)
+            if f is None:
+                k = {"Ana panel": self._ciz_ana, "Bosslar": self._ciz_boss, "Mesajlar": self._ciz_mesaj}.get(ad) or (
+                    lambda c, w, h: self._ciz_ayar(c, w, h, [o for o in self.ogeler if o.sayfa == ad]))
+                f = self.sayfa_kutu[ad] = Yuzey(self.buyuk, k, kay=True)
+                f.tik_once = self._duz_bitir
+            return f
 
         def git(self, ad):
+            self._duz_bitir()
             self.uygula()
             if self.ara.get():
                 self.ara.delete(0, "end")
             self._sonuc_kapat()
             f = self._sayfa(ad)
             self.sayfa = ad
-            self._one_al(f)
-            for x, (b, i) in self.menu.items():
-                s = x == ad
-                koy(b, fg_color="#2a1c12" if s else "transparent", text_color=KOR if s else "#b9bfcd", image=ikon(i, KOR if s else SOL),
-                    font=(F, 13, "bold" if s else "normal"))
-            self.kok.focus_set()                     # yazılan kutudan çıkılınca ayar kaydedilir
-            if ad in ("Ana panel", "Mesajlar"):
+            self.kok.focus_set()                     # arama kutusundan çık
+            f.imza = None                            # güncel bilgiyle yeniden çizilsin
+            self.yan.yenile()
+            f.lift()
+            self._yerles()
+            if not self.kucuk and self._pb[0]:
+                if ad == "Bosslar":
+                    self._boss_doldur()
                 self._tazele_buyuk(self._durum(), self._hata_son)
-            elif ad == "Bosslar":
-                self._boss_doldur()
 
-        def _ayar_kur(self, ad):
-            """Ayar sayfası: gruplar iki sütunda kartlar halinde (kısa olan sütuna eklenir)."""
-            dis = self._kaydir()
-            f = dis.ic
-            f.columnconfigure((0, 1), weight=1, uniform="k")
-            sut = [bos(f), bos(f)]
-            for i, s in enumerate(sut):
-                s.grid(row=0, column=i, sticky="new", padx=(0, 5) if i == 0 else (5, 4))
-            dis._oa_sut = sut
-            boy = [0, 0]
-            for g, og in self._gruplar(o for o in self.ogeler if o.sayfa == ad).items():
-                i = 0 if boy[0] <= boy[1] else 1
-                k, _ = kart(sut[i], g)
-                k.pack(fill="x", pady=(0, 10))
-                for o in og:
-                    self._satir_ciz(k, o)
-                bos(k, height=8).pack()
-                boy[i] += 60 + sum(44 if o.acik else 34 for o in og)
-            return dis
+        def _ciz_ayar(self, c, w, h, ogeler, aranan="", tek=False, y0=0.0):
+            """Ayar kartları: geniş pencerede iki sütun, dar pencerede alt alta."""
+            gr = {}
+            for o in ogeler:
+                gr.setdefault(o.grup, []).append(o)
+            iki = w >= 690 and not tek
+            en = (w - 10) / 2 if iki else w
+            y = [y0, y0]
+            tah = [0, 0]                             # sütun seçimi boydan bağımsız olsun (kartlar yer değiştirmesin)
+            sira = [[], []]
+            for g, og in gr.items():
+                i = 0 if tah[0] <= tah[1] else 1
+                sira[i].append((g, og))
+                tah[i] += 60 + sum(44 if o.acik else 34 for o in og)
+            for i in (0, 1):
+                k = i if iki else 0
+                for g, og in sira[i]:
+                    x = k * (en + 10)
+                    no = c.kart(x, y[k], en, g)
+                    yy = y[k] + 38
+                    for o in og:
+                        yy += self._satir(c, o, x + 14, yy, en - 28, aranan, tek)
+                    c.kutu_boy(no, x, y[k], en, yy + 8 - y[k])
+                    y[k] = yy + 18
+            return max(y) + 4
 
         # ---------------------------------------------------------------- arama
+        def _ara_durum(self, acik):
+            if acik != self.ara_acik:
+                self.ara_acik = acik
+                self.ust.yenile()
+
         def _ara_odak(self):
             if self.kucuk:
                 self._boyutla(False)
+            self._ara_durum(True)
+            self.ust.c.update_idletasks()
             self.ara.focus_set()
             return "break"
 
         def _ara_temizle(self):
+            if self.duz:
+                self.duz[1].set(self.duz[3])         # yazılanı geri al
+                self._duz_bitir()
+                return
             if self.ara.get():
                 self.ara.delete(0, "end")
                 self._sonuc_goster()
@@ -849,14 +782,13 @@ def ac(ana, bot, kalan):
         def _ara_yazildi(self, _e=None):
             if self._ara_is:
                 self.kok.after_cancel(self._ara_is)
-            self._ara_is = self.kok.after(180, self._sonuc_goster)
+            self._ara_is = self.kok.after(120, self._sonuc_goster)
 
         def _sonuc_kapat(self):
-            f = getattr(self, "sonuc", None)
-            if f is not None:
-                f.destroy()
+            if self.sonuc is not None:
+                self.sonuc.place_forget()
                 self.sonuc = None
-            koy(self.ara_ipucu, text="Ctrl+K")
+            self._son_ara = ""
 
         def bul(self, metin):
             """Bütün kelimeleri geçen ayarlar; adında geçenler önce."""
@@ -869,226 +801,386 @@ def ac(ana, bot, kalan):
         def _sonuc_goster(self):
             self._ara_is = None
             metin = self.ara.get().strip()
-            if metin == getattr(self, "_son_ara", "") and getattr(self, "sonuc", None) is not None:
+            if metin == getattr(self, "_son_ara", "") and bool(metin) == (self.sonuc is not None):
+                self.ust.yenile()
+                return
+            self._duz_bitir()
+            self.uygula()
+            if not metin:
+                self._sonuc_kapat()
+                self.sayfa_kutu[self.sayfa].imza = None
+                self.ust.yenile()
+                self._yerles()
+                self._tazele_buyuk(self._durum(), self._hata_son)
                 return
             self._son_ara = metin
-            self.uygula()
-            self._sonuc_kapat()
-            if not metin:
-                return
-            koy(self.ara_ipucu, text="Esc: temizle")
-            r = self.bul(metin)
-            self.sonuc = f = self._kaydir()
-            self._yerlestir(f)
-            self._one_al(f)
-            f = f.ic
+            self._bulunan = self.bul(metin)
+            if self._sonuc_y is None:
+                self._sonuc_y = Yuzey(self.buyuk, self._ciz_sonuc, kay=True)
+                self._sonuc_y.tik_once = self._duz_bitir
+            self.sonuc = f = self._sonuc_y
+            f.boy = (0, 0)
+            f.c.yview_moveto(0)
+            tk.Misc.lift(f)
+            self.ust.yenile()
+            self._yerles()
+
+        def _ciz_sonuc(self, c, w, h):
+            r = self._bulunan
             if not r:
-                yazi(f, "\"%s\" için bir özellik bulunamadı. Başka bir kelime dene." % metin, 13, r=SOL).pack(anchor="w", padx=4, pady=10)
-                return
+                c.yz(4, 8, "\"%s\" için bir özellik bulunamadı. Başka bir kelime dene." % self._son_ara, 13, r=SOL, en=w)
+                return h
             t = "%d sonuç. Buradan değiştirebilirsin." % len(r)
             if len(r) > 14:
                 t = "%d sonuçtan ilk 14'ü. Daha çok yazarsan liste daralır." % len(r)
-            yazi(f, t, 12, r=SOL, height=20).pack(anchor="w", padx=4, pady=(0, 6))
-            for g, og in self._gruplar(r[:14]).items():
-                k, _ = kart(f, g)
-                k.pack(fill="x", pady=(0, 10), padx=(0, 4))
-                for o in og:
-                    self._satir_ciz(k, o, sade(metin), yer=True)
-                bos(k, height=8).pack()
+            c.yz(4, 2, t, 12, r=SOL)
+            return self._ciz_ayar(c, w, h, r[:14], sade(self._son_ara), True, 26)
 
-        # ---------------------------------------------------------------- ana panel
-        def _cubuk(self, u, ad, renk, py=3):
-            f = bos(u)
-            f.pack(fill="x", padx=14, pady=py)
-            yazi(f, ad, 12, r=SOL, width=50, anchor="w", height=18).pack(side="left")
-            e = yazi(f, "—", 12, "bold", width=42, anchor="e", height=18)
-            e.pack(side="right")
-            p = Cubuk(f)
-            p.pack(side="left", fill="x", expand=True, padx=6)
-            return p, e, renk
+        # ---------------------------------------------------------------- ayar satırları
+        def _mod_sec(self, k, ac_):
+            """Balık / bahçe / zindan düğmesi: aynı anda yalnızca biri açık olur, kapatınca saldırıya döner."""
+            self._v_mod.set(k if ac_ else "saldiri")
+            self.uygula()
 
-        def _ana_kur(self):
-            f = Satir(self.govde, BG)
-            m = bos(f)
-            m.pack(fill="x", pady=(0, 10))
-            yazi(m, "Başlat'a basınca", 12, r=SOL).pack(side="left", padx=(4, 10))
-            self._secim(m, self._v_mod, MODLAR).pack(side="left")
-            self.kontrol_y = yazi(m, "", 12, r=SOL)
-            self.kontrol_y.pack(side="right", padx=4)
+        def _tekrar(self):
+            f = self._on()
+            if f is not None:
+                f.yenile()
 
-            r1 = bos(f)
-            r1.pack(fill="x")
-            r1.columnconfigure(0, weight=5, uniform="a")
-            r1.columnconfigure(1, weight=6, uniform="a")
-            a, self.lv_y = kart(r1, "Karakter", "")
-            a.grid(row=0, column=0, sticky="nsew", padx=(0, 5))
-            self.p_can, self.p_hedef, self.p_sv = (self._cubuk(a, n, r) for n, r in (("Can", YES), ("Hedef", KIR), ("Seviye", MAV)))
-            self.sv_y = yazi(a, "", 12, r=SOL, anchor="w", height=18)
-            self.sv_y.pack(fill="x", padx=14, pady=(5, 11))
-            b, self.sure_y = kart(r1, "Saatlik TP", "")
-            b.grid(row=0, column=1, sticky="nsew", padx=(5, 0))
-            q = bos(b)
-            q.pack(fill="x", padx=14)
-            self.kazanc = []
-            for i, (t, r) in enumerate((("TP / saat", KOR), ("Öz", YAZ), ("Mücevher", YAZ), ("Ölüm", YAZ))):
-                q.columnconfigure(i, weight=1, uniform="q")
-                h = bos(q)
-                h.grid(row=0, column=i, sticky="w")
-                e = yazi(h, "0", 16, "bold", r, height=20)
-                e.pack(anchor="w")
-                yazi(h, t, 11, r=SOL, height=14).pack(anchor="w")
-                self.kazanc.append(e)
-            olcek = C.ScalingTracker.get_widget_scaling(b) if hasattr(C, "ScalingTracker") else 1
-            self.grafik = tk.Canvas(b, height=int(48 * olcek), bg=KART, highlightthickness=0)
-            self.grafik.pack(fill="x", padx=16, pady=(8, 12))
-            self.grafik.bind("<Configure>", lambda _e: self._grafik_ciz())
+        def _cevir(self, o):
+            """Aç/kapat düğmesine tıklandı."""
+            yeni = not o.v.get()
+            if o.tur == "mod":
+                self._mod_sec(o.sec, yeni)
+            else:
+                o.v.set(yeni)
+                if o.tur == "satis":
+                    self._sat_degisti()
+                else:
+                    self.uygula()
+            self._tekrar()
 
-            z, self.zin_y = kart(f, "Zindanlar", "")
-            z.pack(fill="x", pady=10)
-            w = bos(z)
-            w.pack(fill="x", padx=10, pady=(2, 12))
-            w.columnconfigure((0, 1, 2, 3, 4), weight=1, uniform="z")
-            self.zin = {}
-            for i, (k, ad, ayar, _h) in enumerate(KULELER):
-                h = Kart(w, IC, IC, 9)
-                h.grid(row=0, column=i, sticky="ew", padx=4)
-                y1 = yazi(h, ad, 12, "bold", height=18)
-                y1.pack(pady=(9, 0))
-                y2 = yazi(h, "", 12, r=SOL, height=17)
-                y2.pack()
-                p = Cubuk(h, 4, CIZ, 80)
-                p.pack(pady=(4, 10))
-                for x in (h, y1, y2):
-                    x.bind("<Button-1>", lambda _e: self.git("Zindanlar"))
-                self.zin[k] = (h, y2, p)
+        def _sec(self, v, k):
+            v.set(k)
+            self.uygula()
+            self._tekrar()
 
-            r3 = bos(f)
-            r3.pack(fill="both", expand=True)
-            r3.columnconfigure((0, 1), weight=1, uniform="b")
-            r3.rowconfigure(0, weight=1)
-            h4, self.acik_y = kart(r3, "Bütün hesaplar", "")
-            h4.grid(row=0, column=0, sticky="nsew", padx=(0, 5))
-            self.hes = {}
+        def _satir(self, c, o, x, y, w, aranan="", yer=False):
+            """Bir ayar satırını çizer, boyunu döndürür."""
+            t = o.tur
+            if t == "metin":
+                m = o.v.get()
+                return c.paragraf(x, y + 1, m, w) + 7 if m else 0
+            en = {"onay": 38, "mod": 38, "satis": 38, "ikili": 110, "okey": 80, "kanal": 0, "yazi": 130}.get(t, 70)
+            if t == "secim":
+                en = c.secim_en(o.sec)
+            alt = (o.sayfa + ((" · " + o.acik) if o.acik else "")) if yer else o.acik
+            tw = w - en - 12
+            sat = c.bol(alt, tw, 11) if alt else []
+            b1, b2 = c.satir_boy(13), c.satir_boy(11)
+            th = b1 + len(sat) * b2
+            boy = max(th, 20 if en == 38 else 28 if en else 0)
+            ty, my = y + (boy - th) / 2, y + boy / 2
+            i = o.ad_s.find(aranan) if aranan else -1
+            if i >= 0:
+                xx, n = x, i + len(aranan)
+                for par, vur in ((o.ad[:i], 0), (o.ad[i:n], 1), (o.ad[n:], 0)):
+                    if par:
+                        c.yz(xx, ty, par, 13, "bold" if vur else "normal", KOR if vur else YAZ)
+                        xx += c.olc(par, 13, "bold" if vur else "normal")
+            else:
+                c.yz(x, ty, o.ad, 13, en=tw)
+            if sat:
+                c.paragraf(x, ty + b1, "\n".join(sat), 9999, 11)
+            sx = x + w - en
+            if en == 38:
+                c.anahtar(sx, my - 10, o.v.get(), lambda: self._cevir(o))
+                c.tikla(x, y, tw, boy, lambda: self._cevir(o))
+            elif t == "ikili":
+                self._alan(c, sx, my - 14, 62, o.v2)
+                c.anahtar(sx + 72, my - 10, o.v.get(), lambda: self._cevir(o))
+            elif t == "secim":
+                c.secim(sx, my - 15, o.sec, o.v.get(), lambda k: self._sec(o.v, k))
+            elif t == "okey":
+                c.dugme(sx, my - 14, 80, 28, o.v.get(), self.okey_degistir, dis=KART, ad="okey")
+            elif t == "kanal":
+                self._alan(c, x, y + boy + 5, w - 112, o.v, "left")
+                c.dugme(x + w - 106, y + boy + 5, 50, 28, "Yeni", lambda: (self._konu_yeni(), self._tekrar()), dis=KART)
+                c.dugme(x + w - 50, y + boy + 5, 50, 28, "Dene", lambda: (self._konu_dene(), self._tekrar()), dis=KART)
+                boy += 35
+            else:
+                self._alan(c, sx, my - 14, en, o.v)
+            return boy + 8
+
+        def _alan(self, c, x, y, w, v, hiza="center"):
+            """Yazı kutusu: çizilmiş durur, tıklanınca gerçek kutuya dönüşür."""
+            acik = self.duz is not None and self.duz[0] is c and self.duz[1] is v
+            c.kutu(x, y, w, 28, 6, IC, KOR if acik else "#343948", KART)
+            c.alan_l.append((v, hiza))
+            if acik:
+                self.duz[2].configure(font=(F, -c.p(13)))
+                c.pencere("duz", self.duz[2], x + 6, y + 4, w - 12, 20)
+            else:
+                t = v.get()
+                if hiza == "center":
+                    c.yz(x + w / 2, y + 14, t, 13, yon="center", en=w - 10)
+                else:
+                    c.yz(x + 8, y + 14, t, 13, yon="w", en=w - 16)
+                c.tikla(x, y, w, 28, lambda: self._duzenle(c, v, hiza))
+
+        def _duzenle(self, c, v, hiza="center"):
+            self._duz_bitir()
+            e = tk.Entry(c.c, textvariable=v, justify=hiza, bd=0, highlightthickness=0, relief="flat", bg=IC, fg=YAZ,
+                         insertbackground=YAZ, selectbackground="#4a3322", selectforeground=YAZ)
+            self.duz = (c, v, e, v.get())
+            c.yenile()
+            c.c.update_idletasks()                   # odak verilebilsin diye kutu önce ekrana gelsin
+            e.focus_set()
+            e.select_range(0, "end")
+            e.icursor("end")
+            e.bind("<Return>", lambda _e: self._duz_bitir())
+            e.bind("<FocusOut>", lambda _e: self.duz and self.duz[2] is e and self._duz_bitir())
+
+            def sonraki(ev):
+                sira = [x[0] for x in c.alan_l]
+                i = sira.index(v) if v in sira else 0
+                y = c.alan_l[(i + (-1 if ev.state & 1 else 1)) % len(c.alan_l)]
+                self._duzenle(c, *y)
+                return "break"
+            e.bind("<Tab>", sonraki)
+
+        def _duz_bitir(self):
+            """Açık yazı kutusunu kapatır ve ayarı kaydeder."""
+            if self.duz is None:
+                if self.ara_acik:
+                    self.kok.focus_set()
+                return
+            c, _v, e, _eski = self.duz
+            self.duz = None
+            c.pencere_sil("duz")
+            e.destroy()
+            self.uygula()
+            c.yenile()
+
+        # ---------------------------------------------------------------- ana panel, bosslar, mesajlar
+        def _ana_veri(self, d):
+            """Ana panelde görünen her şey (değişmediyse yeniden çizilmez)."""
+            b, o, simdi = bot, bot.ozet, time.time()
+            v = {"mod": self._v_mod.get(), "kontrol": self._kontrol_yazi(), "can": d["can"], "hedef": d["hedef"], "xp": d["xp"],
+                 "cal": d["cal"], "lv": "Sv. %d" % d["lv"] if d["lv"] else "", "tp_n": len(self._tp)}
+            eks = getattr(b, "_xp_eksik", None)
+            if d["hiz"] and eks and eks[0] > 0:
+                dk = int(eks[0] / d["hiz"] * 60)
+                v["sv"] = "Seviyeye yaklaşık " + ("%d sa %d dk" % (dk // 60, dk % 60) if dk >= 60 else "%d dk" % max(1, dk))
+            else:
+                v["sv"] = "Seviye süresi bot çalışınca hesaplanır"
+            s = int(d["sure"])
+            v["sure"] = "%d sa %d dk çalıştı" % (s // 3600, s % 3600 // 60) if s >= 3600 else "%d dk çalıştı" % (s // 60) if s else ""
+            v["kazanc"] = (kisa(d["hiz"]), "+" + ana.sayi_yaz(o.get("oz", 0)), "+" + ana.sayi_yaz(o.get("muc", 0)), str(o["olum"]))
+            tk_, sirada, z = self.takip, None, []
+            for k, ad, ayar, har in KULELER:
+                kl = tk_.zindan[k] - simdi if k in tk_.zindan else None
+                if kl is not None and kl > 0:
+                    self._zmax[k] = max(self._zmax.get(k, 1), kl)
+                cer = IC
+                if har == d["harita"]:
+                    t, r, x, cer = "İçeride", YES, 1, YES
+                elif k in tk_.zindan_kapali:
+                    t, r, x = "Açılmadı", "#5d6373", 0
+                elif not b.ayar.get(ayar):
+                    t, r, x = "Seçili değil", "#5d6373", 0
+                elif kl is None:
+                    t, r, x = "—", SOL, 0
+                elif kl <= 0:
+                    t, r, x = "Hazır", KOR, 1
+                else:
+                    t, r, x = ("%d sa %d dk" % (kl // 3600, kl % 3600 // 60) if kl >= 3600 else "%d dk" % (kl // 60 + 1)), SOL, round(1 - kl / self._zmax[k], 2)
+                if r in (KOR, SOL) and kl is not None and (sirada is None or max(0, kl) < sirada[0]):
+                    sirada = (max(0, kl), ad)
+                z.append((ad, t, r, x, cer))
+            v["zin"], v["sirada"] = z, "sıradaki: " + sirada[1] if sirada else ""
+            hs = []
             for n in range(1, 5):
-                x = Kart(h4, IC, IC, 8)
-                x.pack(fill="x", padx=12, pady=2)
-                nk = yazi(x, "●", 12, r="#3a3f4d", height=24)
-                nk.pack(side="left", padx=(10, 6))
-                yazi(x, "%d. hesap" % n, 12, "bold", width=62, anchor="w", height=24).pack(side="left")
-                p = Cubuk(x, 6, CIZ, 54)
-                p.pack(side="right", padx=10)
-                t = yazi(x, "Kapalı", 12, r=SOL, height=24, anchor="w")
-                t.pack(side="left", padx=4)
-                self.hes[n] = (nk, t, p)
-            m4, _ = kart(r3, "Son mesajlar")
-            m4.grid(row=0, column=1, sticky="nsew", padx=(5, 0))
-            self.son_m = []
-            for _ in range(5):
-                x = bos(m4)
-                x.pack(fill="x", padx=14, pady=1)
-                s = yazi(x, "", 12, r=SOL, width=42, anchor="w", height=22)
-                s.pack(side="left")
-                t = yazi(x, "", 12, height=22, anchor="w")
-                t.pack(side="left")
-                self.son_m.append((s, t))
-            return f
+                x = self._hesaplar.get(n)
+                acik = bool(x) and simdi - x.get("t", 0) < 12
+                hs.append((x["renk"], x["yer"], x.get("can") or 0) if acik else ("#3a3f4d", "Kapalı", -1))
+            v["hes"] = hs
+            v["mes"] = list(reversed(bot.mesajlar[-6:]))
+            return v
 
-        def _grafik_ciz(self):
-            c = self.grafik
-            c.delete("all")
-            W, H = c.winfo_width(), c.winfo_height()
+        def _cubuk_satiri(self, c, x, y, w, ad, v, renk, yok, dis):
+            c.yz(x, y + 9, ad, 12, r=SOL, yon="w")
+            c.yz(x + w, y + 9, yok if v is None else "%%%d" % v, 12, "bold", yon="e")
+            c.cubuk(x + 56, y + 5, w - 56 - 48, 9, (v or 0) / 100, renk, IC, dis)
+
+        def _ciz_ana(self, c, w, h):
+            v = self._ana or self._ana_veri(self._durum())
+            c.yz(4, 15, "Başlat'a basınca", 12, r=SOL, yon="w")
+            x = 4 + c.olc("Başlat'a basınca", 12) + 10
+            c.secim(x, 0, MODLAR, v["mod"], lambda k: (self._sec(self._v_mod, k), self._ana_simdi()), dis=BG)
+            x += c.secim_en(MODLAR) + 12
+            c.yz(w - 4, 15, v["kontrol"], 12, r=SOL, yon="e", en=max(0, w - x - 4))
+            y, yok = 40, "yok" if v["cal"] else "—"
+            en1 = (w - 10) * 5 / 11
+            x2, en2 = en1 + 10, w - en1 - 10
+            c.kart(0, y, en1, "Karakter", v["lv"], h=142)
+            for i, (ad, k, r) in enumerate((("Can", "can", YES), ("Hedef", "hedef", KIR), ("Seviye", "xp", MAV))):
+                self._cubuk_satiri(c, 14, y + 38 + i * 24, en1 - 28, ad, v[k], r, yok if k == "hedef" else "—", KART)
+            c.yz(14, y + 115, v["sv"], 12, r=SOL, en=en1 - 28)
+            c.kart(x2, y, en2, "Saatlik TP", v["sure"], h=142)
+            for i, (t, ad) in enumerate(zip(v["kazanc"], ("TP / saat", "Öz", "Mücevher", "Ölüm"))):
+                xx = x2 + 14 + i * (en2 - 28) / 4
+                c.yz(xx, y + 34, t, 16, "bold", KOR if i == 0 else YAZ, en=(en2 - 28) / 4 - 6)
+                c.yz(xx, y + 55, ad, 11, r=SOL)
+            self._grafik(c, x2 + 16, y + 80, en2 - 32, 48)
+            y += 152
+            c.kart(0, y, w, "Zindanlar", v["sirada"], h=112)
+            g = (w - 28 - 32) / 5
+            for i, (ad, t, r, x, cer) in enumerate(v["zin"]):
+                xx = 14 + i * (g + 8)
+                c.kutu(xx, y + 38, g, 62, 9, IC, cer, KART)
+                c.yz(xx + g / 2, y + 56, ad, 12, "bold", yon="center", en=g - 8)
+                c.yz(xx + g / 2, y + 73, t, 12, r=r, yon="center", en=g - 8)
+                c.cubuk(xx + g / 2 - 40, y + 87, 80, 4, x, r, CIZ, IC)
+                c.tikla(xx, y + 38, g, 62, lambda: self.git("Zindanlar"))
+            y += 122
+            en = (w - 10) / 2
+            boy = max(164, h - y - 14)
+            c.kart(0, y, en, "Bütün hesaplar", "%d açık" % sum(x[2] >= 0 for x in v["hes"]), h=boy)
+            for i, (r, t, can) in enumerate(v["hes"]):
+                yy = y + 38 + i * 30
+                c.kutu(12, yy, en - 24, 26, 8, IC, IC, KART)
+                c.resim(23, yy + 8, kutu_resmi(c.p(10), c.p(10), c.p(5), r, None, IC))
+                c.yz(41, yy + 13, "%d. hesap" % (i + 1), 12, "bold", yon="w")
+                c.yz(107, yy + 13, t, 12, r=SOL, yon="w", en=en - 107 - 88)
+                c.cubuk(en - 24 - 54, yy + 10, 54, 6, max(0, can) / 100, YES if can >= 50 else SAR if can >= 25 else KIR, CIZ, IC)
+            c.kart(en + 10, y, en, "Son mesajlar", h=boy)
+            for i, m in enumerate(v["mes"][:max(1, int((boy - 44) // 24))]):
+                c.yz(en + 24, y + 40 + i * 24, m[:5], 12, r=SOL)
+                c.yz(en + 66, y + 40 + i * 24, m[9:], 12, en=en - 70)
+            return y + boy + 14
+
+        def _ana_simdi(self):
+            self._ana = self._ana_veri(self._durum())
+            self._tekrar()
+
+        def _grafik(self, c, x, y, w, h):
+            cc, p = c.c, c.p
             for j in range(1, 4):
-                c.create_line(0, H * j / 4, W, H * j / 4, fill=CIZ)
-            # her nokta: önceki 10 dakikanın saatlik hızı
-            v = []
+                cc.create_line(p(x), p(y + h * j / 4), p(x + w), p(y + h * j / 4), fill=CIZ)
+            v = []                                   # her nokta: önceki 10 dakikanın saatlik hızı
             for i in range(1, len(self._tp)):
                 j = max(0, i - 10)
                 dt = self._tp[i][0] - self._tp[j][0]
                 v.append((self._tp[i][1] - self._tp[j][1]) * 3600 / dt if dt > 0 else 0)
             v = v[-120:]
             if len(v) < 2:
-                c.create_text(W / 2, H / 2, text="Bot çalıştıkça grafik burada oluşur", fill=SOL, font=(F, 9))
+                t = "Bot çalıştıkça grafik burada oluşur"
+                e = c.olc(t, 12) / 2 + 8
+                cc.create_rectangle(p(x + w / 2 - e), p(y + h / 2 - 8), p(x + w / 2 + e), p(y + h / 2 + 8), fill=KART, width=0)
+                c.yz(x + w / 2, y + h / 2, t, 12, r=SOL, yon="center")
                 return
             mx = max(max(v), 1) * 1.1
-            p = [(i / (len(v) - 1) * (W - 8), H - 4 - x / mx * (H - 12)) for i, x in enumerate(v)]
-            c.create_polygon([(0, H)] + p + [(p[-1][0], H)], fill="#33241a", outline="")
-            c.create_line(p, fill=KOR, width=2)
-            X, Y = p[-1]
-            c.create_oval(X - 4, Y - 4, X + 4, Y + 4, fill=KOR, outline="")
+            n = [(p(x + i / (len(v) - 1) * (w - 6)), p(y + h - 2 - a / mx * (h - 6))) for i, a in enumerate(v)]
+            cc.create_polygon([(n[0][0], p(y + h))] + n + [(n[-1][0], p(y + h))], fill="#33241a", outline="")
+            cc.create_line(n, fill=KOR, width=max(1, p(2)))
+            X, Y = n[-1]
+            cc.create_image(X, Y, image=kutu_resmi(p(8), p(8), p(4), KOR, None, KART))
 
-        # ---------------------------------------------------------------- bosslar, mesajlar
-        def _boss_kur(self):
-            f = Satir(self.govde, BG)
-            if ana.IKINCI:
-                k, _ = kart(f, "Boss takibi")
-                k.pack(fill="x")
-                yazi(k, "Boss süreleri ve uyarıları 1. hesabın penceresinde. İki kez uyarı gelmesin diye burada kapalı.",
-                     13, r=SOL, wraplength=700, justify="left").pack(anchor="w", padx=14, pady=(0, 14))
-                return f
+        def _tablo_kur(self, c):
             st = ttk.Style(self.kok)
             st.theme_use("clam")
-            o = C.ScalingTracker.get_widget_scaling(f) if hasattr(C, "ScalingTracker") else 1
-            st.configure("Oa.Treeview", background=KART, fieldbackground=KART, foreground=YAZ, borderwidth=0, rowheight=int(27 * o), font=(F, 10))
-            st.configure("Oa.Treeview.Heading", background=IC, foreground=SOL, borderwidth=0, relief="flat", font=(F, 10))
+            st.configure("Oa.Treeview", background=KART, fieldbackground=KART, foreground=YAZ, borderwidth=0)
+            st.configure("Oa.Treeview.Heading", background=IC, foreground=SOL, borderwidth=0, relief="flat")
             st.map("Oa.Treeview", background=[("selected", "#2a1c12")], foreground=[("selected", KOR)])
             st.map("Oa.Treeview.Heading", background=[("active", IC)])
             st.layout("Oa.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
-            alt, _ = kart(f, "Boss uyarıları")
-            alt.pack(side="bottom", fill="x", pady=(10, 0))
-            sut = [bos(alt), bos(alt)]
-            for s in sut:
-                s.pack(side="left", fill="both", expand=True, pady=(0, 10))
-            for i, x in enumerate(o_ for o_ in self.ogeler if o_.sayfa == "Bosslar"):
-                self._satir_ciz(sut[0 if i < 3 else 1], x)
-            k, self.boss_y = kart(f, "Boss süreleri", "")
-            k.pack(fill="both", expand=True)
-            t = self.boss_tablo = ttk.Treeview(k, columns=("harita", "sv", "saat", "kalan", "sure"), style="Oa.Treeview", height=5)
-            sb = C.CTkScrollbar(k, command=t.yview, button_color=CIZ)
-            t.configure(yscrollcommand=sb.set)
-            sb.pack(side="right", fill="y", padx=(0, 6), pady=(0, 10))
-            t.pack(side="left", fill="both", expand=True, padx=(12, 4), pady=(0, 12))
-            for kk, bas, gen in (("#0", "Boss", 190), ("harita", "Harita", 160), ("sv", "Sv", 45), ("saat", "Doğuş", 90),
-                                 ("kalan", "Kalan", 110), ("sure", "Doğma süresi", 110)):
-                t.heading(kk, text=bas, anchor="w")
-                t.column(kk, width=int(gen * o), anchor="w", stretch=True)
-            return f
+            t = self.boss_tablo = ttk.Treeview(c.c, columns=("harita", "sv", "saat", "kalan", "sure"), style="Oa.Treeview", height=2)
+            self.boss_kay = Kay(c.c, t, KART)
+            t.configure(yscrollcommand=self.boss_kay.set)
+            for kk, ad, gen in (("#0", "Boss", 170), ("harita", "Harita", 140), ("sv", "Sv", 40), ("saat", "Doğuş", 85),
+                                ("kalan", "Kalan", 110), ("sure", "Doğma süresi", 110)):
+                t.heading(kk, text=ad, anchor="w")
+                t.column(kk, width=c.p(gen), minwidth=c.p(30), anchor="w", stretch=True)
 
-        def _mesaj_kur(self):
-            f = Satir(self.govde, BG)
-            k, _ = kart(f, "Durum")
-            k.pack(fill="x", pady=(0, 10))
-            self.ozet_y = yazi(k, "", 12, r=SOL, justify="left", anchor="w", wraplength=760)
-            self.ozet_y.pack(fill="x", padx=14, pady=(0, 10))
-            k, _ = kart(f, "Mesajlar")
-            k.pack(fill="both", expand=True)
-            self.mesaj_kutu = C.CTkTextbox(k, fg_color=IC, text_color=YAZ, font=(F, 12), wrap="word", state="disabled")
-            self.mesaj_kutu.pack(fill="both", expand=True, padx=12, pady=(0, 12))
-            self._mesaj_sayi = max(0, bot.mesaj_no - len(bot.mesajlar))
-            return f
+        def _ciz_boss(self, c, w, h):
+            if ana.IKINCI:
+                no = c.kart(0, 0, w, "Boss takibi")
+                b = c.paragraf(14, 38, "Boss süreleri ve uyarıları 1. hesabın penceresinde. İki kez uyarı gelmesin diye burada kapalı.", w - 28, 13)
+                c.kutu_boy(no, 0, 0, w, 52 + b)
+                return h
+            if self.boss_tablo is None:
+                self._tablo_kur(c)
+            og = [o for o in self.ogeler if o.sayfa == "Bosslar"]
+            alt = 172
+            boy = max(200, h - alt - 24)
+            st = ttk.Style(self.kok)
+            st.configure("Oa.Treeview", rowheight=c.p(27), font=(F, -c.p(13)))
+            st.configure("Oa.Treeview.Heading", font=(F, -c.p(13)))
+            c.kart(0, 0, w, "Boss süreleri", self._boss_durum, h=boy)
+            c.pencere("tablo", self.boss_tablo, 12, 38, w - 34, boy - 50)
+            c.pencere("tkay", self.boss_kay, w - 18, 64, 8, boy - 78)
+            y = boy + 10
+            no = c.kart(0, y, w, "Boss uyarıları")
+            en, son = (w - 28 - 30) / 2, 0
+            for i, par in enumerate((og[:3], og[3:])):
+                yy = y + 38
+                for o in par:
+                    yy += self._satir(c, o, 14 + i * (en + 30), yy, en)
+                son = max(son, yy)
+            c.kutu_boy(no, 0, y, w, son + 8 - y)
+            return son + 22
+
+        def _ciz_mesaj(self, c, w, h):
+            if self.mesaj_kutu is None:
+                m = self.mesaj_kutu = tk.Text(c.c, bg=IC, fg=YAZ, wrap="word", state="disabled", bd=0, highlightthickness=0, padx=10, pady=8,
+                                              selectbackground="#4a3322", selectforeground=YAZ, insertbackground=YAZ, cursor="arrow")
+                self.mesaj_kay = Kay(c.c, m, KART)
+                m.configure(yscrollcommand=self.mesaj_kay.set)
+                self._mesaj_sayi = max(0, bot.mesaj_no - len(bot.mesajlar))
+            self.mesaj_kutu.configure(font=(F, -c.p(12)))
+            no = c.kart(0, 0, w, "Durum")
+            y = 38 + c.paragraf(14, 38, self._ozet_yazi or self._ozet(), w - 28) + 12
+            c.kutu_boy(no, 0, 0, w, y)
+            y += 10
+            boy = max(160, h - y - 14)
+            c.kart(0, y, w, "Mesajlar", h=boy)
+            c.pencere("mesaj", self.mesaj_kutu, 12, y + 38, w - 36, boy - 50)
+            c.pencere("mkay", self.mesaj_kay, w - 18, y + 38, 8, boy - 50)
+            return y + boy + 14
+
+        def _ozet(self):
+            return bot.ozet_yazi() + "\n" + self._kontrol_yazi() + "\nBasılan (%d): %s" % (bot.basis_sayisi, " ".join(bot.son_tuslar) or "—")
+
+        def _mesaj_doldur(self):
+            if bot.mesaj_no != self._mesaj_sayi:
+                n = min(bot.mesaj_no - self._mesaj_sayi, len(bot.mesajlar))
+                self._mesaj_sayi = bot.mesaj_no
+                m = self.mesaj_kutu
+                m.configure(state="normal")
+                for t in bot.mesajlar[-n:]:
+                    m.insert("end", t + "\n")
+                m.delete("1.0", "end-300l")
+                m.see("end")
+                m.configure(state="disabled")
 
         # ---------------------------------------------------------------- küçük pencere
-        def _kucuk_kur(self):
-            k = self.mini = bos(self.kok)
-            f = bos(k)
-            f.pack(fill="x", padx=14, pady=(10, 0))
-            self.mn = yazi(f, "●", 15, r=SOL)
-            self.mn.pack(side="left")
-            yazi(f, "  %d. hesap" % ana.KOPYA, 14, "bold").pack(side="left")
-            self.mtp = yazi(f, "", 12, "bold", KOR)
-            self.mtp.pack(side="right")
-            self.md = yazi(k, "", 12, r=SOL, anchor="w", height=18)
-            self.md.pack(fill="x", padx=14, pady=(2, 2))
-            self.m_can, self.m_hedef = self._cubuk(k, "Can", YES), self._cubuk(k, "Hedef", KIR)
-            b = bos(k)
-            b.pack(side="bottom", fill="x", padx=12, pady=(6, 12))
-            tus = "  " + ana.K_BASLA[0].capitalize()
-            self.m_bas = self._dugme(b, "Başlat" + tus, lambda: None if bot.calisiyor else self.degistir(), 96, font=(F, 13, "bold"))
-            self.m_dur = self._dugme(b, "Durdur" + tus, lambda: self.degistir() if bot.calisiyor else None, 96, font=(F, 13, "bold"))
-            self._dugme(b, "Büyüt", lambda: self._boyutla(False), 62).pack(side="right", padx=(8, 0))
-            self.m_bas.pack(side="left", fill="x", expand=True)
-            self.m_dur.pack(side="left", fill="x", expand=True, padx=(8, 0))
-            for x in (self.m_bas, self.m_dur):
-                x.configure(height=34)
+        def _ciz_mini(self, c, w, h):
+            v = self._mini or (False, KIR, "", "Durdu", False, None, None)
+            cal, renk, tp, yer, hata, can, hedef = v
+            c.resim(16, 18, kutu_resmi(c.p(11), c.p(11), c.p(6), renk, None, BG))
+            c.yz(35, 23, "%d. hesap" % ana.KOPYA, 14, "bold", yon="w")
+            c.yz(w - 14, 23, tp, 12, "bold", KOR, "e")
+            c.yz(14, 48, yer, 12, r=KIR if hata else SOL, yon="w", en=w - 28)
+            self._cubuk_satiri(c, 14, 62, w - 28, "Can", can, YES, "—", BG)
+            self._cubuk_satiri(c, 14, 86, w - 28, "Hedef", hedef, KIR, "yok" if cal else "—", BG)
+            tus, y = "  " + ana.K_BASLA[0].capitalize(), h - 46
+            e = (w - 24 - 62 - 16) / 2
+            c.dugme(12, y, e, 34, "Başlat" + tus, None if cal else self.degistir, "#1d2029" if cal else YES, "#5d6373" if cal else "#06281a",
+                    13, "bold", ustu="#52e0a0")
+            c.dugme(20 + e, y, e, 34, "Durdur" + tus, self.degistir if cal else None, KOR if cal else "#1d2029", KOYU if cal else "#5d6373",
+                    13, "bold", ustu="#ff9d5c")
+            c.dugme(w - 74, y, 62, 34, "Büyüt", lambda: self._boyutla(False))
 
         def _boy_sakla(self):
             try:
@@ -1104,11 +1196,10 @@ def ac(ana, bot, kalan):
                 self._boy_sakla()
             self.kucuk = kucuk
             if kucuk:
-                tk.Place.place_forget(self.buyuk)
-                self.mini.pack(fill="both", expand=True)
+                self.buyuk.place_forget()
             else:
-                self.mini.pack_forget()
-                self._pb, self._son_diz = (0, 0), None
+                self.mini.place_forget()
+            self._pb, self._son_diz = (0, 0), None
             en, boy = KUCUK_BOY if kucuk else BUYUK_BOY
             self.kok.minsize(*(KUCUK_BOY if kucuk else (780, 545)))
             g = str(a.get("boy_kucuk" if kucuk else "boy_buyuk") or "")
@@ -1124,9 +1215,9 @@ def ac(ana, bot, kalan):
                 if x0 - 20 <= x <= x0 + gw - 100 and y0 - 20 <= y <= y0 + gh - 80:
                     g += "+%d+%d" % (x, y)
             self.kok.geometry(g)
-            if not kucuk:
-                self.kok.update_idletasks()
-                if self._pb == (0, 0) and self.kok.winfo_width() > 400:       # boy olayı gelmezse
+            self.kok.update_idletasks()
+            if kucuk or self.kok.winfo_width() > 400:                         # boy olayını bekleme
+                if self._pb == (0, 0):
                     self._pb = (self.kok.winfo_width(), self.kok.winfo_height())
                     self._boy_diz()
             a["kucuk_pencere"] = kucuk
@@ -1174,13 +1265,19 @@ def ac(ana, bot, kalan):
 
         def _tazele(self):
             b = bot
-            if not self.kucuk and time.monotonic() - self._boy_t > 0.6:
-                # güvence: boy olayı ya da zamanlayıcı kaçtıysa bile içerik pencereyle aynı boyda olsun
+            if time.monotonic() - self._boy_t > 0.6:
+                # güvence: boy olayı ya da zamanlayıcı kaçtıysa, ya da ekran ölçeği değiştiyse yeniden yerleştir
                 boy = (self.kok.winfo_width(), self.kok.winfo_height())
-                if boy[0] > 400 and boy != (self.buyuk.winfo_width(), self.buyuk.winfo_height()):
+                o = C.ScalingTracker.get_widget_scaling(self.kok)
+                if boy[0] > 50 and (boy != self._son_diz or o != getattr(self, "_son_olcek", o)):
+                    if o != getattr(self, "_son_olcek", o):
+                        for y in [self.yan, self.ust, self.mini, self._sonuc_y] + list(self.sayfa_kutu.values()):
+                            if y is not None:
+                                y.boy = (0, 0)
                     self._pb = boy
                     self._son_diz, self._cekiliyor = None, False
                     self._boy_diz()
+                self._son_olcek = o
             if self._cekiliyor:                      # pencere boyutlandırılıyor
                 return
             self._tur += 1
@@ -1190,13 +1287,12 @@ def ac(ana, bot, kalan):
                 self._tp_t = simdi
                 self._tp.append((d["sure"], b.ozet["tp"]))
                 del self._tp[:-140]
-                if "Ana panel" in self.sayfa_kutu:
-                    self._grafik_ciz()
             self._paylas(d)
             hata = b.hata or ("Ön plan modu: tuşlar öndeki pencereye gider. Oyunu OtoAtak_Tarayici.bat ile aç."
                               if d["cal"] and b.arka is None else "")
             if self.kucuk:
-                self._tazele_kucuk(d, hata)
+                self._mini = (d["cal"], d["renk"], (kisa(d["hiz"]) + " TP/sa") if d["hiz"] else "", hata or d["yer"], bool(hata), d["can"], d["hedef"])
+                self.mini.guncelle(self._mini)
             else:
                 self._tazele_buyuk(d, hata)
             g, self._son_yer = getattr(self, "_son_yer", ""), self.kok.geometry()
@@ -1208,34 +1304,13 @@ def ac(ana, bot, kalan):
                 elif self.kok.attributes("-topmost"):
                     self.kok.attributes("-topmost", False)
 
-        def _yuzde(self, cift, v, yok="—"):
-            oran(cift[0], (v or 0) / 100, cift[2])
-            koy(cift[1], text=yok if v is None else "%%%d" % v)
-
-        def _tazele_kucuk(self, d, hata):
-            koy(self.mn, text_color=d["renk"])
-            koy(self.mtp, text=(kisa(d["hiz"]) + " TP/sa") if d["hiz"] else "")
-            koy(self.md, text=(hata or d["yer"])[:52], text_color=KIR if hata else SOL)
-            self._yuzde(self.m_can, d["can"])
-            self._yuzde(self.m_hedef, d["hedef"], "yok" if d["cal"] else "—")
-            c = d["cal"]
-            koy(self.m_bas, fg_color="#1d2029" if c else YES, hover_color="#1d2029" if c else "#35b57c", text_color="#5d6373" if c else "#06281a")
-            koy(self.m_dur, fg_color=KOR if c else "#1d2029", hover_color="#e97a30" if c else "#1d2029", text_color=KOYU if c else "#5d6373")
-
         def _tazele_buyuk(self, d, hata):
-            b = bot
-            c = d["cal"]
-            koy(self.nokta, text_color=d["renk"])
-            koy(self.hap, text=d["yer"][:30])
-            koy(self.basla, text=("Durdur   " if c else "Başlat   ") + ana.K_BASLA[0].capitalize(), fg_color=KOR if c else YES,
-                hover_color="#e97a30" if c else "#35b57c", text_color=KOYU if c else "#06281a")
+            b, c = bot, d["cal"]
+            self._d = d
             if hata != self._hata_son:
                 self._hata_son = hata
-                self.hata.configure(text=hata)
-                if hata:
-                    self.hata.pack(fill="x", padx=4, pady=(0, 6), before=self.govde)
-                else:
-                    self.hata.pack_forget()
+                self._yerles()
+            self.ust.guncelle((c, d["renk"], d["yer"], hata))
             mod = b.ayar.get("mod")
             sm = lambda t: ("\nŞu an: " + (t or "—"))
             self.balik_etiket.config(text=b.balik_ozet() + (sm({"hazir": "olta atılıyor", "bekle": "şamandıra suda, bekleniyor", "vurdu": "vurdu!",
@@ -1244,12 +1319,21 @@ def ac(ana, bot, kalan):
             self.kule_etiket.config(text=b.kule_ozet() + (sm(b._kule_durum) if c and mod == "kule" else ""))
             self.okey_etiket.config(text=b.okey_durum or "")
             self.okey_yazi.config(text="Durdur" if b._okey_calisiyor else "Oyna")
-            if getattr(self, "sonuc", None) is not None:
+            f = self._on()
+            if f is None:
                 return
-            if self.sayfa == "Ana panel":
-                self._tazele_ana(d)
-            elif self.sayfa == "Mesajlar":
-                self._tazele_mesaj()
+            if self.sonuc is None and self.sayfa == "Ana panel":
+                self._ana = self._ana_veri(d)
+                f.guncelle(self._ana)
+            elif self.sonuc is None and self.sayfa == "Mesajlar":
+                self._ozet_yazi = self._ozet()
+                f.guncelle(self._ozet_yazi)
+                if self.mesaj_kutu is not None:
+                    self._mesaj_doldur()
+            else:
+                og = self._bulunan if self.sonuc is not None else [o for o in self.ogeler if o.sayfa == self.sayfa]
+                f.guncelle((self._boss_durum if self.sayfa == "Bosslar" else "",
+                            [(o.ad, o.v.get(), o.v2.get() if o.v2 is not None else 0) for o in og]))
 
         def _kontrol_yazi(self):
             kk = bot.kontrol_kalan()
@@ -1258,81 +1342,6 @@ def ac(ana, bot, kalan):
             if kk[0] <= 0:
                 return "Bot kontrolü: her an gelebilir"
             return "Bot kontrolü: %d-%d dk sonra" % (kk[0] // 60, kk[1] // 60 + 1)
-
-        def _tazele_ana(self, d):
-            b, o = bot, bot.ozet
-            koy(self.kontrol_y, text=self._kontrol_yazi())
-            koy(self.lv_y, text="Sv. %d" % d["lv"] if d["lv"] else "")
-            self._yuzde(self.p_can, d["can"])
-            self._yuzde(self.p_hedef, d["hedef"], "yok" if d["cal"] else "—")
-            self._yuzde(self.p_sv, d["xp"])
-            eks = getattr(b, "_xp_eksik", None)
-            if d["hiz"] and eks and eks[0] > 0:
-                dk = int(eks[0] / d["hiz"] * 60)
-                t = "Seviyeye yaklaşık " + ("%d sa %d dk" % (dk // 60, dk % 60) if dk >= 60 else "%d dk" % max(1, dk))
-            else:
-                t = "Seviye süresi bot çalışınca hesaplanır"
-            koy(self.sv_y, text=t)
-            s = int(d["sure"])
-            koy(self.sure_y, text="%d sa %d dk çalıştı" % (s // 3600, s % 3600 // 60) if s >= 3600 else "%d dk çalıştı" % (s // 60) if s else "")
-            for e, t in zip(self.kazanc, (kisa(d["hiz"]), "+" + ana.sayi_yaz(o.get("oz", 0)), "+" + ana.sayi_yaz(o.get("muc", 0)), str(o["olum"]))):
-                koy(e, text=t)
-            # zindanlar
-            tk_, simdi = self.takip, time.time()
-            sirada = None
-            for k, ad, ayar, har in KULELER:
-                h, y, p = self.zin[k]
-                kl = tk_.zindan[k] - simdi if k in tk_.zindan else None
-                if kl is not None and kl > 0:
-                    self._zmax[k] = max(self._zmax.get(k, 1), kl)
-                cer = IC
-                if har == d["harita"]:
-                    t, r, v, cer = "İçeride", YES, 1, YES
-                elif k in tk_.zindan_kapali:
-                    t, r, v = "Açılmadı", "#5d6373", 0
-                elif not b.ayar.get(ayar):
-                    t, r, v = "Seçili değil", "#5d6373", 0
-                elif kl is None:
-                    t, r, v = "—", SOL, 0
-                elif kl <= 0:
-                    t, r, v = "Hazır", KOR, 1
-                else:
-                    t, r, v = ("%d sa %d dk" % (kl // 3600, kl % 3600 // 60) if kl >= 3600 else "%d dk" % (kl // 60 + 1)), SOL, 1 - kl / self._zmax[k]
-                if r in (KOR, SOL) and kl is not None and (sirada is None or max(0, kl) < sirada[0]):
-                    sirada = (max(0, kl), ad)
-                h.kenar(cer)
-                koy(y, text=t, text_color=r)
-                oran(p, v, r)
-            koy(self.zin_y, text="sıradaki: " + sirada[1] if sirada else "")
-            # hesaplar
-            n_acik = 0
-            for n, (nk, t, p) in self.hes.items():
-                x = self._hesaplar.get(n)
-                acik = bool(x) and simdi - x.get("t", 0) < 12
-                n_acik += acik
-                koy(nk, text_color=x["renk"] if acik else "#3a3f4d")
-                koy(t, text=(x["yer"] if acik else "Kapalı")[:28])
-                can = x.get("can") if acik else None
-                oran(p, (can or 0) / 100, YES if (can or 0) >= 50 else SAR if (can or 0) >= 25 else KIR)
-            koy(self.acik_y, text="%d açık" % n_acik)
-            son = bot.mesajlar[-5:]
-            for i, (s, t) in enumerate(self.son_m):
-                m = son[-1 - i] if i < len(son) else ""
-                koy(s, text=m[:5])
-                m = m[9:]
-                koy(t, text=m if len(m) <= 46 else m[:45] + "…")
-
-        def _tazele_mesaj(self):
-            b = bot
-            koy(self.ozet_y, text=b.ozet_yazi() + "\n" + self._kontrol_yazi() + "\nBasılan (%d): %s" % (b.basis_sayisi, " ".join(b.son_tuslar) or "—"))
-            if b.mesaj_no != self._mesaj_sayi:
-                n = min(b.mesaj_no - self._mesaj_sayi, len(b.mesajlar))
-                self._mesaj_sayi = b.mesaj_no
-                self.mesaj_kutu.configure(state="normal")
-                for t in b.mesajlar[-n:]:
-                    self.mesaj_kutu.insert("end", t + "\n")
-                self.mesaj_kutu.see("end")
-                self.mesaj_kutu.configure(state="disabled")
 
         # ---------------------------------------------------------------- hesaplar arası paylaşım
         def _dosya(self, n):
@@ -1364,7 +1373,7 @@ def ac(ana, bot, kalan):
 
         # ---------------------------------------------------------------- eski penceredeki işlerin yenisi
         def _boss_doldur(self):
-            if self.sayfa == "Bosslar" and not ana.IKINCI and not self.kucuk:
+            if self.sayfa == "Bosslar" and not ana.IKINCI and not self.kucuk and self.boss_tablo is not None:
                 t, st = self.boss_tablo, self.takip.satirlar()
                 var = t.get_children()
                 for i, x in enumerate(st):
@@ -1374,7 +1383,7 @@ def ac(ana, bot, kalan):
                         t.insert("", "end", text=x[0], values=x[1:])
                 for k in var[len(st):]:
                     t.delete(k)
-                koy(self.boss_y, text=self.takip.durum)
+                self._boss_durum = self.takip.durum
 
         def _boss_yenile(self):
             try:
