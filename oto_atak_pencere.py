@@ -77,10 +77,6 @@ def ikon(ad, renk, b=18):
     return r
 
 
-def yazi(u, t="", b=13, w="normal", r=YAZ, **a):
-    return C.CTkLabel(u, text=t, font=(F, b, w), text_color=r, **a)
-
-
 class _Hafif:
     """Tek parçalı hızlı öğe. customtkinter'ın yazı ve kutuları 2-3 pencere parçasından oluşuyor; yüzlerce satırda
     sayfa geçişi yavaşlıyordu. Ekran ölçeğini (%125 vb.) ve ölçek değişmesini kendisi izler."""
@@ -129,9 +125,9 @@ def zemin(u):
 
 
 class Satir(_Hafif, tk.Frame):
-    def __init__(self, u, renk=None, height=0):
+    def __init__(self, u, renk=None, height=0, width=0):
         tk.Frame.__init__(self, u, bg=renk or zemin(u), bd=0, highlightthickness=0)
-        self._hazirla(lambda o: self.configure(height=round(height * o)) if height else None)
+        self._hazirla(lambda o: self.configure(height=round(height * o), width=round(width * o)) if height or width else None)
 
 
 _koseler = {}
@@ -178,9 +174,117 @@ def bos(u, height=0):
 
 
 class Etiket(_Hafif, tk.Label):
-    def __init__(self, u, t="", b=13, w="normal", r=YAZ, sar=0, renk=None, **a):
-        tk.Label.__init__(self, u, text=t, fg=r, bg=renk or zemin(u), bd=0, padx=0, pady=0, highlightthickness=0, anchor="w", justify="left", **a)
-        self._hazirla(lambda o: self.configure(font=(F, -round(b * o), w), wraplength=round(sar * o)))
+    """Yazı. width / height verilirse piksel cinsindendir (boş resim sayesinde)."""
+    def __init__(self, u, t="", b=13, w="normal", r=YAZ, sar=0, renk=None, width=0, height=0, anchor="w", justify="left", **a):
+        if width or height:
+            if u.tk not in _bos_resim:
+                _bos_resim[u.tk] = tk.PhotoImage(master=u, width=1, height=1)
+            a.update(image=_bos_resim[u.tk], compound="center")
+        tk.Label.__init__(self, u, text=t, fg=r, bg=renk or zemin(u), bd=0, padx=0, pady=0, highlightthickness=0,
+                          anchor=anchor, justify=justify, **a)
+
+        def uygula(o):
+            self.configure(font=(F, -round(b * o), w), wraplength=round(sar * o))
+            if width or height:
+                self.configure(width=round(width * o), height=round(height * o))
+        self._hazirla(uygula)
+
+    def configure(self, cnf=None, **a):
+        if "text_color" in a:
+            a["fg"] = a.pop("text_color")
+        return super().configure(cnf, **a)
+
+
+_bos_resim = {}
+
+
+def yazi(u, t="", b=13, w="normal", r=YAZ, wraplength=0, **a):
+    return Etiket(u, t, b, w, r, sar=wraplength, **a)
+
+
+class Cubuk(_Hafif, tk.Frame):
+    """Yuvarlak uçlu doluluk çubuğu; boyu değişince yeniden çizilmesi gerekmez."""
+    def __init__(self, u, height=9, zemin_r=IC, width=0):
+        self._oa_dis, self._oa_zemin, self._oa_h = zemin(u), zemin_r, height
+        tk.Frame.__init__(self, u, bg=zemin_r, bd=0, highlightthickness=0)
+        self.dolu = tk.Frame(self, bd=0, highlightthickness=0)
+        self._oa_uc = [tk.Label(x, bd=0, padx=0, pady=0, highlightthickness=0) for x in (self, self, self.dolu, self.dolu)]
+        self._oa_v, self._oa_renk = 0.0, KIR
+        for i, e in enumerate(self._oa_uc):
+            e.place(relx=i % 2, y=0, anchor="ne" if i % 2 else "nw")
+        self.dolu.lift()
+
+        def uygula(o):
+            self.configure(height=round(height * o), width=round(width * o))
+            self._ciz()
+        self._hazirla(uygula)
+
+    def _ciz(self):
+        r = max(3, round(self._oa_h * self._oa_o))
+        self.dolu.configure(bg=self._oa_renk)
+        ust = _uclar(r, self._oa_zemin, self._oa_dis), _uclar(r, self._oa_renk, self._oa_dis)[:1] + _uclar(r, self._oa_renk, self._oa_zemin)[1:]
+        for e, im in zip(self._oa_uc, ust[0] + ust[1]):
+            e.configure(image=im)
+
+    def ayarla(self, v, renk):
+        if renk != self._oa_renk:
+            self._oa_renk = renk
+            self._ciz()
+        if abs(v - self._oa_v) > 0.004 or (v > 0.004) != (self._oa_v > 0.004):
+            self._oa_v = v
+            if v > 0.004:
+                self.dolu.place(x=0, y=0, relheight=1, relwidth=max(v, 0.03))
+            else:
+                self.dolu.place_forget()
+
+
+def _uclar(r, ic, dis):
+    """Çubuğun yuvarlak sol ve sağ ucu."""
+    k = ("uc", r, ic, dis)
+    if k not in _koseler:
+        n = 8
+        b = Image.new("RGB", (r * n, r * n), dis)          # r: çubuğun yüksekliği (tam piksel)
+        ImageDraw.Draw(b).ellipse((0, 0, r * n - 1, r * n - 1), fill=ic)
+        b = b.resize((r, r), Image.LANCZOS)
+        _koseler[k] = [ImageTk.PhotoImage(b.crop(x)) for x in ((0, 0, r // 2, r), (r - r // 2, 0, r, r))]
+    return _koseler[k]
+
+
+class Kaydir(tk.Frame):
+    """Kaydırılabilir sayfa: içerik `ic` çerçevesinde, sağda ince çubuk."""
+    def __init__(self, u):
+        super().__init__(u, bg=BG)
+        o = C.ScalingTracker.get_widget_scaling(self)
+        self.tuval = tk.Canvas(self, bg=BG, highlightthickness=0, bd=0, yscrollincrement=1)
+        self.yol = tk.Frame(self, bg=BG, width=round(8 * o))
+        self.cubuk = tk.Frame(self.yol, bg=CIZ, cursor="arrow")
+        self.yol.pack(side="right", fill="y", padx=(round(4 * o), 0), pady=round(4 * o))
+        self.tuval.pack(side="left", fill="both", expand=True)
+        self.ic = Satir(self.tuval, BG)
+        self.no = self.tuval.create_window(0, 0, window=self.ic, anchor="nw")
+        self.tuval.configure(yscrollcommand=self._yer)
+        self.tuval.bind("<Configure>", lambda e: self.tuval.itemconfigure(self.no, width=e.width))
+        self.ic.bind("<Configure>", lambda e: self.tuval.configure(scrollregion=(0, 0, e.width, e.height)))
+        self.cubuk.bind("<Button-1>", lambda e: setattr(self, "_tut", e.y))
+        self.cubuk.bind("<B1-Motion>", self._surukle)
+        self.yol.bind("<Button-1>", lambda e: self.kay(-1 if e.y < self.cubuk.winfo_y() else 1, 0.8))
+
+    def _yer(self, a, b):
+        a, b = float(a), float(b)
+        if (a, b) == getattr(self, "_ab", None):
+            return
+        self._ab = (a, b)
+        if a <= 0 and b >= 1:
+            self.cubuk.place_forget()
+        else:
+            self.cubuk.place(x=0, relwidth=1, rely=a, relheight=max(0.05, b - a))
+
+    def _surukle(self, e):
+        self.tuval.yview_moveto((self.cubuk.winfo_y() + e.y - self._tut) / max(1, self.yol.winfo_height()))
+
+    def kay(self, yon, oran_=0.12):
+        if self.ic.winfo_reqheight() > self.tuval.winfo_height():
+            self.tuval.yview_scroll(int(yon * oran_ * self.tuval.winfo_height()), "units")
 
 
 def kart(u, baslik=None, sag=None):
@@ -207,12 +311,7 @@ def koy(w, **a):
 
 
 def oran(p, v, renk):
-    """Çubuğu doldurur; boşken renkli nokta kalmasın diye zemin rengine boyar."""
-    v = max(0.0, min(1.0, v))
-    koy(p, progress_color=renk if v > 0.004 else p.cget("fg_color"))
-    if abs(p.__dict__.get("_oa_v", -1) - v) > 0.004:
-        p._oa_v = v
-        p.set(v)
+    p.ayarla(max(0.0, min(1.0, v)), renk)
 
 
 class Metin(tk.StringVar):
@@ -268,6 +367,11 @@ def ac(ana, bot, kalan):
             self.kok.bind("<Escape>", lambda _e: self._ara_temizle())
             self._gunluk_yenile()
             self._boss_yenile()
+            # pencerenin boy olayı, içindeki her parça için de çalışıyordu: yalnızca pencerenin kendisi için çalışsın
+            betik = self.kok.tk.call("bind", ".", "<Configure>")
+            self.kok.tk.call("bind", ".", "<Configure>", 'if {"%W" eq "."} {\n' + str(betik) + "\n}")
+            for t in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                self.kok.bind_all(t, self._teker)
             self.kok.after(600, self._hazirla_sirada)
 
         # ---------------------------------------------------------------- ayar listesi
@@ -520,7 +624,7 @@ def ac(ana, bot, kalan):
         # ---------------------------------------------------------------- çerçeve
         def _cerceve(self):
             self.buyuk = bos(self.kok)
-            yan = C.CTkFrame(self.buyuk, fg_color=YAN, corner_radius=0, width=176)
+            yan = Satir(self.buyuk, YAN, width=176)
             yan.pack(side="left", fill="y")
             yan.pack_propagate(False)
             yazi(yan, "Oto Atak", 21, "bold").pack(anchor="w", padx=18, pady=(18, 0))
@@ -553,9 +657,21 @@ def ac(ana, bot, kalan):
             C.CTkLabel(s, text="", image=ikon("ara", SOL, 17)).pack(side="left", padx=(13, 4))
             self.ara_ipucu = yazi(s, "Ctrl+K", 11, r=SOL)
             self.ara_ipucu.pack(side="right", padx=12)
-            self.ara = C.CTkEntry(s, placeholder_text="Özellik ara: mola, iksir, boss…", placeholder_text_color=SOL, border_width=0,
-                                  fg_color=KART, text_color=YAZ, font=(F, 14), height=36)
+            o = C.ScalingTracker.get_widget_scaling(s)
+            self.ara_v = tk.StringVar()
+            self.ara = tk.Entry(s, textvariable=self.ara_v, bd=0, highlightthickness=0, relief="flat", bg=KART, fg=YAZ, insertbackground=YAZ,
+                                selectbackground="#4a3322", selectforeground=YAZ, font=(F, -round(14 * o)), width=5)
             self.ara.pack(side="left", fill="x", expand=True)
+            ip = yazi(s, "Özellik ara: mola, iksir, boss…", 14, r=SOL)
+            ip.bind("<Button-1>", lambda _e: self.ara.focus_set())
+
+            def ipucu(*_):
+                if self.ara_v.get():
+                    ip.place_forget()
+                else:
+                    ip.place(in_=self.ara, x=2, rely=0.5, anchor="w", relwidth=1)
+            self.ara_v.trace_add("write", ipucu)
+            ipucu()
             self.ara.bind("<KeyRelease>", self._ara_yazildi)
             self.ara.bind("<FocusIn>", lambda _e: s.kenar(KOR), add="+")
             self.ara.bind("<FocusOut>", lambda _e: s.kenar(CIZ), add="+")
@@ -568,9 +684,13 @@ def ac(ana, bot, kalan):
             tk.Misc.bind(self.govde, "<Configure>", self._govde_boyu, add="+")
             tk.Misc.bind(self.kok, "<Configure>", self._pencere_boyu, add="+")
 
+        def _teker(self, e):
+            f = self.sonuc or self.sayfa_kutu.get(self.sayfa)
+            if isinstance(f, Kaydir) and str(e.widget).startswith(str(f)):
+                f.kay(-1 if e.num == 4 or getattr(e, "delta", 0) > 0 else 1)
+
         def _kaydir(self):
-            return C.CTkScrollableFrame(self.govde, fg_color=BG, scrollbar_button_color=CIZ,
-                                        scrollbar_button_hover_color="#3a3f4d")
+            return Kaydir(self.govde)
 
         def _sayfa(self, ad):
             """Sayfayı (yoksa) kurar. Bütün sayfalar üst üste durur; geçişte yalnızca öne alınır."""
@@ -585,7 +705,7 @@ def ac(ana, bot, kalan):
 
         @staticmethod
         def _kab(f):
-            return getattr(f, "_parent_frame", f)
+            return f
 
         def _yerlestir(self, f):
             """Sayfayı gövdenin şimdiki boyuna getirir (boyu zaten doğruysa dokunmaz)."""
@@ -598,8 +718,8 @@ def ac(ana, bot, kalan):
                 dar = en < 700 * C.ScalingTracker.get_widget_scaling(f)
                 if f.__dict__.get("_oa_dar") != dar:
                     f._oa_dar = dar
-                    f.columnconfigure(1, weight=0 if dar else 1, uniform="" if dar else "k")
-                    f.columnconfigure(0, uniform="" if dar else "k")
+                    f.ic.columnconfigure(1, weight=0 if dar else 1, uniform="" if dar else "k")
+                    f.ic.columnconfigure(0, uniform="" if dar else "k")
                     sut[1].grid_configure(row=1 if dar else 0, column=0 if dar else 1, padx=(0, 4) if dar else (5, 4))
             tk.Place.place_configure(self._kab(f), x=0, y=0, width=en, height=boy)
 
@@ -678,12 +798,13 @@ def ac(ana, bot, kalan):
 
         def _ayar_kur(self, ad):
             """Ayar sayfası: gruplar iki sütunda kartlar halinde (kısa olan sütuna eklenir)."""
-            f = self._kaydir()
+            dis = self._kaydir()
+            f = dis.ic
             f.columnconfigure((0, 1), weight=1, uniform="k")
             sut = [bos(f), bos(f)]
             for i, s in enumerate(sut):
                 s.grid(row=0, column=i, sticky="new", padx=(0, 5) if i == 0 else (5, 4))
-            f._oa_sut = sut
+            dis._oa_sut = sut
             boy = [0, 0]
             for g, og in self._gruplar(o for o in self.ogeler if o.sayfa == ad).items():
                 i = 0 if boy[0] <= boy[1] else 1
@@ -693,7 +814,7 @@ def ac(ana, bot, kalan):
                     self._satir_ciz(k, o)
                 bos(k, height=8).pack()
                 boy[i] += 60 + sum(44 if o.acik else 34 for o in og)
-            return f
+            return dis
 
         # ---------------------------------------------------------------- arama
         def _ara_odak(self):
@@ -742,6 +863,8 @@ def ac(ana, bot, kalan):
             r = self.bul(metin)
             self.sonuc = f = self._kaydir()
             self._yerlestir(f)
+            self._one_al(f)
+            f = f.ic
             if not r:
                 yazi(f, "\"%s\" için bir özellik bulunamadı. Başka bir kelime dene." % metin, 13, r=SOL).pack(anchor="w", padx=4, pady=10)
                 return
@@ -763,8 +886,7 @@ def ac(ana, bot, kalan):
             yazi(f, ad, 12, r=SOL, width=50, anchor="w", height=18).pack(side="left")
             e = yazi(f, "—", 12, "bold", width=42, anchor="e", height=18)
             e.pack(side="right")
-            p = C.CTkProgressBar(f, height=9, progress_color=renk, fg_color=IC)
-            p.set(0)
+            p = Cubuk(f)
             p.pack(side="left", fill="x", expand=True, padx=6)
             return p, e, renk
 
@@ -817,8 +939,7 @@ def ac(ana, bot, kalan):
                 y1.pack(pady=(9, 0))
                 y2 = yazi(h, "", 12, r=SOL, height=17)
                 y2.pack()
-                p = C.CTkProgressBar(h, height=4, width=80, progress_color=SOL, fg_color=CIZ)
-                p.set(0)
+                p = Cubuk(h, 4, CIZ, 80)
                 p.pack(pady=(4, 10))
                 for x in (h, y1, y2):
                     x.bind("<Button-1>", lambda _e: self.git("Zindanlar"))
@@ -837,8 +958,7 @@ def ac(ana, bot, kalan):
                 nk = yazi(x, "●", 12, r="#3a3f4d", height=24)
                 nk.pack(side="left", padx=(10, 6))
                 yazi(x, "%d. hesap" % n, 12, "bold", width=62, anchor="w", height=24).pack(side="left")
-                p = C.CTkProgressBar(x, height=6, width=54, progress_color=YES, fg_color=CIZ)
-                p.set(0)
+                p = Cubuk(x, 6, CIZ, 54)
                 p.pack(side="right", padx=10)
                 t = yazi(x, "Kapalı", 12, r=SOL, height=24, anchor="w")
                 t.pack(side="left", padx=4)
