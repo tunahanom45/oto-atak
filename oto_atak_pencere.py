@@ -84,6 +84,46 @@ def bos(u, **a):
     return C.CTkFrame(u, fg_color="transparent", **a)
 
 
+class _Hafif:
+    """Tek parçalı hızlı öğe. customtkinter'ın yazı ve kutuları 2-3 pencere parçasından oluşuyor; yüzlerce satırda
+    sayfa geçişi yavaşlıyordu. Ekran ölçeğini (%125 vb.) ve ölçek değişmesini kendisi izler."""
+    def _hazirla(self, uygula):
+        self._oa_uygula = uygula
+        C.ScalingTracker.add_widget(self._oa_olcek, self)
+        self._oa_o = C.ScalingTracker.get_widget_scaling(self)
+        uygula(self._oa_o)
+
+    def _oa_olcek(self, o, _pencere=None):
+        self._oa_o = o
+        self._oa_uygula(o)
+
+    def destroy(self):
+        try:
+            C.ScalingTracker.remove_widget(self._oa_olcek, self)
+        except Exception:
+            pass
+        super().destroy()
+
+    def pack(self, **a):
+        for k in ("padx", "pady"):
+            if k in a:
+                v = a[k]
+                a[k] = tuple(round(x * self._oa_o) for x in v) if isinstance(v, tuple) else round(v * self._oa_o)
+        super().pack(**a)
+
+
+class Satir(_Hafif, tk.Frame):
+    def __init__(self, u, renk=KART):
+        tk.Frame.__init__(self, u, bg=renk, bd=0, highlightthickness=0)
+        self._hazirla(lambda o: None)
+
+
+class Etiket(_Hafif, tk.Label):
+    def __init__(self, u, t="", b=13, w="normal", r=YAZ, sar=0, renk=KART, **a):
+        tk.Label.__init__(self, u, text=t, fg=r, bg=renk, bd=0, padx=0, pady=0, highlightthickness=0, anchor="w", justify="left", **a)
+        self._hazirla(lambda o: self.configure(font=(F, -round(b * o), w), wraplength=round(sar * o)))
+
+
 def kart(u, baslik=None, sag=None):
     """(kart, sağ üst yazı etiketi)"""
     f = C.CTkFrame(u, fg_color=KART, corner_radius=12, border_width=1, border_color=CIZ)
@@ -154,13 +194,13 @@ def ac(ana, bot, kalan):
             self._zmax = {}
             self._ustte_t = self._tur = 0
             self._hesaplar = {}
-            self._ara_is = None
+            self._ara_is = self.sonuc = None
+            self._hata_son = self.sayfa = ""
             self.kucuk = False
             self._ogeleri_kur(a)
             self.takip = ana.BossTakip(bot, sessiz=ana.IKINCI)
             self._cerceve()
             self._kucuk_kur()
-            self.sayfa = ""
             self.git("Ana panel")
             self.kok.protocol("WM_DELETE_WINDOW", self.cikis)
             self._boyutla(bool(a.get("kucuk_pencere")))
@@ -169,6 +209,7 @@ def ac(ana, bot, kalan):
             self.kok.bind("<Escape>", lambda _e: self._ara_temizle())
             self._gunluk_yenile()
             self._boss_yenile()
+            self.kok.after(600, self._hazirla_sirada)
 
         # ---------------------------------------------------------------- ayar listesi
         def _ekle(self, sayfa, grup, ad, tur, kaynak, k, acik="", ara="", sec=None):
@@ -341,14 +382,14 @@ def ac(ana, bot, kalan):
                 pass
 
         def _satir_ciz(self, u, o, aranan="", yer=False):
-            f = bos(u)
+            f = Satir(u)
             f.pack(fill="x", padx=14, pady=3)
             if o.tur == "metin":
-                e = C.CTkLabel(f, textvariable=o.v, font=(F, 12), text_color=SOL, anchor="w", justify="left", wraplength=330, height=16)
+                e = Etiket(f, "", 12, r=SOL, sar=330, textvariable=o.v)
                 e.pack(side="left", fill="x")
                 return
             if o.tur == "kanal":
-                sag = bos(f)
+                sag = Satir(f)
                 sag.pack(side="bottom", fill="x", pady=(4, 0))
                 self._dugme(sag, "Dene", self._konu_dene, 50).pack(side="right", padx=(6, 0))
                 self._dugme(sag, "Yeni", self._konu_yeni, 50).pack(side="right", padx=(6, 0))
@@ -367,23 +408,23 @@ def ac(ana, bot, kalan):
                             fg_color=CIZ, hover_color="#363b4b", text_color=YAZ).pack(side="right")
             else:
                 self._kutu(f, o.v, 130 if o.tur == "yazi" else 70).pack(side="right")
-            sol = bos(f)
+            sol = Satir(f)
             sol.pack(side="left", fill="x", expand=True)
             i = o.ad_s.find(aranan) if aranan else -1
             if i >= 0:
-                h = bos(sol)
+                h = Satir(sol)
                 h.pack(anchor="w")
                 n = i + len(aranan)
                 for t, vur in ((o.ad[:i], 0), (o.ad[i:n], 1), (o.ad[n:], 0)):
                     if t:
-                        yazi(h, t, 13, "bold" if vur else "normal", KOR if vur else YAZ, height=20).pack(side="left")
+                        Etiket(h, t, 13, "bold" if vur else "normal", KOR if vur else YAZ).pack(side="left")
             else:
-                yazi(sol, o.ad, 13, height=20, anchor="w").pack(anchor="w")
+                Etiket(sol, o.ad, 13).pack(anchor="w")
             alt = o.acik
             if yer:
                 alt = o.sayfa + ((" · " + o.acik) if o.acik else "")
             if alt:
-                yazi(sol, alt, 11, r=SOL, height=16, anchor="w", justify="left", wraplength=480 if yer else 260).pack(anchor="w")
+                Etiket(sol, alt, 11, r=SOL, sar=480 if yer else 260).pack(anchor="w")
 
         def _gruplar(self, ogeler):
             g = {}
@@ -438,27 +479,55 @@ def ac(ana, bot, kalan):
             self.govde.pack(fill="both", expand=True)
 
         def _kaydir(self):
-            return C.CTkScrollableFrame(self.govde, fg_color="transparent", scrollbar_button_color=CIZ,
+            return C.CTkScrollableFrame(self.govde, fg_color=BG, scrollbar_button_color=CIZ,
                                         scrollbar_button_hover_color="#3a3f4d")
+
+        def _sayfa(self, ad):
+            """Sayfayı (yoksa) kurar. Bütün sayfalar üst üste durur; geçişte yalnızca öne alınır."""
+            f = self.sayfa_kutu.get(ad)
+            if f is None:
+                k = {"Ana panel": self._ana_kur, "Bosslar": self._boss_kur, "Mesajlar": self._mesaj_kur}.get(ad)
+                f = self.sayfa_kutu[ad] = k() if k else self._ayar_kur(ad)
+                self._yerlestir(f)
+                if self.sayfa and ad != self.sayfa:
+                    self._one_al(self.sonuc or self.sayfa_kutu[self.sayfa])      # arkada hazırlanan öne geçmesin
+            return f
+
+        @staticmethod
+        def _kab(f):
+            return getattr(f, "_parent_frame", f)
+
+        def _yerlestir(self, f):
+            tk.Place.place_configure(self._kab(f), x=0, y=0, relwidth=1, relheight=1)
+
+        def _one_al(self, f):
+            tk.Misc.tkraise(self._kab(f))
+
+        def _hazirla_sirada(self):
+            """Açılıştan sonra sayfaları birer birer arkada hazırlar: ilk tıklamada da beklenmesin."""
+            for ad, _i in SAYFALAR:
+                if ad not in self.sayfa_kutu:
+                    self._sayfa(ad)
+                    self.kok.after(250, self._hazirla_sirada)
+                    return
 
         def git(self, ad):
             self.uygula()
             if self.ara.get():
                 self.ara.delete(0, "end")
             self._sonuc_kapat()
-            if ad not in self.sayfa_kutu:
-                k = {"Ana panel": self._ana_kur, "Bosslar": self._boss_kur, "Mesajlar": self._mesaj_kur}.get(ad)
-                self.sayfa_kutu[ad] = k() if k else self._ayar_kur(ad)
-            for x, f in self.sayfa_kutu.items():
-                if x != ad:
-                    f.pack_forget()
+            f = self._sayfa(ad)
             self.sayfa = ad
-            self.sayfa_kutu[ad].pack(fill="both", expand=True)
+            self._one_al(f)
             for x, (b, i) in self.menu.items():
                 s = x == ad
                 koy(b, fg_color="#2a1c12" if s else "transparent", text_color=KOR if s else "#b9bfcd", image=ikon(i, KOR if s else SOL),
                     font=(F, 13, "bold" if s else "normal"))
-            self.kok.focus_set()
+            self.kok.focus_set()                     # yazılan kutudan çıkılınca ayar kaydedilir
+            if ad in ("Ana panel", "Mesajlar"):
+                self._tazele_buyuk(self._durum(), self._hata_son)
+            elif ad == "Bosslar":
+                self._boss_doldur()
 
         def _ayar_kur(self, ad):
             """Ayar sayfası: gruplar iki sütunda kartlar halinde (kısa olan sütuna eklenir)."""
@@ -520,14 +589,11 @@ def ac(ana, bot, kalan):
             self.uygula()
             self._sonuc_kapat()
             if not metin:
-                self.sayfa_kutu[self.sayfa].pack(fill="both", expand=True)
                 return
             koy(self.ara_ipucu, text="Esc: temizle")
-            for f in self.sayfa_kutu.values():
-                f.pack_forget()
             r = self.bul(metin)
             self.sonuc = f = self._kaydir()
-            f.pack(fill="both", expand=True)
+            self._yerlestir(f)
             if not r:
                 yazi(f, "\"%s\" için bir özellik bulunamadı. Başka bir kelime dene." % metin, 13, r=SOL).pack(anchor="w", padx=4, pady=10)
                 return
@@ -555,7 +621,7 @@ def ac(ana, bot, kalan):
             return p, e, renk
 
         def _ana_kur(self):
-            f = bos(self.govde)
+            f = C.CTkFrame(self.govde, fg_color=BG, corner_radius=0)
             m = bos(f)
             m.pack(fill="x", pady=(0, 10))
             yazi(m, "Başlat'a basınca", 12, r=SOL).pack(side="left", padx=(4, 10))
@@ -667,7 +733,7 @@ def ac(ana, bot, kalan):
 
         # ---------------------------------------------------------------- bosslar, mesajlar
         def _boss_kur(self):
-            f = bos(self.govde)
+            f = C.CTkFrame(self.govde, fg_color=BG, corner_radius=0)
             if ana.IKINCI:
                 k, _ = kart(f, "Boss takibi")
                 k.pack(fill="x")
@@ -703,7 +769,7 @@ def ac(ana, bot, kalan):
             return f
 
         def _mesaj_kur(self):
-            f = bos(self.govde)
+            f = C.CTkFrame(self.govde, fg_color=BG, corner_radius=0)
             k, _ = kart(f, "Durum")
             k.pack(fill="x", pady=(0, 10))
             self.ozet_y = yazi(k, "", 12, r=SOL, justify="left", anchor="w", wraplength=760)
@@ -859,7 +925,7 @@ def ac(ana, bot, kalan):
             koy(self.hap, text=d["yer"][:30])
             koy(self.basla, text=("Durdur   " if c else "Başlat   ") + ana.K_BASLA[0].capitalize(), fg_color=KOR if c else YES,
                 hover_color="#e97a30" if c else "#35b57c", text_color=KOYU if c else "#06281a")
-            if hata != getattr(self, "_hata_son", ""):
+            if hata != self._hata_son:
                 self._hata_son = hata
                 self.hata.configure(text=hata)
                 if hata:
@@ -993,21 +1059,24 @@ def ac(ana, bot, kalan):
                         pass
 
         # ---------------------------------------------------------------- eski penceredeki işlerin yenisi
+        def _boss_doldur(self):
+            if self.sayfa == "Bosslar" and not ana.IKINCI and not self.kucuk:
+                t, st = self.boss_tablo, self.takip.satirlar()
+                var = t.get_children()
+                for i, x in enumerate(st):
+                    if i < len(var):
+                        t.item(var[i], text=x[0], values=x[1:])
+                    else:
+                        t.insert("", "end", text=x[0], values=x[1:])
+                for k in var[len(st):]:
+                    t.delete(k)
+                koy(self.boss_y, text=self.takip.durum)
+
         def _boss_yenile(self):
             try:
                 while self.takip.bildirimler:
                     self._bildirim(*self.takip.bildirimler.pop(0))
-                if self.sayfa == "Bosslar" and not ana.IKINCI and not self.kucuk:
-                    t, st = self.boss_tablo, self.takip.satirlar()
-                    var = t.get_children()
-                    for i, x in enumerate(st):
-                        if i < len(var):
-                            t.item(var[i], text=x[0], values=x[1:])
-                        else:
-                            t.insert("", "end", text=x[0], values=x[1:])
-                    for k in var[len(st):]:
-                        t.delete(k)
-                    koy(self.boss_y, text=self.takip.durum)
+                self._boss_doldur()
             except Exception:
                 pass
             self.kok.after(1000, self._boss_yenile)
