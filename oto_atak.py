@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "3.1.2"
+SURUM = "3.1.3"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -6576,9 +6576,14 @@ def izin_kontrol(yeni_pin: str = "") -> tuple:
     if bilgi is None:                       # internet yok: son kontrol
         if yeni_pin:
             return False, "İnternete bağlanılamadı, e-pin kontrol edilemedi.", None
-        if o.get("kod") == kod and time.time() - float(o.get("at", 0)) < 3 * 86400:
-            return bool(o.get("izin")), ("" if o.get("izin") else "Oto Atak izni yok."), None
-        return (o.get("izin") is not False), ("" if o.get("izin") is not False else "Oto Atak izni yok."), None
+        # listeye ulaşılamıyorsa son başarılı kontrol en çok 3 gün geçerli (kontrolü engelleyen süresiz kullanamasın)
+        try:
+            gecen = time.time() - float(o.get("at", 0))
+        except (TypeError, ValueError):
+            gecen = 1e12
+        if o.get("kod") == kod and -86400 < gecen < 3 * 86400:
+            return bool(o.get("izin")), ("" if o.get("izin") else "Oto Atak'ı kullanmak için e-pin gir."), None
+        return False, "E-pin kontrol edilemedi. İnternete bağlanıp yeniden dene.", None
     kalan = None
     bitis = _pin_bitis(bilgi, pin)
     if bitis is not None:
