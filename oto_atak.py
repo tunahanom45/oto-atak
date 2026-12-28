@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.4.10"
+SURUM = "2.5.0"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -151,6 +151,8 @@ VARSAYILAN = {
     "kontrolde_one_getir": True,   # bot kontrolü çıkınca oyun penceresini öne getir
     "dirilis_yer": "burada",       # "burada": öldüğün yerde doğ (geri sayımı bekler) · "sehir": köyde/şehirde doğ
     "dur_dk": 0.0,                 # 0 = zamanlayıcı kapalı
+    "savas_mola": False,           # Krallık Savaşı molası: liyakat düşmesin diye savaştan önce oyundan çık, sonra gir
+    "mola_cik": "21:25", "mola_gir": "22:35",     # Türkiye saati
     "hizli_sat": False,            # çantadaki seçili nadirlikteki eşyaları birkaç dakikada bir oyunun "Hızlı sat"ıyla sat
     "hizli_sat_r": ["white", "blue", "orange"],
     "hizli_sat_dk": 3.0,
@@ -1053,6 +1055,63 @@ HIZLI_SAT_JS = r"""
   return JSON.stringify({ok: true, n: ids.length, canta: self.bag.length});
 })(%s)
 """
+# Krallık Savaşı molası. Oyunun kendi "Kanal / karakter değiştir" çıkışı ("col-exit" olayı) kullanılır; dönüşte aynı
+# karakter (onPlay) ve aynı kanal kartı seçilir. islem: 'oku' | 'cik' | 'gir'.
+MOLA_JS = r"""
+((islem, kar, kanal) => {
+  const kok = document.getElementById('root'); if (!kok) return JSON.stringify({ekran: 'yok'});
+  const kk = Object.keys(kok).find(x => x.startsWith('__reactContainer$'));
+  let yigin = kk ? [kok[kk]] : [], oyun = null, sec = null, n = 0;
+  while (yigin.length && n < 60000 && !oyun && !sec) {
+    const f = yigin.pop(); n++;
+    const p = f.memoizedProps;
+    if (p && typeof p === 'object') {
+      if (p.ticket !== undefined && p.charId !== undefined && p.channel !== undefined && typeof p.onExit === 'function') oyun = p;
+      else if (typeof p.onPlay === 'function' && p.me && Array.isArray(p.me.characters)) sec = p;
+    }
+    if (f.sibling) yigin.push(f.sibling);
+    if (f.child) yigin.push(f.child);
+  }
+  if (oyun) {
+    const G = window.__oaOyun, d = {ekran: 'oyun', kar: oyun.charId, kanal: oyun.channel,
+      harita: G && !G.stopped && G.layout && G.layout.def ? G.layout.def.id : ''};
+    if (islem === 'cik') { window.dispatchEvent(new Event('col-exit')); d.cikti = true; }
+    return JSON.stringify(d);
+  }
+  if (sec) {
+    const c = sec.me.characters.find(x => String(x.id) === String(kar));
+    if (islem === 'gir' && c) sec.onPlay(c.id);
+    return JSON.stringify({ekran: 'karakter', var: !!c});
+  }
+  const kart = [...document.querySelectorAll('button.ch-card[data-n]')];
+  if (kart.length) {
+    if (document.querySelector('.ch-queue')) return JSON.stringify({ekran: 'kanal', sira: true});
+    const b = kart.find(x => x.dataset.n === String(kanal));
+    if (islem === 'gir' && b && !b.disabled) b.click();
+    return JSON.stringify({ekran: 'kanal', acik: !!(b && !b.disabled)});
+  }
+  if (document.querySelector('input[type=password]')) return JSON.stringify({ekran: 'giris'});
+  return JSON.stringify({ekran: 'yukleniyor'});
+})(%s)
+"""
+ZINDAN_HARITA = ("tower", "forge", "cave", "dragontower", "icetower", "dragon", "crypt")
+
+
+def saat_dk(t, varsayilan: int) -> int:
+    """"21:25" → gün içi dakika."""
+    try:
+        a, b = str(t).replace(".", ":").split(":")
+        a, b = int(a), int(b)
+        return a * 60 + b if 0 <= a < 24 and 0 <= b < 60 else varsayilan
+    except ValueError:
+        return varsayilan
+
+
+def tr_dk() -> float:
+    """Türkiye saatiyle (UTC+3) gün içi dakika."""
+    return ((time.time() + 3 * 3600) % 86400) / 60
+
+
 # Durdurunca: programın oyuna verdiği yürüme işlerini (hedefe yürü, bir noktaya yürü, otomatik saldırı) sil;
 # yoksa karakter durdurduktan sonra birkaç saniye o noktaya/hedefe yürümeye devam ediyordu.
 DUR_JS = r"""
@@ -3210,7 +3269,7 @@ class OtoAtak:
 
     def _hareket_acik(self) -> bool:
         """Gezinme açık mı (balık tutarken yürünmez: sudan uzaklaşır)."""
-        return bool(self.ayar.get("hareket_aktif")) and self.ayar.get("mod") not in ("balik", "bahce", "kule")
+        return not getattr(self, "molada", False) and bool(self.ayar.get("hareket_aktif")) and self.ayar.get("mod") not in ("balik", "bahce", "kule")
 
     # ---- balık tutma ----
     def _balik_oku(self) -> dict:
@@ -4772,6 +4831,97 @@ class OtoAtak:
             if neden and self.ayar.get("telefon_dur", True):
                 self.telefon("Durdu", neden, 4)
 
+    # ---- Krallık Savaşı molası ----
+    def _mola_js(self, islem: str, kar="", kanal="") -> dict:
+        arg = ", ".join(json.dumps(x) for x in (islem, str(kar), str(kanal)))
+        u = self.arka.istek("Runtime.evaluate", {"expression": MOLA_JS % arg, "returnByValue": True})
+        return json.loads((u.get("result") or {}).get("value") or "{}")
+
+    def _mola_vakti(self) -> bool:
+        """Çıkış saati geldi mi? Zindandaysa bitmesi için 4 dakikaya kadar beklenir. Çıkış saatinden 5 dakika sonra
+        artık çıkılmaz: savaştan önceki 60 dakikada oyunda görülmüş hesapta çıkmak puanı korumaz."""
+        gecen = (tr_dk() - saat_dk(self.ayar.get("mola_cik"), 1285)) % 1440
+        gun = int((time.time() + 3 * 3600) // 86400)
+        if gecen >= 5 or getattr(self, "_mola_gun", None) == gun:
+            return False
+        if gecen >= 4:
+            return True
+        if time.monotonic() < getattr(self, "_mola_bak", 0):
+            return False
+        self._mola_bak = time.monotonic() + 5
+        try:
+            harita = self._mola_js("oku").get("harita", "")
+        except Exception:
+            return False
+        if harita in ZINDAN_HARITA:
+            if getattr(self, "_mola_log", None) != gun:
+                self._mola_log = gun
+                self.log("Savaş molası: zindanın bitmesi bekleniyor (en çok 4 dk).")
+            return False
+        return True
+
+    def _savas_molasi(self) -> None:
+        self._mola_gun = int((time.time() + 3 * 3600) // 86400)
+        try:
+            d = self._mola_js("cik")
+        except Exception:
+            d = {}
+        if not d.get("cikti"):
+            self.log("Savaş molası: oyundan çıkılamadı (oyun ekranı bulunamadı).")
+            self.telefon("Savaş molası", "Oyundan çıkılamadı, elle çıkman gerekiyor.", 4)
+            return
+        gir = saat_dk(self.ayar.get("mola_gir"), 1355)
+        kalan = (gir - tr_dk()) % 1440
+        self.molada = True
+        self.log("Savaş molası: oyundan çıkıldı. %02d:%02d'de geri girilecek." % (gir // 60, gir % 60))
+        try:
+            son = time.time() + kalan * 60          # uyku modundan sonra da doğru saat
+            while self.calisiyor and not self.kapat and time.time() < son:
+                if not self.ayar.get("savas_mola"):
+                    self.log("Savaş molası kapatıldı: hemen geri giriliyor.")
+                    break
+                self.mola_kalan = son - time.time()
+                time.sleep(0.5)
+            if not self.calisiyor or self.kapat:
+                self.log("Savaş molası sırasında durduruldu: oyuna elle girebilirsin.")
+                return
+            self._moladan_don(d.get("kar"), d.get("kanal"))
+        finally:
+            self.molada, self.mola_kalan = False, 0
+
+    def _moladan_don(self, kar, kanal) -> None:
+        bas = time.monotonic()
+        while self.calisiyor and not self.kapat and time.monotonic() - bas < 1200:
+            try:
+                d = self._mola_js("gir", kar, kanal)
+            except Exception:
+                g = ArkaPlanGonderici()              # sekme yenilendiyse yeniden bağlan
+                try:
+                    g.baglan(str(self.ayar.get("sekme_ara", "")).strip())
+                    self.arka = g
+                except Exception:
+                    g.kapat()
+                time.sleep(3)
+                continue
+            if d.get("ekran") == "oyun" and d.get("harita"):
+                simdi = time.monotonic()
+                self._sonraki.update({"hedef": simdi + 2, "hedef_akilli": 0.0, "atak": simdi + 2})
+                self._hud, self._hud_zaman, self._xp_son = {}, 0.0, None
+                self._hareket_sifirla, self._bahce_kanca = True, False
+                self.log("Savaş molası bitti: oyuna girildi, devam ediliyor.")
+                return
+            if d.get("ekran") == "oyun":             # yükleniyor: oyun nesnesini bul
+                self._ht_zaman = 0.0
+                self._hedef_turu()
+            elif d.get("ekran") == "giris":
+                break
+            elif d.get("ekran") == "karakter" and not d.get("var"):
+                break
+            time.sleep(4)
+        if self.calisiyor:
+            self.telefon("Savaş molası", "Oyuna geri girilemedi, elle girmen gerekiyor.", 5)
+            self.durdur("Savaş molasından sonra oyuna geri girilemedi.", ses=True)
+
     def _hizli_sat(self) -> None:
         r = [x for x in self.ayar.get("hizli_sat_r", []) if x in ("white", "blue", "orange", "crimson")]
         if not r:
@@ -4929,6 +5079,9 @@ class OtoAtak:
             simdi = time.monotonic()
             if self._bitis and simdi >= self._bitis:
                 self.durdur("Süre doldu, durduruldu.", ses=True)
+                continue
+            if a.get("savas_mola") and self.arka is not None and self._mola_vakti():
+                self._savas_molasi()
                 continue
             if a.get("hizli_sat") and self.arka is not None and simdi >= self._sonraki.get("hizli_sat", 0):
                 self._sonraki["hizli_sat"] = simdi + max(0.5, float(a.get("hizli_sat_dk", 3) or 3)) * 60
@@ -5705,6 +5858,12 @@ class Pencere:
         ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
         self._alan(s2, r, "Şu kadar dakika sonra dur (0 = kapalı)", a, "dur_dk", "sayi"); r += 1
         ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
+        self._onay(s2, r, "Krallık Savaşı molası (liyakat düşmesin)", a, "savas_mola"); r += 1
+        self._alan(s2, r, "    Oyundan çıkış saati", a, "mola_cik", "saat"); r += 1
+        self._alan(s2, r, "    Geri giriş saati", a, "mola_gir", "saat"); r += 1
+        ttk.Label(s2, text="Türkiye saati. Çıkış 21:30'dan önce olmalı. Bot çalışır durumda olmalı.",
+                  foreground="#666").grid(row=r, column=0, columnspan=3, sticky="w", padx=(18, 0)); r += 1
+        ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
         self._onay(s2, r, "Hızlı sat (çantayı oyunun Hızlı sat'ıyla boşalt)", a, "hizli_sat"); r += 1
         f_sat = ttk.Frame(s2)
         f_sat.grid(row=r, column=0, columnspan=3, sticky="w", padx=(18, 0)); r += 1
@@ -6037,6 +6196,11 @@ class Pencere:
                     kaynak[k] = max(alt, float(v.get().replace(",", ".")))
                 except ValueError:
                     v.set(str(kaynak[k]))
+            elif tur == "saat":
+                m = saat_dk(v.get().strip(), -1)
+                if m >= 0:
+                    kaynak[k] = "%02d:%02d" % (m // 60, m % 60)
+                v.set(kaynak[k])
             elif tur == "tus":
                 kaynak[k] = v.get().strip() or kaynak[k]
             else:
@@ -6061,7 +6225,10 @@ class Pencere:
                 self.durum.config(text="ÇALIŞIYOR · ARKA PLAN (%s: durdur)" % K_BASLA[0], bg="#2a7")
             else:
                 self.durum.config(text="ÇALIŞIYOR · ÖN PLAN (%s: durdur)" % K_BASLA[0], bg="#b80")
-            if b._bitis:
+            if getattr(b, "molada", False):
+                kl = max(0, int(getattr(b, "mola_kalan", 0)))
+                self.durum.config(text="SAVAŞ MOLASI  %d:%02d kaldı" % (kl // 60, kl % 60), bg="#36c")
+            elif b._bitis:
                 kalan = max(0, int(b._bitis - time.monotonic()))
                 self.durum.config(text="ÇALIŞIYOR  %d:%02d kaldı" % (kalan // 60, kalan % 60))
         else:
