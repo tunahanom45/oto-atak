@@ -477,6 +477,9 @@ def ac(ana, bot, kalan):
             self.hata = yazi(sag, "", 12, r=KIR, anchor="w", justify="left", wraplength=780, height=18)
             self.govde = bos(sag)
             self.govde.pack(fill="both", expand=True)
+            self.govde.pack_propagate(False)
+            self._boy_is, self._boy_t, self._gb = None, 0.0, (0, 0)
+            tk.Misc.bind(self.govde, "<Configure>", self._boy_degisti, add="+")
 
         def _kaydir(self):
             return C.CTkScrollableFrame(self.govde, fg_color=BG, scrollbar_button_color=CIZ,
@@ -498,10 +501,45 @@ def ac(ana, bot, kalan):
             return getattr(f, "_parent_frame", f)
 
         def _yerlestir(self, f):
-            tk.Place.place_configure(self._kab(f), x=0, y=0, relwidth=1, relheight=1)
+            """Sayfayı gövdenin şimdiki boyuna getirir (boyu zaten doğruysa dokunmaz)."""
+            en, boy = self._gb
+            if en < 50 or f.__dict__.get("_oa_boy") == (en, boy):
+                return
+            f._oa_boy = (en, boy)
+            sut = getattr(f, "_oa_sut", None)
+            if sut:                                  # dar pencerede iki sütun alt alta gelir
+                dar = en < 700 * C.ScalingTracker.get_widget_scaling(f)
+                if f.__dict__.get("_oa_dar") != dar:
+                    f._oa_dar = dar
+                    f.columnconfigure(1, weight=0 if dar else 1, uniform="" if dar else "k")
+                    f.columnconfigure(0, uniform="" if dar else "k")
+                    sut[1].grid_configure(row=1 if dar else 0, column=0 if dar else 1, padx=(0, 4) if dar else (5, 4))
+            tk.Place.place_configure(self._kab(f), x=0, y=0, width=en, height=boy)
 
         def _one_al(self, f):
+            self._yerlestir(f)
             tk.Misc.tkraise(self._kab(f))
+
+        def _boy_degisti(self, e):
+            """Kenardan çekilirken içerik her adımda yeniden dizilmesin: el durunca bir kez dizilir."""
+            if (e.width, e.height) == self._gb:
+                return
+            ilk = self._gb == (0, 0)
+            self._gb = (e.width, e.height)
+            self._boy_t = time.monotonic()
+            if self._boy_is:
+                self.kok.after_cancel(self._boy_is)
+                self._boy_is = None
+            if ilk:
+                self._boy_uygula()
+            else:
+                self._boy_is = self.kok.after(90, self._boy_uygula)
+
+        def _boy_uygula(self):
+            self._boy_is = None
+            f = self.sonuc or self.sayfa_kutu.get(self.sayfa)
+            if f is not None:
+                self._yerlestir(f)                   # arkadaki sayfalar öne gelince dizilir
 
         def _hazirla_sirada(self):
             """Açılıştan sonra sayfaları birer birer arkada hazırlar: ilk tıklamada da beklenmesin."""
@@ -536,6 +574,7 @@ def ac(ana, bot, kalan):
             sut = [bos(f), bos(f)]
             for i, s in enumerate(sut):
                 s.grid(row=0, column=i, sticky="new", padx=(0, 5) if i == 0 else (5, 4))
+            f._oa_sut = sut
             boy = [0, 0]
             for g, og in self._gruplar(o for o in self.ogeler if o.sayfa == ad).items():
                 i = 0 if boy[0] <= boy[1] else 1
@@ -821,7 +860,7 @@ def ac(ana, bot, kalan):
             (self.buyuk if kucuk else self.mini).pack_forget()
             (self.mini if kucuk else self.buyuk).pack(fill="both", expand=True)
             en, boy = KUCUK_BOY if kucuk else BUYUK_BOY
-            self.kok.minsize(*(KUCUK_BOY if kucuk else (900, 560)))
+            self.kok.minsize(*(KUCUK_BOY if kucuk else (780, 545)))
             g = str(a.get("boy_kucuk" if kucuk else "boy_buyuk") or "")
             if not re.fullmatch(r"\d+x\d+", g):
                 g = "%dx%d" % (en, boy)
@@ -880,6 +919,8 @@ def ac(ana, bot, kalan):
 
         def _tazele(self):
             b = bot
+            if time.monotonic() - self._boy_t < 0.5:          # pencere boyutlandırılıyor
+                return
             self._tur += 1
             d = self._durum()
             simdi = time.time()
