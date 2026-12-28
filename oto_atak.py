@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.5.1"
+SURUM = "3.0.0"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1127,6 +1127,17 @@ DUR_JS = r"""
   return 'ok';
 })()
 """
+# Gerçek klavyede bırakılmış ama oyunda basılı kalmış tuşları bırak
+TAKILI_JS = r"""
+(() => {
+  const G = window.__oaOyun, K = G && G.input && G.input.keys;
+  if (!K || !K.has) return 0;
+  let n = 0;
+  for (const c of %s) if (K.has(c)) { n++;
+    window.dispatchEvent(new KeyboardEvent('keyup', {code: c, key: c.replace(/^(Key|Digit)/, '')})); K.delete(c); }
+  return n;
+})()
+"""
 # Yakın dövüşçü: Tab ile seçilen canavar menzil dışındaysa oyun saldırı tuşuyla yürümüyor ("Hedef çok uzak").
 # Canavara tıklamış gibi oyunun kendi "hedefe yürü + otomatik saldır"ını açar. Kaçış (KACIS) beklerken ya da
 # program bir yere yürütürken (moveTarget) dokunmaz.
@@ -1136,6 +1147,7 @@ YAKLAS_JS = r"""
   if (!G || !G.ents || G.stopped || !G.targetId) return 'yok';
   let t = G.ents.get(G.targetId);
   if (!t || t.kind !== 2) return 'yok';
+  if (performance.now() < (G.autoPauseUntil || 0)) return 'elle';   // oyuncu kendisi yürüyor: karışma
   if (G.walkToTarget || G.moveTarget || window.__oaYuruKes) return 'ok';
   let menzil, d;
   try { menzil = G.selfRange() - 8; d = G.reachDist(t); } catch (e) { return 'yok'; }
@@ -1719,7 +1731,8 @@ ZINDAN_JS = r"""
       try { const o = JSON.parse(t); S.zindan[m[1]] = {left: Number(o.left) || 0, at: Date.now(), acik: ('open' in o) ? !!o.open : true}; } catch (e) { }
     });
   }
-  return JSON.stringify({hazir: S.ws.readyState === 1, zindan: S.zindan, simdi: Date.now()});
+  const G = window.__oaOyun, H = G && G.layout && G.layout.def ? G.layout.def.id : '';
+  return JSON.stringify({hazir: S.ws.readyState === 1, zindan: S.zindan, simdi: Date.now(), harita: H});
 })()
 """
 ZINDAN_ISTE_JS = ("(() => { const S = window.__oaB; if (!S || !S.ws || S.ws.readyState !== 1) return false; "
@@ -1874,6 +1887,7 @@ class ArkaPlanGonderici:
 
     def __init__(self):
         self.ws = None
+        self.basili = set()        # programın kendi basılı tuttuğu tuşlar (KeyW, Digit1 ...)
         self._id = 0
         self._kilit = threading.RLock()    # saldırı ve yürüme aynı anda tuş gönderir
         self._ibre_kanal = None
@@ -1882,7 +1896,8 @@ class ArkaPlanGonderici:
         self._yayin = 0            # açık yayın isteği sayısı
         self._yayin_boyut = [0, 0]
 
-    def baglan(self, ara: str) -> str:
+    def baglan(self, ara: str, odak: bool = True) -> str:
+        """odak: sayfa kendini hep önde sansın (arka planda tuş basmak için). Yalnızca okuyan bağlantılarda kapalı."""
         import urllib.request
         import websocket   # websocket-client
         with urllib.request.urlopen(f"http://127.0.0.1:{self.PORT}/json", timeout=3) as y:
@@ -1895,7 +1910,8 @@ class ArkaPlanGonderici:
         self.hedef_id = hedef.get("id", "")
         self.baslik = hedef.get("title", "")
         self.ws = websocket.create_connection(hedef["webSocketDebuggerUrl"], timeout=5, suppress_origin=True)
-        self.istek("Emulation.setFocusEmulationEnabled", {"enabled": True})
+        if odak:
+            self.istek("Emulation.setFocusEmulationEnabled", {"enabled": True})
         return hedef.get("title") or hedef.get("url", "")
 
     def istek(self, yontem: str, param: dict) -> dict:
@@ -2455,6 +2471,7 @@ class ArkaPlanGonderici:
         else:
             p = {"key": ad, "code": "Key" + ad.upper(), "windowsVirtualKeyCode": ord(ad.upper()), "text": ad}
         p["type"] = "keyDown" if bas else "keyUp"
+        (self.basili.add if bas else self.basili.discard)(p["code"])
         if not bas:
             p.pop("text", None)
         self.istek("Input.dispatchKeyEvent", p)
@@ -4958,6 +4975,48 @@ class OtoAtak:
         if self.arka is not None:
             try:
                 self.arka.istek("Runtime.evaluate", {"expression": DUR_JS, "returnByValue": True})
+                if not self.calisiyor:         # dururken oyun kendi haline dönsün (pencere değişince tuşları bıraksın)
+                    self.arka.istek("Emulation.setFocusEmulationEnabled", {"enabled": False})
+            except Exception:
+                pass
+
+    def tus_bekcisi(self) -> None:
+        """Oyuncu bir tuşa basılıyken başka pencereye geçip orada bırakırsa, oyun bıraktığını görmez (program sayfayı
+        hep önde gösterdiği için) ve karakter o yöne yürümeye devam ederdi. Gerçek klavyede bırakılan tuşu oyunda da bırakır."""
+        if sys.platform != "win32":
+            return
+        import ctypes
+        oku = ctypes.windll.user32.GetAsyncKeyState
+        oku.restype = ctypes.c_short
+        kodlar = {v: "Key" + chr(v) for v in range(0x41, 0x5B)}
+        kodlar.update({v: "Digit" + chr(v) for v in range(0x30, 0x3A)})
+        kodlar.update({0x25: "ArrowLeft", 0x26: "ArrowUp", 0x27: "ArrowRight", 0x28: "ArrowDown", 0x20: "Space"})
+        basik, bekleyen = set(), {}
+        while not self.kapat:
+            time.sleep(0.05)
+            simdi = time.monotonic()
+            for vk, kod in kodlar.items():
+                d = oku(vk)
+                if d & 0x8000:
+                    basik.add(kod)
+                    bekleyen.pop(kod, None)
+                elif kod in basik or d & 1:
+                    basik.discard(kod)
+                    bekleyen[kod] = simdi + 0.15
+            hazir = [k for k, t in bekleyen.items() if simdi >= t]
+            if hazir:
+                for k in hazir:
+                    del bekleyen[k]
+                self._takili_birak(hazir)
+
+    def _takili_birak(self, kodlar) -> None:
+        g = self.arka
+        if g is None or not self.calisiyor:
+            return
+        kodlar = [k for k in kodlar if k not in g.basili]
+        if kodlar:
+            try:
+                g.istek("Runtime.evaluate", {"expression": TAKILI_JS % json.dumps(kodlar), "returnByValue": True})
             except Exception:
                 pass
 
@@ -5463,8 +5522,9 @@ class BossTakip:
     """Oyundaki Bosslar penceresini arka planda okur; her bossun doğacağı saati kaydeder,
     öldüğünü görünce yeniden doğma süresini öğrenir, doğmadan önce uyarır. Saldırı açık olmasa da çalışır."""
 
-    def __init__(self, bot):
+    def __init__(self, bot, sessiz: bool = False):
         self.bot = bot
+        self.sessiz = sessiz          # 2-4. kopya: yalnızca zindan sürelerini okur, boss uyarısı vermez
         self.g = None
         self.son_okuma = 0.0          # en son Bosslar penceresinin okunduğu an
         self.durum = "Tarayıcı bekleniyor…"
@@ -5480,6 +5540,7 @@ class BossTakip:
         self.zindan = {}               # "cave"/"tower"/"forge" -> girilebilir olacağı an (unix)
         self._zindan_iste_t = 0.0
         self.zindan_kapali = set()
+        self.harita = ""               # karakterin bulunduğu harita (pencerede gösterilir)
         self._zindan_uyarildi = None   # mağara için en son uyarılan açılış anı
         self.bildirimler = []          # (başlık, metin): pencere ayrı bir uyarı kutusu olarak gösterir
         self._yer = {}                 # pencereden okunan yer adları (bağlantı verisinde yalnızca harita kimliği var)
@@ -5497,6 +5558,15 @@ class BossTakip:
 
     def _dongu(self) -> None:
         while not self.bot.kapat:
+            if self.sessiz:
+                try:
+                    self._oku()
+                except Exception:
+                    if self.g is not None:
+                        self.g.kapat()
+                    self.g = None
+                time.sleep(8.0)
+                continue
             try:
                 self._oku()
             except Exception:
@@ -5521,9 +5591,13 @@ class BossTakip:
                 return
             self._sonraki_baglanti = time.monotonic() + 10
             g = ArkaPlanGonderici()
-            g.baglan(str(self.bot.ayar.get("sekme_ara", "")).strip())
+            g.baglan(str(self.bot.ayar.get("sekme_ara", "")).strip(), odak=False)
             self.g = g
             self.durum = "Bağlandı. Oyunda Bosslar penceresini aç."
+        if self.sessiz:
+            self.g.istek("Runtime.evaluate", {"expression": BOSS_WS_JS, "returnByValue": True})
+            self._zindan_oku()
+            return
         self._ag_oku()
         try:
             self._zindan_oku()
@@ -5586,6 +5660,7 @@ class BossTakip:
         v = json.loads((u.get("result") or {}).get("value") or "{}")
         if not v.get("hazir"):
             return
+        self.harita = v.get("harita") or ""
         if time.monotonic() >= self._zindan_iste_t:
             self._zindan_iste_t = time.monotonic() + 60
             self.g.istek("Runtime.evaluate", {"expression": ZINDAN_ISTE_JS, "returnByValue": True})
@@ -6537,6 +6612,78 @@ def izin_penceresi(mesaj: str) -> bool:
     return sonuc["ok"]
 
 
+def _arayuz_hazirla() -> bool:
+    """Yeni pencerenin parçaları (customtkinter, pillow) kurulu değilse bir kez indirir. Olmazsa eski pencere açılır."""
+    import importlib
+
+    def var():
+        try:
+            importlib.invalidate_caches()
+            importlib.import_module("customtkinter")
+            importlib.import_module("PIL.ImageTk")
+            return True
+        except Exception:
+            return False
+    if var():
+        return True
+    import subprocess
+    k = tk.Tk()
+    k.title("Oto Atak")
+    k.attributes("-topmost", True)
+    ttk.Label(k, text="Yeni görünüm hazırlanıyor…\nBu yalnızca ilk açılışta olur.", font=("Segoe UI", 11),
+              padding=24, justify="center").pack()
+    bitti = []
+
+    def kur():
+        try:
+            py = sys.executable
+            if py.lower().endswith("pythonw.exe") and os.path.exists(py[:-5] + ".exe"):
+                py = py[:-5] + ".exe"
+            r = subprocess.run([py, "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
+                                "customtkinter==6.0.0", "pillow"], timeout=180, capture_output=True,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            bitti.append(r.stderr.decode("utf-8", "replace")[-300:] if r.returncode else "")
+        except Exception as e:
+            bitti.append(repr(e))
+    threading.Thread(target=kur, daemon=True).start()
+
+    def bak():
+        if bitti:
+            k.destroy()
+        else:
+            k.after(200, bak)
+    bak()
+    k.mainloop()
+    return var()
+
+
+def pencere_ac(bot, kalan):
+    """Yeni pencereyi açar; bu bilgisayarda çalışmazsa eski pencereye döner."""
+    try:
+        if "--eski" not in sys.argv and _arayuz_hazirla():
+            import oto_atak_pencere
+            return oto_atak_pencere.ac(sys.modules[__name__], bot, kalan)
+        neden = "gerekli parçalar kurulamadı"
+    except Exception as e:
+        neden = repr(e)
+        try:
+            import traceback
+            with open(os.path.join(_KLASOR, "oto_atak_pencere_hata.txt"), "w", encoding="utf-8") as f:
+                f.write("v%s\n%s" % (SURUM, traceback.format_exc()))
+        except OSError:
+            pass
+        k = getattr(tk, "_default_root", None)      # yarım kalan pencere ekranda durmasın
+        if k is not None:
+            try:
+                k.destroy()
+            except Exception:
+                pass
+            tk._default_root = None
+    if "--eski" not in sys.argv:
+        bot.log("Yeni görünüm açılamadı (%s), eski pencere kullanılıyor." % neden)
+    return Pencere(bot)
+
+
 def main() -> None:
     if "--guncelleme-yok" not in sys.argv and kendini_guncelle():
         import subprocess
@@ -6570,7 +6717,8 @@ def main() -> None:
         bot.log("Güncelleme: " + son[20:])
     except (OSError, IndexError):
         pass
-    pencere = Pencere(bot)
+    pencere = pencere_ac(bot, kalan)
+    threading.Thread(target=bot.tus_bekcisi, daemon=True).start()
     threading.Thread(target=bot.dongu, daemon=True).start()
     threading.Thread(target=bot.hareket_dongu, daemon=True).start()
 
@@ -6586,6 +6734,8 @@ def main() -> None:
     threading.Thread(target=izin_izle, daemon=True).start()
 
     KISA = {K_ROTA[1]: lambda: pencere.rota_degistir(), K_BASLA[1]: lambda: pencere.degistir(), K_KAPAT[1]: lambda: pencere.cikis()}
+    if getattr(pencere, "yeni", False):
+        KISA.pop(K_ROTA[1], None)          # yeni pencerede rota kaydı yok
     if K_TANI[1]:
         KISA[K_TANI[1]] = lambda: pencere.tani()
     WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP = 0x0100, 0x0104, 0x0101, 0x0105
@@ -6647,7 +6797,7 @@ def main() -> None:
         if c and c.lower() in "wasd":
             bot.kayit_tus(c.lower(), True)
         ad = str(getattr(tus, "name", "") or "").upper()
-        if ad == K_ROTA[0]:
+        if ad == K_ROTA[0] and not getattr(pencere, "yeni", False):
             pencere.kok.after(0, pencere.rota_degistir)
         elif K_TANI[0] and ad == K_TANI[0]:
             pencere.kok.after(0, pencere.tani)
