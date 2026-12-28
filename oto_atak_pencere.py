@@ -561,7 +561,7 @@ def ac(ana, bot, kalan):
             self.ust = Yuzey(self.buyuk, self._ciz_ust)
             self.mini = Yuzey(self.kok, self._ciz_mini)
             for y in (self.yan, self.ust, self.mini):
-                y.tik_once = self._duz_bitir
+                y.tik_once = self._tik_once
             self.ara = tk.Entry(self.ust.c, bd=0, highlightthickness=0, relief="flat", bg=KART, fg=YAZ, insertbackground=YAZ,
                                 selectbackground="#4a3322", selectforeground=YAZ)
             self.ara_acik = False
@@ -708,7 +708,7 @@ def ac(ana, bot, kalan):
                 k = {"Ana panel": self._ciz_ana, "Bosslar": self._ciz_boss, "Mesajlar": self._ciz_mesaj}.get(ad) or (
                     lambda c, w, h: self._ciz_ayar(c, w, h, [o for o in self.ogeler if o.sayfa == ad]))
                 f = self.sayfa_kutu[ad] = Yuzey(self.buyuk, k, kay=True)
-                f.tik_once = self._duz_bitir
+                f.tik_once = self._tik_once
             return f
 
         def git(self, ad):
@@ -817,7 +817,7 @@ def ac(ana, bot, kalan):
             self._bulunan = self.bul(metin)
             if self._sonuc_y is None:
                 self._sonuc_y = Yuzey(self.buyuk, self._ciz_sonuc, kay=True)
-                self._sonuc_y.tik_once = self._duz_bitir
+                self._sonuc_y.tik_once = self._tik_once
             self.sonuc = f = self._sonuc_y
             f.boy = (0, 0)
             f.c.yview_moveto(0)
@@ -949,11 +949,15 @@ def ac(ana, bot, kalan):
                 return "break"
             e.bind("<Tab>", sonraki)
 
+        def _tik_once(self):
+            """Boş bir yere ya da düğmeye tıklandı: açık yazı kutusundan / aramadan çık."""
+            self._duz_bitir()
+            if self.ara_acik:
+                self.kok.focus_set()
+
         def _duz_bitir(self):
             """Açık yazı kutusunu kapatır ve ayarı kaydeder."""
             if self.duz is None:
-                if self.ara_acik:
-                    self.kok.focus_set()
                 return
             c, _v, e, _eski = self.duz
             self.duz = None
