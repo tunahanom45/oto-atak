@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "2.5.0"
+SURUM = "2.5.1"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -145,6 +145,7 @@ VARSAYILAN = {
     "kule_buz": False,             # kule modu: Buzul Kulesi'ne gir (Sv.50, Ejder Kulesi Anahtarı harcar)
     "kule_ejder": False,           # kule modu: Ejder Kulesi'ne gir (her girişte 1 Ejder Kulesi Anahtarı harcar)
     "kacis": True,
+    "kacis_dis": True,             # zindan dışındaki bossların (harita bossları, Dünya Boss'u) işaretlerinden de kaç
     "lider_takip": False,          # (isteğe bağlı) yalnızca boss açıkken: zindan sırasını kendin seçme, grup liderinin peşinden git                 # zindanlarda yerdeki uyarı işaretlerinden (boss saldırıları) kaç           # kule modu: Rün Sahili'ndeyken Yakamoz Mağarası'na gir
     "kor_bulmaca": KOPYA == 1,     # Kor Kulesi bulmacalarını bu hesap çözsün (grupta tek hesapta açık olmalı)
     "olunce_diril": True,          # ölünce yeniden doğ düğmesine bas ve devam et
@@ -1354,18 +1355,22 @@ HEDEF_SEC_JS = r"""
 # zemin; t0 + dur anında vurur). Karakter bir şeklin içindeyse odanın içinde, şekillerin dışında, en yakın ve hedefe
 # (varsa) menzilde kalan güvenli noktaya yürü.
 KACIS_JS = r"""
-((cx, cy, R, hedefMenzil, engelle) => {
+((cx, cy, R, hedefMenzil, engelle, ic, dis) => {
   const G = window.__oaOyun; if (!G || !G.fx || !Array.isArray(G.fx.shapes)) return JSON.stringify({ok: false});
   const simdi = performance.now(), L = G.layout;
-  if (!L || !L.def || ['tower', 'forge', 'cave', 'dragon', 'icetower'].indexOf(L.def.id) < 0) return JSON.stringify({ok: true, tehlike: false});
+  if (!L || !L.def) return JSON.stringify({ok: true, tehlike: false});
+  const zindan = ['tower', 'forge', 'cave', 'dragon', 'icetower', 'crypt'].indexOf(L.def.id) >= 0;
+  if (!(zindan ? ic : dis)) return JSON.stringify({ok: true, tehlike: false});
   if (hedefMenzil < 0) { try { hedefMenzil = G.pressReach().reach - 30; } catch (e) { hedefMenzil = 350; } }
   // kaçarken / beklerken kapattığımız "hedefe yürü"yü geri aç: oyun bunu yalnızca tıklayınca açıyor, kapalı kalırsa
   // karakter uzaktaki boss'a hiç gitmiyor ("Hedef çok uzak" uyarısı)
   const geriAl = () => { const k = window.__oaYuruKes; if (!k) return;
     if (G.targetId !== k || !G.ents.get(k) || G.walkToTarget) { window.__oaYuruKes = 0; return; }   // hedef değişti / zaten yürüyor
     if (G.moveTarget) return;                                     // kaçış noktasına henüz varmadı: sonra
-    window.__oaYuruKes = 0; G.walkToTarget = true; G.autoAttack = true; };
-  const sek = G.fx.shapes.filter(s => (s.kind === 'circle' || s.kind === 'ring' || s.kind === 'line' || s.kind === 'burn')
+    window.__oaYuruKes = 0; G.walkToTarget = true;
+    if (zindan || window.__oaYuruOto) G.autoAttack = true; };      // dışarıda otomatik saldırıyı biz açmayız: kendi kendine ava çıkıyor
+  const sek = G.fx.shapes.filter(s => (s.kind === 'circle' || s.kind === 'ring' || s.kind === 'line'
+                                      || (s.kind === 'burn' && zindan))   // dışarıda yanan zemin kendi Ejder Nefesi'miz
                                       && simdi - s.t0 < s.dur);
   if (!sek.length) { geriAl(); return JSON.stringify({ok: true, tehlike: false}); }
   const icinde = (x, y, s, pay) => {
@@ -1394,7 +1399,7 @@ KACIS_JS = r"""
       if (d > 1) for (const adim of [60, 120]) {
         const x = px + (hx - px) / d * Math.min(adim, d), y = py + (hy - py) / d * Math.min(adim, d);
         if (kisa.some(s => icinde(x, y, s, 20))) {
-          if (G.walkToTarget) window.__oaYuruKes = G.targetId;
+          if (G.walkToTarget) { window.__oaYuruKes = G.targetId; window.__oaYuruOto = !!G.autoAttack; }
           G.walkToTarget = false; return JSON.stringify({ok: true, tehlike: false, dur: true}); }
       }
     }
@@ -1404,13 +1409,14 @@ KACIS_JS = r"""
   const bos = (x, y) => { if (!L || !L.blocked || !L.w) return true; const tx = Math.floor(x / 64), ty = Math.floor(y / 64);
     return tx > 0 && ty > 0 && tx < L.w - 1 && ty < L.h - 1 && !L.blocked[ty * L.w + tx]; };
   const hedef = G.targetId ? G.ents.get(G.targetId) : null;
+  const baska = sek.filter(s => !icinde(px, py, s, 0));   // zaten içinde olduğumuz işaretten nasılsa geçeceğiz; ötekilerden geçme
   let en = null, enPuan = 1e12;
   for (const rad of [80, 130, 190, 250, 320, 400, 480, 560]) {
     for (let k = 0; k < 24; k++) {
       const a = k / 24 * Math.PI * 2, x = px + Math.cos(a) * rad, y = py + Math.sin(a) * rad;
       if (R > 0 && Math.hypot(x - cx, y - cy) > R - 70) continue;
       if (!bos(x, y) || tehlikeli(x, y, 55)) continue;
-      if (rad > 130 && tehlikeli((x + px) / 2, (y + py) / 2, 0)) continue;
+      if (rad > 130 && baska.some(s => icinde((x + px) / 2, (y + py) / 2, s, 0))) continue;
       let puan = rad;
       if (hedef && hedefMenzil > 0) { const d = Math.hypot(x - hedef.x, y - hedef.y); if (d > hedefMenzil) puan += (d - hedefMenzil) * 0.5; }
       if (puan < enPuan) { enPuan = puan; en = [x, y]; }
@@ -1418,11 +1424,11 @@ KACIS_JS = r"""
     if (en && rad >= 250) break;
   }
   if (!en) return JSON.stringify({ok: true, tehlike: true, yok: true});
-  if (G.walkToTarget || G.autoAttack) window.__oaYuruKes = G.targetId;
+  if (G.walkToTarget || G.autoAttack) { window.__oaYuruKes = G.targetId; window.__oaYuruOto = !!G.autoAttack; }
   G.autoAttack = false; G.walkToTarget = false; G.pendingGather = -1;
   G.moveTarget = {x: en[0], y: en[1]};
   return JSON.stringify({ok: true, tehlike: true, x: en[0], y: en[1]});
-})(%.1f, %.1f, %.1f, %.1f, %d)
+})(%.1f, %.1f, %.1f, %.1f, %d, %d, %d)
 """
 
 
@@ -3269,7 +3275,7 @@ class OtoAtak:
 
     def _hareket_acik(self) -> bool:
         """Gezinme açık mı (balık tutarken yürünmez: sudan uzaklaşır)."""
-        return not getattr(self, "molada", False) and bool(self.ayar.get("hareket_aktif")) and self.ayar.get("mod") not in ("balik", "bahce", "kule")
+        return not getattr(self, "molada", False) and time.monotonic() - self._kacis_son > 1.5 and bool(self.ayar.get("hareket_aktif")) and self.ayar.get("mod") not in ("balik", "bahce", "kule")
 
     # ---- balık tutma ----
     def _balik_oku(self) -> dict:
@@ -5171,11 +5177,12 @@ class OtoAtak:
                     self._kart_ilk = 0.0
 
             # zindanda yerdeki uyarı işaretlerinden kaç (boss saldırıları): tehlikedeyken hiçbir tuşa basma, yürü
-            if a.get("kacis", True) and self.arka is not None and a.get("mod") in ("saldiri", "kule") \
+            if (a.get("kacis", True) or a.get("kacis_dis", True)) and self.arka is not None and a.get("mod") in ("saldiri", "kule") \
                     and time.monotonic() >= self._kacis_t:
                 self._kacis_t = time.monotonic() + 0.1
                 try:
-                    u = self.arka.istek("Runtime.evaluate", {"expression": KACIS_JS % (0, 0, 0, -1, int(time.monotonic() >= self._kacis_serbest)), "returnByValue": True})
+                    u = self.arka.istek("Runtime.evaluate", {"expression": KACIS_JS % (0, 0, 0, -1, int(time.monotonic() >= self._kacis_serbest),
+                                                                                                      int(bool(a.get("kacis", True))), int(bool(a.get("kacis_dis", True)))), "returnByValue": True})
                     kv = json.loads((u.get("result") or {}).get("value") or "{}")
                 except Exception:
                     kv = {}
@@ -5800,6 +5807,7 @@ class Pencere:
         self._onay(s2, r, "Kule/mağara bitince kendiliğinden çık (Azrail, Karademir, Deryahan)", a, "zindan_cik"); r += 1
         self._onay(s2, r, "Oyunculara saldırma (yalnızca canavar hedef al)", a, "oyuncuya_saldirma"); r += 1
         self._onay(s2, r, "Zindanda yerdeki uyarı işaretlerinden kaç (boss saldırıları)", a, "kacis"); r += 1
+        self._onay(s2, r, "Zindan dışında da kaç (harita bossları, Dünya Boss'u)", a, "kacis_dis"); r += 1
         self._onay(s2, r, "Kadim Kule bulmaca katlarında önce canavarları kes", a, "kule_once_kes"); r += 1
         self._alan(s2, r, "  En çok kaç dakika (kat süresi 5 dk)", a, "kule_kes_dk", "sayi"); r += 1
         self._onay(s2, r, "  Yalnızca boss açıkken grup liderinin peşinden git (isteğe bağlı)", a, "lider_takip"); r += 1
