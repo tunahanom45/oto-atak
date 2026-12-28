@@ -230,6 +230,13 @@ def ac(ana, bot, kalan):
 
         def _ogeleri_kur(self, a):
             E = self._ekle
+            self._v_mod = tk.StringVar(value=a.get("mod", "saldiri"))
+            self.alanlar.append((a, "mod", self._v_mod, "yazi"))
+            self._mod_v = {k: tk.BooleanVar(value=self._v_mod.get() == k) for k, _ad in MODLAR}
+            self._v_mod.trace_add("write", lambda *_: [v.set(self._v_mod.get() == k) for k, v in self._mod_v.items()])
+
+            def mod_ekle(sayfa, grup, ad, k, acik, ara=""):
+                self.ogeler.append(Oge(sayfa, grup, ad, "mod", self._mod_v[k], acik, "aç başlat mod " + ara, sec=k))
             S = "Saldırı"
             g = "Hedef ve saldırı"
             self._ikili(S, g, "Hedef seç", a, "hedef_aktif", "hedef_aralik", "Kaç saniyede bir")
@@ -257,6 +264,7 @@ def ac(ana, bot, kalan):
 
             S = "Zindanlar"
             g = "Girilecek zindanlar"
+            mod_ekle(S, g, "Zindanları dön", "kule", "Aç, sonra Başlat'a bas. Seçili zindanlara sırayla girer", "kule")
             for (_z, ad, k, _h), acik in zip(KULELER, (
                     "Pazar Köyü, Azrail", "Pazar Köyü, Karademir", "Rün Sahili, Deryahan",
                     "Pazar Köyü, Yalazhan. Her giriş 1 anahtar", "Pazar Köyü, Ayazhan. Sv. 50, her giriş 1 anahtar")):
@@ -318,13 +326,15 @@ def ac(ana, bot, kalan):
                 E(S, g, "Ejder Kulesi açılınca uyar", "onay", a, "ejder_uyari")
 
             S = "Balık ve bahçe"
-            E(S, "Balık tutma", "Olta atışları arası (sn)", "sayi", a, "balik_ara", "Şelale Gölü'nde suya yakın dur, oltan olsun, binekten in")
+            mod_ekle(S, "Balık tutma", "Balık tut", "balik", "Aç, sonra Başlat'a bas. Şelale Gölü'nde suya yakın dur, oltan olsun, binekten in", "olta")
+            E(S, "Balık tutma", "Olta atışları arası (sn)", "sayi", a, "balik_ara")
             self.balik_etiket = Metin(value="")
             self.ogeler.append(Oge(S, "Balık tutma", "Tutulan balıklar", "metin", self.balik_etiket))
             sir = a.setdefault("bahce_siralar", [True] * 4)
+            mod_ekle(S, "Şifa Bahçesi", "Bitki topla", "bahce", "Aç, sonra Başlat'a bas. Pazar Köyü'ndeki bahçede dur, orağın olsun", "bahçe ot")
             for i in range(4):
                 E(S, "Şifa Bahçesi", "%d. sırayı topla" % (i + 1), "onay", sir, i,
-                  "Pazar Köyü'ndeki bahçede dur, orağın olsun" if i == 0 else "", "bahçe ot bitki")
+                  ara="bahçe ot bitki")
             self.bahce_etiket = Metin(value="")
             self.ogeler.append(Oge(S, "Şifa Bahçesi", "Toplanan bitkiler", "metin", self.bahce_etiket))
             self.okey_yazi, self.okey_etiket = Metin(value="Oyna"), Metin(value="")
@@ -333,8 +343,6 @@ def ac(ana, bot, kalan):
 
             self.kule_etiket = Metin(value="")
             self.ogeler.append(Oge("Zindanlar", "Zindan ayarları", "Bu oturumda", "metin", self.kule_etiket))
-            self._v_mod = tk.StringVar(value=a.get("mod", "saldiri"))
-            self.alanlar.append((a, "mod", self._v_mod, "yazi"))
             self.ogeler.append(Oge("Ana panel", "Başlayınca", "Başlat'a basınca ne yapsın", "secim", self._v_mod,
                                    ara="mod saldırı zindan balık bahçe kule", sec=MODLAR))
 
@@ -381,6 +389,11 @@ def ac(ana, bot, kalan):
             except Exception:
                 pass
 
+        def _mod_sec(self, k, ac_):
+            """Balık / bahçe / zindan düğmesi: aynı anda yalnızca biri açık olur, kapatınca saldırıya döner."""
+            self._v_mod.set(k if ac_ else "saldiri")
+            self.uygula()
+
         def _satir_ciz(self, u, o, aranan="", yer=False):
             f = Satir(u)
             f.pack(fill="x", padx=14, pady=3)
@@ -396,6 +409,8 @@ def ac(ana, bot, kalan):
                 self._kutu(sag, o.v, 120).pack(side="left", fill="x", expand=True)
             elif o.tur == "onay":
                 self._anahtar(f, o.v).pack(side="right")
+            elif o.tur == "mod":
+                self._anahtar(f, o.v, lambda: self._mod_sec(o.sec, o.v.get())).pack(side="right")
             elif o.tur == "satis":
                 self._anahtar(f, o.v, self._sat_degisti).pack(side="right")
             elif o.tur == "ikili":
@@ -424,7 +439,14 @@ def ac(ana, bot, kalan):
             if yer:
                 alt = o.sayfa + ((" · " + o.acik) if o.acik else "")
             if alt:
-                Etiket(sol, alt, 11, r=SOL, sar=480 if yer else 260).pack(anchor="w")
+                e = Etiket(sol, alt, 11, r=SOL, sar=480 if yer else 260)
+                e.pack(anchor="w")
+
+                def sigdir(ev):                      # açıklama, sağdaki düğmenin altında kalmasın
+                    if ev.width > 60 and e.__dict__.get("_oa_en") != ev.width:
+                        e._oa_en = ev.width
+                        e.configure(wraplength=ev.width - 6)
+                sol.bind("<Configure>", sigdir)
 
         def _gruplar(self, ogeler):
             g = {}
