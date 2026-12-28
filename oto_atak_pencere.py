@@ -1174,10 +1174,13 @@ def ac(ana, bot, kalan):
 
         # ---------------------------------------------------------------- küçük pencere
         def _ciz_mini(self, c, w, h):
-            v = self._mini or (False, KIR, "", "Durdu", False, None, None)
-            cal, renk, tp, yer, hata, can, hedef = v
+            v = self._mini or (False, KIR, "", "Durdu", False, None, None, self._kontrol_kisa())
+            cal, renk, tp, yer, hata, can, hedef, (kon, yakin) = v
             c.resim(16, 18, kutu_resmi(c.p(11), c.p(11), c.p(6), renk, None, BG))
-            c.yz(35, 23, "%d. hesap" % ana.KOPYA, 14, "bold", yon="w")
+            ad = "%d. hesap" % ana.KOPYA
+            c.yz(35, 23, ad, 14, "bold", yon="w")
+            x = 35 + c.olc(ad, 14, "bold") + 10
+            c.yz(x, 23, kon, 12, r=SAR if yakin else SOL, yon="w", en=max(0, w - 14 - c.olc(tp, 12, "bold") - 8 - x))
             c.yz(w - 14, 23, tp, 12, "bold", KOR, "e")
             c.yz(14, 48, yer, 12, r=KIR if hata else SOL, yon="w", en=w - 28)
             self._cubuk_satiri(c, 14, 62, w - 28, "Can", can, YES, "—", BG)
@@ -1299,7 +1302,7 @@ def ac(ana, bot, kalan):
             hata = b.hata or ("Ön plan modu: tuşlar öndeki pencereye gider. Oyunu OtoAtak_Tarayici.bat ile aç."
                               if d["cal"] and b.arka is None else "")
             if self.kucuk:
-                self._mini = (d["cal"], d["renk"], (kisa(d["hiz"]) + " TP/sa") if d["hiz"] else "", hata or d["yer"], bool(hata), d["can"], d["hedef"])
+                self._mini = (d["cal"], d["renk"], (kisa(d["hiz"]) + " TP/sa") if d["hiz"] else "", hata or d["yer"], bool(hata), d["can"], d["hedef"], self._kontrol_kisa())
                 self.mini.guncelle(self._mini)
             else:
                 self._tazele_buyuk(d, hata)
@@ -1337,6 +1340,15 @@ def ac(ana, bot, kalan):
                 og = self._bulunan if self.sonuc is not None else [o for o in self.ogeler if o.sayfa == self.sayfa]
                 f.guncelle((self._boss_durum if self.sayfa == "Bosslar" else "",
                             [(o.ad, o.v.get(), o.v2.get() if o.v2 is not None else 0) for o in og]))
+
+        def _kontrol_kisa(self):
+            """Küçük pencere için: (yazı, yaklaştı mı)."""
+            kk = bot.kontrol_kalan()
+            if kk is None:
+                return "Kontrol: —", False
+            if kk[0] <= 0:
+                return "Kontrol: her an", True
+            return "Kontrol: %d-%d dk" % (kk[0] // 60, kk[1] // 60 + 1), kk[0] <= 180
 
         def _kontrol_yazi(self):
             kk = bot.kontrol_kalan()
