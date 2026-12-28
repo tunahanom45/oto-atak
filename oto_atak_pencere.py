@@ -681,6 +681,7 @@ def ac(ana, bot, kalan):
             self.govde.pack_propagate(False)
             self._boy_is, self._cekiliyor, self._gb, self._pb, self._boy_t = None, False, (0, 0), (0, 0), 0.0
             self._boy_sira, self._son_diz = 0.0, None
+            self._olcum = {"ara": [], "diz": [], "bas": 0.0, "is": 0.0}
             tk.Misc.bind(self.govde, "<Configure>", self._govde_boyu, add="+")
             tk.Misc.bind(self.kok, "<Configure>", self._pencere_boyu, add="+")
 
@@ -737,9 +738,13 @@ def ac(ana, bot, kalan):
             """İçerik pencereyi canlı izler; çizim yetişemezse aradaki adımlar atlanır, son boy hep uygulanır."""
             if e.widget is not self.kok or self.kucuk or (e.width, e.height) == self._pb:
                 return
+            onceki = self._boy_t
             self._pb, self._boy_t = (e.width, e.height), time.monotonic()
-            if not self._cekiliyor:
+            if self._cekiliyor:
+                self._olcum["ara"].append(self._boy_t - onceki)
+            else:
                 self._cekiliyor = True
+                self._olcum = {"ara": [], "diz": [], "bas": self._boy_t, "is": time.thread_time()}
                 on = self.sonuc or self.sayfa_kutu.get(self.sayfa)
                 for f in self.sayfa_kutu.values():            # arkadaki sayfalar yük olmasın
                     if f is not on:
@@ -758,6 +763,7 @@ def ac(ana, bot, kalan):
             tk.Place.place_configure(self.buyuk, x=0, y=0, width=self._pb[0], height=self._pb[1])
             self.kok.update_idletasks()
             b = time.monotonic()
+            self._olcum["diz"].append(b - t)
             self._boy_sira = b + min(0.12, (b - t) * 0.7)     # çizim ne kadar sürdüyse o kadar ara ver
 
         def _boy_uygula(self):
@@ -769,6 +775,17 @@ def ac(ana, bot, kalan):
                 self._boy_is = self.kok.after(15, self._boy_uygula)
             else:
                 self._cekiliyor = False
+                self._olcum_yaz()
+
+        def _olcum_yaz(self):
+            """Kenardan çekme bitince tek satırlık ölçüm: takılmanın sebebi bizim çizimimiz mi, bilgisayarın yükü mü."""
+            o, ara = self._olcum, self._olcum["ara"]
+            if len(ara) < 8 or not o["diz"]:
+                return
+            sure = max(0.001, self._boy_t - o["bas"])
+            bot.log("Boyut ölçümü (%s): %d adım, %.1f sn · dizme ort %d / en çok %d ms · adım arası ort %d / en çok %d ms · işlemci %%%d · %dx%d" % (
+                self.sayfa, len(ara), sure, 1000 * sum(o["diz"]) / len(o["diz"]), 1000 * max(o["diz"]),
+                1000 * sum(ara) / len(ara), 1000 * max(ara), min(100, 100 * (time.thread_time() - o["is"]) / sure), *self._pb))
 
         def _hazirla_sirada(self):
             """Açılıştan sonra sayfaları birer birer arkada hazırlar: ilk tıklamada da beklenmesin."""
