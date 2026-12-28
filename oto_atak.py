@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "3.2.2"
+SURUM = "3.2.3"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -2812,6 +2812,7 @@ class OtoAtak:
         self._koy_harita = None
         self._giris_deneme = None
         self._giris_yasak = {}
+        self._mahzen_olum = 0                 # bu seferde Kadim Mahzen'de kaç kez ölündü
         self._uyari_no = 0
         self._takip_neden = ""
         self._okey_calisiyor = False
@@ -3942,6 +3943,8 @@ class OtoAtak:
         if gitti:
             self._kule_son_giris = k
             self._giris_deneme = (k, simdi)
+            if k == "crypt":
+                self._mahzen_olum = 0
             self._kule_durum = "%s: giriliyor" % ad[k]
             self.log(self._kule_durum, rutin=True)
 
@@ -4163,6 +4166,17 @@ class OtoAtak:
             v = json.loads((u.get("result") or {}).get("value") or "{}")
         except Exception:
             self._kopuk = True
+            return True
+        if self._mahzen_olum >= 3:            # karakter burası için zayıf: bir saat boyunca ölüp durma, çık
+            if simdi >= self._kule_ayril_t:
+                self._kule_ayril_t = simdi + 5
+                if self._giris_yasak.get("crypt", 0) <= simdi:
+                    self._giris_yasak["crypt"] = simdi + 3 * 3600
+                    self.log("Kadim Mahzen'de 3 kez ölündü: bu karakter için şu an ağır. Çıkılıyor; 3 saat girilmeyecek, diğer zindanlara devam.")
+                self.arka.istek("Runtime.evaluate", {"expression": MAHZEN_CIK_JS, "returnByValue": True})
+            self._kule_dur()
+            self._kule_durum = "Kadim Mahzen'de 3 kez ölündü · çıkılıyor"
+            time.sleep(0.4)
             return True
         k = v.get("mahzen")
         if not k or not k.get("on") or not k.get("f"):
@@ -5416,7 +5430,10 @@ class OtoAtak:
             u = self.arka.istek("Runtime.evaluate", {"expression": "(() => { const G = window.__oaOyun; "
                                                      "return G && G.layout && G.layout.def ? G.layout.def.id : ''; })()",
                                                      "returnByValue": True})
-            zindanda = str((u.get("result") or {}).get("value") or "") in ("tower", "forge", "cave", "dragon", "icetower", "crypt")
+            harita = str((u.get("result") or {}).get("value") or "")
+            zindanda = harita in ("tower", "forge", "cave", "dragon", "icetower", "crypt")
+            if harita == "crypt":
+                self._mahzen_olum += 1
         except Exception:
             zindanda = False
         if zindanda:
