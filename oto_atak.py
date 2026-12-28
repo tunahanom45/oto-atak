@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "3.1.3"
+SURUM = "3.2.0"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -173,6 +173,7 @@ VARSAYILAN = {
     "kule_kor": True,              # kule modu: Kor Kulesi'ne gir (ikisi açıksa hangisi hazırsa sırayla)
     "kule_magara": True,
     "kule_buz": False,             # kule modu: Buzul Kulesi'ne gir (Sv.50, Ejder Kulesi Anahtarı harcar)
+    "kule_mahzen": False,          # kule modu: Kadim Mahzen'e gir (5. rütbe, 30 dk bekleme, anahtar istemez)
     "kule_ejder": False,           # kule modu: Ejder Kulesi'ne gir (her girişte 1 Ejder Kulesi Anahtarı harcar)
     "kacis": True,
     "kacis_dis": True,             # zindan dışındaki bossların (harita bossları, Dünya Boss'u) işaretlerinden de kaç
@@ -1213,6 +1214,7 @@ BOSS_HEDEF_JS = r"""
   else if (harita === 'cave') { const k = S.magara; bilgi = !!(k && k.on); vakit = !!(k && k.on && k.stage === 'boss'); }
   else if (harita === 'dragon') { const k = S.ejder; bilgi = !!(k && k.on); vakit = !!(k && k.on && k.stage === 'boss'); }
   else if (harita === 'icetower') { const k = S.buz; bilgi = !!(k && k.on); vakit = !!(k && k.on && k.stage === 'boss'); }
+  else if (harita === 'crypt') { const k = S.mahzen; bilgi = !!(k && k.on); vakit = !!(k && k.on && k.stage === 'boss' && !k.shield); }
   else return JSON.stringify({ok: true, kule: false});
   if (!vakit) {
     if (G.targetId) { try { G.setTarget(0); } catch (e) { G.targetId = 0; } }
@@ -1346,14 +1348,16 @@ EJDER_JS = r"""
       let t = ev.data;
       if (typeof t !== 'string') {
         try { if (!(t instanceof ArrayBuffer) || t.byteLength < 12 || new Uint8Array(t, 0, 1)[0] !== 123) return;
-          const bas = new TextDecoder().decode(new Uint8Array(t, 0, 20)); if (!/"t"\s*:\s*"(dragon|ice)"/.test(bas)) return;
+          const bas = new TextDecoder().decode(new Uint8Array(t, 0, 20)); if (!/"t"\s*:\s*"(dragon|ice|crypt)"/.test(bas)) return;
           t = new TextDecoder().decode(t); } catch (e) { return; } }
       if (t.charCodeAt(0) !== 123) return;
-      const m = /^\{\s*"t"\s*:\s*"(dragon|ice)"/.exec(t); if (!m) return;
-      try { const o = JSON.parse(t); if (m[1] === 'ice') { S.buz = o; S.buzAt = Date.now(); } else S.ejder = o; } catch (e) { }
+      const m = /^\{\s*"t"\s*:\s*"(dragon|ice|crypt)"/.exec(t); if (!m) return;
+      try { const o = JSON.parse(t); if (m[1] === 'ice') { S.buz = o; S.buzAt = Date.now(); }
+        else if (m[1] === 'crypt') { S.mahzen = o; S.mahzenAt = Date.now(); } else S.ejder = o; } catch (e) { }
     });
   }
-  return JSON.stringify({ejder: S.ejder || null, buz: S.buz || null, buz_yas: S.buzAt ? Date.now() - S.buzAt : 0});
+  return JSON.stringify({ejder: S.ejder || null, buz: S.buz || null, buz_yas: S.buzAt ? Date.now() - S.buzAt : 0,
+    mahzen: S.mahzen || null, mahzen_yas: S.mahzenAt ? Date.now() - S.mahzenAt : 0});
 })()
 """
 EJDER_ISTE_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"dragon\",\"op\":\"state\"}'); return true; } return false; })()"
@@ -1366,6 +1370,14 @@ EJDER_CIK_JS = EJDER_ISTE_JS.replace('state', 'leave')
 BUZ_ISTE_JS = EJDER_ISTE_JS.replace('dragon', 'ice')
 BUZ_GIR_JS = BUZ_ISTE_JS.replace('state', 'enter')
 BUZ_CIK_JS = BUZ_ISTE_JS.replace('state', 'leave')
+# Kadim Mahzen: aynı düzen, {"t":"crypt"}; harita 'crypt', Pazar Köyü Zindan Bekçisi, en az 5. rütbe. 5 kat: Kum Vanaları
+# valve{shut(bit),prog[4],sand}, Kral Terazisi scale{w[6],on(bit),target,sum,round,of}, Kralın Bakışı
+# gaze{got(bit),st(shut/warn/look),left}, Gezgin Ruh shell{round,phase(show/mix/pick/gap),slot,swaps}, Kumhan
+# shield{left,jars[id]} / beam{x,y,a,dir,n,el,warn,step,tot} / rage.
+MAHZEN_ISTE_JS = EJDER_ISTE_JS.replace('dragon', 'crypt')
+MAHZEN_GIR_JS = MAHZEN_ISTE_JS.replace('state', 'enter')
+MAHZEN_CIK_JS = MAHZEN_ISTE_JS.replace('state', 'leave')
+MAHZEN_CANAVAR = ("Sargılı Ölü", "Mahzen Akrebi", "Karanlık Yele", "Mezar Bekçisi")
 
 # Hedefi program seçer: kimlikle (id) ya da adla (en yakın canlı); menzilde değilse (yaklas) ona doğru yürür.
 HEDEF_SEC_JS = r"""
@@ -1411,9 +1423,19 @@ KACIS_JS = r"""
     if (G.moveTarget) return;                                     // kaçış noktasına henüz varmadı: sonra
     window.__oaYuruKes = 0; G.walkToTarget = true;
     if (zindan || window.__oaYuruOto) G.autoAttack = true; };      // dışarıda otomatik saldırıyı biz açmayız: kendi kendine ava çıkıyor
-  const sek = G.fx.shapes.filter(s => (s.kind === 'circle' || s.kind === 'ring' || s.kind === 'line'
+  if (L.def.id === 'crypt') {         // Kralın Bakışı: gözleri açıkken kıpırdama (canavarlar da donuk)
+    const B = window.__oaB || {}, z = B.mahzen && B.mahzen.gaze;
+    if (z && z.st === 'look' && Date.now() - (B.mahzenAt || 0) < z.left + 150) return JSON.stringify({ok: true, tehlike: false});
+  }
+  let sek = G.fx.shapes.filter(s => (s.kind === 'circle' || s.kind === 'ring' || s.kind === 'line'
                                       || (s.kind === 'burn' && zindan))   // dışarıda yanan zemin kendi Ejder Nefesi'miz
                                       && simdi - s.t0 < s.dur);
+  if (L.def.id === 'crypt') {         // Kumhan'ın Dönen Pala'sı 0,65 sn sonra bir kez daha vurur: işareti sönünce hemen geri girme
+    const P = window.__oaPala || (window.__oaPala = new Map());
+    for (const s of G.fx.shapes) if (s.kind === 'circle' && Math.abs(s.r - 300) < 2 && !P.has(s.t0))
+      P.set(s.t0, {kind: 'circle', x: s.x, y: s.y, r: s.r, t0: s.t0, dur: s.dur + 800});
+    for (const [k, p] of P) if (simdi - p.t0 >= p.dur) P.delete(k); else if (simdi - p.t0 >= p.dur - 800) sek.push(p);
+  }
   if (!sek.length) { geriAl(); return JSON.stringify({ok: true, tehlike: false}); }
   const icinde = (x, y, s, pay) => {
     const dx = x - s.x, dy = y - s.y;
@@ -1525,6 +1547,55 @@ def buz_kat(f: int) -> dict:
     k.update(suret=o(4, 5.4, -math.pi / 4), simge=o(4, 4.8, -math.pi / 4), top_hedef=(cx, hl(ty - 5)),
              buz_muhur=o(4, 5.2, -math.pi / 2), gomu=o(8, 6.6, -math.pi / 2 + math.pi / 8) + o(4, 3.2, 0))
     return k
+
+
+def mahzen_kat(f: int) -> dict:
+    """Kadim Mahzen katının yerleşimi (oyundaki c1()); piksel."""
+    f = max(1, min(5, int(f)))
+    if f == 5:
+        tx, ty, hw, hh = 96, 32, 17, 14
+    else:
+        tx, ty, hw, hh = 18 + (0 if f in (1, 4) else 36), 16 + (0 if f <= 2 else 32), 12, 10
+    cx, cy = tx * 64 + 32, ty * 64 + 32
+
+    def h(x, y):
+        return (cx + x * 64, cy + y * 64)
+    return {"f": f, "cx": cx, "cy": cy, "hh": hh, "giris": h(0, hh - 2), "kapi": h({3: 8, 4: 11, 5: 12}.get(f, 0), -hh + 0.6),
+            "vana": [h(-7, -hh + 1.1), h(7, -hh + 1.1), h(-hw + 1.1, 3), h(hw - 1.1, 3)],
+            "tas": [h(-8, -2.5), h(-8, 1.5), h(-6, 5.5), h(8, -2.5), h(8, 1.5), h(6, 5.5)],
+            "goz": [h(-9, -5), h(9, -4), h(-10, 2.5), h(10, 2.5), h(-4.5, -0.5), h(4.5, 4.5)],
+            "lahit": [h((i - 2) * 4, -3.2) for i in range(5)], "lahit_y": cy - 0.9 * 64}
+
+
+def terazi_coz(w, on: int, hedef: int, yer, px: float, py: float):
+    """Kral Terazisi: basılacak sıradaki taş. Toplam hiçbir adımda hedefi aşmaz (önce fazlalar kalkar). None: çözüm yok."""
+    en, en_puan = None, 1e18
+    n = len(w)
+    for m in range(1, 1 << n):
+        if sum(w[i] for i in range(n) if m >> i & 1) != hedef:
+            continue
+        kalk = [i for i in range(n) if on >> i & 1 and not m >> i & 1]
+        koy = [i for i in range(n) if m >> i & 1 and not on >> i & 1]
+        x, y, yol, ilk = px, py, 0.0, None
+        for grup in (kalk, koy):
+            grup = grup[:]
+            while grup:
+                i = min(grup, key=lambda q: math.hypot(yer[q][0] - x, yer[q][1] - y))
+                grup.remove(i)
+                yol += math.hypot(yer[i][0] - x, yer[i][1] - y) + 200
+                x, y = yer[i]
+                ilk = i if ilk is None else ilk
+        if ilk is not None and yol < en_puan:
+            en, en_puan = ilk, yol
+    return en
+
+
+def ruh_yeri(slot: int, degisim) -> int:
+    """Gezgin Ruh: lahitler yer değiştirdikten sonra ruhun olduğu lahit."""
+    s = int(slot)
+    for a, b in degisim or []:
+        s = b if s == a else a if s == b else s
+    return s
 
 
 def gomu_sicaklik(uz: float) -> int:
@@ -1755,9 +1826,9 @@ ZINDAN_JS = r"""
       let t = ev.data;
       if (typeof t !== 'string') {
         try { if (!(t instanceof ArrayBuffer) || t.byteLength < 12 || new Uint8Array(t, 0, 1)[0] !== 123) return;
-          const bas = new TextDecoder().decode(new Uint8Array(t, 0, 20)); if (!/"t"\s*:\s*"(cave|tower|forge|dragon|ice)Info"/.test(bas)) return;
+          const bas = new TextDecoder().decode(new Uint8Array(t, 0, 20)); if (!/"t"\s*:\s*"(cave|tower|forge|dragon|ice|crypt)Info"/.test(bas)) return;
           t = new TextDecoder().decode(t); } catch (e) { return; } }
-      const m = /^\{\s*"t"\s*:\s*"(cave|tower|forge|dragon|ice)Info"/.exec(t); if (!m) return;
+      const m = /^\{\s*"t"\s*:\s*"(cave|tower|forge|dragon|ice|crypt)Info"/.exec(t); if (!m) return;
       try { const o = JSON.parse(t); S.zindan[m[1]] = {left: Number(o.left) || 0, at: Date.now(), acik: ('open' in o) ? !!o.open : true}; } catch (e) { }
     });
   }
@@ -1768,7 +1839,7 @@ ZINDAN_JS = r"""
 ZINDAN_ISTE_JS = ("(() => { const S = window.__oaB; if (!S || !S.ws || S.ws.readyState !== 1) return false; "
                   "S.ws.send('{\"t\":\"cave\",\"op\":\"state\"}'); S.ws.send('{\"t\":\"tower\",\"op\":\"info\"}'); "
                   "S.ws.send('{\"t\":\"forge\",\"op\":\"info\"}'); S.ws.send('{\"t\":\"dragon\",\"op\":\"info\"}'); "
-                  "S.ws.send('{\"t\":\"ice\",\"op\":\"info\"}'); return true; })()")
+                  "S.ws.send('{\"t\":\"ice\",\"op\":\"info\"}'); S.ws.send('{\"t\":\"crypt\",\"op\":\"info\"}'); return true; })()")
 
 
 # Kor Kulesi: sunucu {"t":"forge", on, f, stage(w1/w2/puzzle/w3/boss/done), pending, alive, puzzle(mold/ember),
@@ -1878,7 +1949,7 @@ def kor_yol(bas, hedef, engeller, dugumler, pay=80.0):
                     uz[j], ilk[j] = t, ilk[i]
     return en_iyi_ilk if en_iyi_ilk is not None else hedef
 ZINDANLAR = [("cave", "Yakamoz Mağarası", "Rün Sahili"), ("tower", "Kadim Kule", "Pazar Köyü"), ("forge", "Kor Kulesi", "Pazar Köyü"),
-             ("dragon", "Ejder Kulesi", "Pazar Köyü"), ("ice", "Buzul Kulesi", "Pazar Köyü")]
+             ("dragon", "Ejder Kulesi", "Pazar Köyü"), ("ice", "Buzul Kulesi", "Pazar Köyü"), ("crypt", "Kadim Mahzen", "Pazar Köyü")]
 
 
 NTFY_ADRES = "https://ntfy.sh/"
@@ -2730,7 +2801,7 @@ class OtoAtak:
         self._balik_yok_yazildi = False
         self._balik_engel_yazildi = False
         self.bahce = {"toplanan": {}}
-        self.kule = {"azrail": 0, "karademir": 0, "deryahan": 0, "yalazhan": 0, "ayazhan": 0}
+        self.kule = {"azrail": 0, "karademir": 0, "deryahan": 0, "yalazhan": 0, "ayazhan": 0, "kumhan": 0}
         self._buz_aday, self._buz_var_t = None, 0.0
         self._hazir_an = {}
         self._magara_sayildi = False
@@ -3571,7 +3642,7 @@ class OtoAtak:
             except Exception:
                 pass
         harita = d.get("harita")
-        if harita in ("tower", "forge", "cave", "dragon", "icetower"):
+        if harita in ("tower", "forge", "cave", "dragon", "icetower", "crypt"):
             self._giris_deneme = None                      # giriş başarılı
         if harita in ("tower", "forge"):
             self._kule_koy_t = simdi                       # köye dönüş anı buradan sayılır
@@ -3586,6 +3657,9 @@ class OtoAtak:
         if harita == "icetower":
             self._kule_koy_t = simdi
             return self._ejder_adim(d, simdi, buz=True)
+        if harita == "crypt":
+            self._kule_koy_t = simdi
+            return self._mahzen_adim(d, simdi)
         if harita != "tower":
             self._kule_koy(harita, simdi, d)
             time.sleep(1.0)
@@ -3729,9 +3803,11 @@ class OtoAtak:
         """Zindan dışındayken: Pazar Köyü'nde (Kadim Kule, Kor Kulesi) ya da Rün Sahili'nde (Yakamoz Mağarası)
         bekçinin yanına yürü, bekleme süresi dolana sırayla gir. Buradakilerin hiçbiri hazır değilken öbür haritadaki
         zindan 30 sn içinde hazır olacaksa (ve buradakilerden en az 1 dk önce) oraya ışınlan."""
-        YER = {"tower": "bazaar", "forge": "bazaar", "cave": "coast", "dragon": "bazaar", "ice": "bazaar"}
-        ad = {"tower": "Kadim Kule", "forge": "Kor Kulesi", "cave": "Yakamoz Mağarası", "dragon": "Ejder Kulesi", "ice": "Buzul Kulesi"}
-        GIR = {"tower": KULE_GIR_JS, "forge": KOR_GIR_JS, "cave": MAGARA_GIR_JS, "dragon": EJDER_GIR_JS, "ice": BUZ_GIR_JS}
+        YER = {"tower": "bazaar", "forge": "bazaar", "cave": "coast", "dragon": "bazaar", "ice": "bazaar", "crypt": "bazaar"}
+        ad = {"tower": "Kadim Kule", "forge": "Kor Kulesi", "cave": "Yakamoz Mağarası", "dragon": "Ejder Kulesi", "ice": "Buzul Kulesi",
+              "crypt": "Kadim Mahzen"}
+        GIR = {"tower": KULE_GIR_JS, "forge": KOR_GIR_JS, "cave": MAGARA_GIR_JS, "dragon": EJDER_GIR_JS, "ice": BUZ_GIR_JS,
+               "crypt": MAHZEN_GIR_JS}
         NPC = {"bazaar": (38 * 64 + 32, 30 * 64 + 32, "Zindan Bekçisi'nin"), "coast": (61 * 64 + 32, 21 * 64 + 32, "Mağara Bekçisi Rüstem'in")}
         NPC_Z = {"dragon": (28 * 64 + 32, 27 * 64 + 32, "Ejderha Tapınak Bekçisi'nin"),
                  "ice": (28 * 64 + 32, 27 * 64 + 32, "Ejderha Tapınak Bekçisi'nin")}
@@ -3739,7 +3815,7 @@ class OtoAtak:
         HARITA_YON = {"bazaar": "Pazar Köyü'ne", "coast": "Rün Sahili'ne"}
         self._magara_slot, self._magara_i = None, None
         secili = [z for z, k in (("tower", "kule_kadim"), ("forge", "kule_kor"), ("cave", "kule_magara"), ("dragon", "kule_ejder"),
-                                 ("ice", "kule_buz")) if self.ayar.get(k, k not in ("kule_ejder", "kule_buz"))]
+                                 ("ice", "kule_buz"), ("crypt", "kule_mahzen")) if self.ayar.get(k, k not in ("kule_ejder", "kule_buz", "kule_mahzen"))]
         if harita != self._koy_harita:
             self._koy_harita, self._kule_koy_t, self._yuru_bas = harita, simdi, 0.0
         if not secili:
@@ -3768,7 +3844,7 @@ class OtoAtak:
             self.arka.istek("Runtime.evaluate", {"expression": "(() => { const S = window.__oaB; if (!S || !S.ws || S.ws.readyState !== 1) return false; "
                                                  "S.ws.send('{\"t\":\"tower\",\"op\":\"info\"}'); S.ws.send('{\"t\":\"forge\",\"op\":\"info\"}'); "
                                                  "S.ws.send('{\"t\":\"cave\",\"op\":\"state\"}'); S.ws.send('{\"t\":\"dragon\",\"op\":\"info\"}'); "
-                                                 "S.ws.send('{\"t\":\"ice\",\"op\":\"info\"}'); return true; })()",
+                                                 "S.ws.send('{\"t\":\"ice\",\"op\":\"info\"}'); S.ws.send('{\"t\":\"crypt\",\"op\":\"info\"}'); return true; })()",
                                                  "returnByValue": True})
         bilgi, simdi_ms = z.get("zindan") or {}, float(z.get("simdi") or time.time() * 1000)
         kalan = {}
@@ -3781,12 +3857,13 @@ class OtoAtak:
         if self._giris_deneme and simdi - self._giris_deneme[1] > 8:
             k0 = self._giris_deneme[0]
             self._giris_deneme = None
-            sure = 900 if k0 in ("dragon", "ice") else 120
+            sure = 900 if k0 in ("dragon", "ice", "crypt") else 120
             self._giris_yasak[k0] = simdi + sure
             ad0 = {"tower": "Kadim Kule", "forge": "Kor Kulesi", "cave": "Yakamoz Mağarası", "dragon": "Ejder Kulesi",
-                   "ice": "Buzul Kulesi"}.get(k0, k0)
-            self.log("%s'ne girilemedi%s. %d dk sonra yeniden denenecek, o zamana kadar diğer zindanlara devam." % (
-                ad0, " (anahtar yok, seviye düşük ya da bekçiden uzak olabilir)" if k0 in ("dragon", "ice") else "", sure // 60))
+                   "ice": "Buzul Kulesi", "crypt": "Kadim Mahzen"}.get(k0, k0)
+            self.log("%s girişi olmadı%s. %d dk sonra yeniden denenecek, o zamana kadar diğer zindanlara devam." % (
+                ad0, " (anahtar yok, seviye düşük ya da bekçiden uzak olabilir)" if k0 in ("dragon", "ice") else
+                " (en az 5. rütbe gerekir)" if k0 == "crypt" else "", sure // 60))
             if k0 == "ice":
                 self._bahce_uyar("Buzul Kulesi'ne girilemedi: Sv.50 ve çantada Ejder Kulesi Anahtarı gerekir. 15 dk sonra yeniden denenecek.")
             if k0 == "dragon":
@@ -4077,6 +4154,243 @@ class OtoAtak:
             return False
         return False
 
+    def _mahzen_adim(self, d, simdi) -> bool:
+        """Kadim Mahzen: dalgalarda False (saldırı akışı); dört sınavı çözer, Kumhan'ın kalkanı ve ışınlarını karşılar."""
+        try:
+            u = self.arka.istek("Runtime.evaluate", {"expression": EJDER_JS, "returnByValue": True})
+            v = json.loads((u.get("result") or {}).get("value") or "{}")
+        except Exception:
+            self._kopuk = True
+            return True
+        k = v.get("mahzen")
+        if not k or not k.get("on") or not k.get("f"):
+            self._kule_durum = "Kadim Mahzen bilgisi bekleniyor"
+            if simdi >= self._kule_iste_t:
+                self._kule_iste_t = simdi + 4
+                self.arka.istek("Runtime.evaluate", {"expression": MAHZEN_ISTE_JS, "returnByValue": True})
+            time.sleep(0.4)
+            return True
+        yas = float(v.get("mahzen_yas") or 0)
+        f, asama, bulmaca = int(k["f"]), str(k.get("stage") or ""), str(k.get("puzzle") or "")
+        kat = mahzen_kat(f)
+        px, py = float(d.get("px") or 0), float(d.get("py") or 0)
+        ad = {"valves": "Kum Vanaları", "scale": "Kral Terazisi", "gaze": "Kralın Bakışı", "shell": "Gezgin Ruh", "king": "Kumhan"}.get(bulmaca, bulmaca)
+        if ("mahzen", f) != self._ejder_son:
+            self._ejder_son, self._ejder_orta = ("mahzen", f), None
+            self._mz = {"hedef": None, "savas": 0.0, "ara": 0.0, "ust": 0.0}
+            self.log("Kadim Mahzen · %d. kat — %s" % (f, ad), rutin=True)
+        on = "%d. kat · %s" % (f, ad)
+        if asama == "done":
+            if f >= 5:
+                if not self._ejder_sayildi:
+                    self._ejder_sayildi = True
+                    self.kule["kumhan"] += 1
+                    self.log("Kumhan yenildi! (bu oturumda %d) Kapıdan çıkılıyor." % self.kule["kumhan"])
+                    self._ejder_cik_t = simdi
+                self._yol_git(*kat["kapi"])
+                self._kule_durum = "Kumhan yenildi · kapıdan çıkılıyor"
+                if simdi - self._ejder_cik_t > 15 and simdi >= self._kule_ayril_t:
+                    self._kule_ayril_t = simdi + 10
+                    self.arka.istek("Runtime.evaluate", {"expression": MAHZEN_CIK_JS, "returnByValue": True})
+            else:
+                self._kule_durum = on + " · kat temiz, alt kata iniliyor"
+            time.sleep(0.4)
+            return True
+        self._ejder_sayildi = False
+        yalniz_boss = bool(self.ayar.get("sadece_boss"))
+        if asama == "boss":
+            return self._mahzen_boss(k, yas, px, py, on)
+        if not (asama == "puzzle" and not k.get("pending") and not k.get("solved")):
+            orta = (f, asama)                              # her dalganın başında bir kez odanın ortasına
+            if self._ejder_orta != orta and not yalniz_boss:
+                if not self._kor_orta_t:
+                    self._kor_orta_t = simdi
+                if math.hypot(kat["cx"] - px, kat["cy"] - py) > 130 and simdi - self._kor_orta_t < 12:
+                    self._yol_git(kat["cx"], kat["cy"])
+                    self._kule_durum = on + " · odanın ortasına gidiliyor"
+                    time.sleep(0.25)
+                    return True
+                self._ejder_orta, self._kor_orta_t = orta, 0.0
+            self._kule_durum = on + " · %s · %s canavar" % (
+                {"w1": "1. dalga", "w2": "2. dalga", "puzzle": "sınav bitti"}.get(asama, asama), k.get("alive", 0))
+            return False
+        if yalniz_boss:
+            self._kule_dur()
+            self._kule_durum = on + " · sınav ana hesapta (yalnızca boss)"
+            time.sleep(0.4)
+            return True
+        return self._mahzen_sinav(k, bulmaca, kat, px, py, simdi, yas, on)
+
+    def _mahzen_vur(self) -> bool:
+        """Yerinden kıpırdamadan menzildeki bir mahzen canavarına vur (hedefi seçer)."""
+        for ad in MAHZEN_CANAVAR:
+            if self._hedef_sec(0, ad, False) == "vur":
+                return True
+        self._ozel_hedef = False
+        return False
+
+    def _mahzen_boss(self, k, yas, px, py, on) -> bool:
+        isin, kalkan = k.get("beam") or None, k.get("shield") or None
+        yalniz_boss = bool(self.ayar.get("sadece_boss"))
+        if isin and float(isin.get("el") or 0) + yas < float(isin.get("tot") or 0) and self.ayar.get("kacis", True):
+            # dönen ışınlar Kumhan'ın dibine (90 piksel) ulaşmıyor: süpürme bitene kadar dibinde dur
+            bx, by = float(isin.get("x") or 0), float(isin.get("y") or 0)
+            self._kule_durum = on + " · ışın süpürmesi: Kumhan'ın dibinde"
+            if math.hypot(bx - px, by - py) > 45:
+                self._kule_git(bx, by)
+                time.sleep(0.1)
+                return True
+            if self._hedef_sec(0, "Kumhan", False) == "vur":
+                return False
+            time.sleep(0.1)
+            return True
+        if kalkan and not yalniz_boss:
+            durum = self._hedef_sec(0, "Ruh Kavanozu", True)
+            self._kule_durum = on + " · kum kalkanı: Ruh Kavanozu kırılıyor (%d kaldı, %d sn)" % (
+                len(kalkan.get("jars") or []), max(0.0, float(kalkan.get("left") or 0) - yas) / 1000)
+            if durum == "uzak":
+                time.sleep(0.15)
+                return True
+            return False
+        self._kule_durum = on + " · boss %%%s · %s canavar%s" % (k.get("boss", "?"), k.get("alive", 0), " · öfkeli" if k.get("rage") else "")
+        return False
+
+    def _mahzen_sinav(self, k, bulmaca, kat, px, py, simdi, yas, on) -> bool:
+        z = self._mz
+        uz = lambda n: math.hypot(n[0] - px, n[1] - py)
+        # terazi ve bakış salonlarında canavar birikince araya kısa savaş koy (en çok 20 sn; sonra en az 15 sn bulmaca)
+        if bulmaca in ("scale", "gaze"):
+            canli = int(k.get("alive") or 0)
+            if z["savas"]:
+                if canli > 1 and simdi - z["savas"] < 20 and not (bulmaca == "gaze" and (k.get("gaze") or {}).get("st") != "shut"):
+                    self._kule_durum = on + " · biriken canavarlar kesiliyor (%d)" % canli
+                    return False
+                if canli <= 1 or simdi - z["savas"] >= 20:
+                    z["savas"], z["ara"] = 0.0, simdi + 15
+                    self.arka.istek("Runtime.evaluate", {"expression": DUR_JS, "returnByValue": True})
+            elif canli >= 3 and simdi >= z["ara"]:
+                z["savas"] = simdi
+        if bulmaca == "valves":
+            vn = k.get("valve") or {}
+            kapali, prog = int(vn.get("shut") or 0), vn.get("prog") or [0] * 4
+            acik = [i for i in range(4) if not kapali >> i & 1]
+            if not acik:
+                return False
+            if z["hedef"] not in acik:
+                z["hedef"] = min(acik, key=lambda i: uz(kat["vana"][i]) - 400 * float(prog[i] or 0))
+            i = z["hedef"]
+            self._kule_durum = on + " · %d. vana kapatılıyor (%d/4, kum %%%d)" % (i + 1, 4 - len(acik), 100 * float(vn.get("sand") or 0))
+            if uz(kat["vana"][i]) > 45:
+                self._yol_git(*kat["vana"][i])
+                time.sleep(0.15)
+                return True
+            self._kule_dur()
+            if self._mahzen_vur():                         # vananın önünde beklerken yanındakine vur
+                return False
+            time.sleep(0.15)
+            return True
+        if bulmaca == "scale":
+            t = k.get("scale") or {}
+            w, konan, hedef = [int(x) for x in t.get("w") or []], int(t.get("on") or 0), int(t.get("target") or 0)
+            if not w:
+                return False
+            anahtar = (tuple(w), hedef, konan)
+            if z.get("durum") != anahtar:                  # taş oturdu (ya da yeni sayı): sıradakini seç
+                z.update(durum=anahtar, hedef=terazi_coz(w, konan, hedef, kat["tas"], px, py), ust=0.0)
+            i = z["hedef"]
+            if i is None:
+                time.sleep(0.2)
+                return True
+            self._kule_durum = on + " · %d. taşa gidiliyor (kefede %s, hedef %d · tur %d/%s)" % (
+                i + 1, t.get("sum", "?"), hedef, int(t.get("round") or 0) + 1, t.get("of", 2))
+            tx, ty = kat["tas"][i]
+            serit = lambda yy: (kat["cx"] + (-3.6 if tx < kat["cx"] else 3.6) * 64, yy)
+            if uz((tx, ty)) < 62:
+                # taşın üstündeyiz ama basılmadı (zaten üstündeydik): inip yeniden bas
+                z["ust"] = z["ust"] or simdi
+                if simdi - z["ust"] > 1.1:
+                    z["in"] = simdi + 1.0
+                    z["ust"] = 0.0
+                if z.get("in", 0) > simdi:
+                    self._kule_git(*serit(ty))
+                elif uz((tx, ty)) > 25:
+                    self._kule_git(tx, ty)
+                time.sleep(0.12)
+                return True
+            if z.get("in", 0) > simdi and uz((tx, ty)) < 110:
+                self._kule_git(*serit(ty))
+                time.sleep(0.1)
+                return True
+            # taşlar kenarlarda: ortadaki şeritten geç, başka taşın üstünden geçme
+            yan = abs(px - kat["cx"]) > 4.3 * 64
+            if yan and (abs(py - ty) > 40 or (px < kat["cx"]) != (tx < kat["cx"])):
+                self._kule_git(kat["cx"] + (-3.6 if px < kat["cx"] else 3.6) * 64, py)
+            elif abs(py - ty) > 30:
+                self._kule_git(*serit(ty))
+            else:
+                self._kule_git(tx, ty)
+            time.sleep(0.12)
+            return True
+        if bulmaca == "gaze":
+            g = k.get("gaze") or {}
+            kalan = float(g.get("left") or 0) - yas
+            st, var = g.get("st"), int(g.get("got") or 0)
+            if st == "look" or (st == "warn" and kalan < 350) or (st not in ("shut", "warn")):
+                self.arka.istek("Runtime.evaluate", {"expression": DUR_JS, "returnByValue": True})
+                self._kule_durum = on + " · kralın gözleri açık: kıpırdamadan bekleniyor"
+                time.sleep(0.1)
+                return True
+            acik = [i for i in range(6) if not var >> i & 1]
+            if not acik:
+                return False
+            if z["hedef"] not in acik:
+                z["hedef"] = min(acik, key=lambda i: uz(kat["goz"][i]))
+            i = z["hedef"]
+            self._kule_durum = on + " · göz taşına koşuluyor (%d/6)" % (6 - len(acik))
+            if uz(kat["goz"][i]) < 40:                     # üstündeyiz ama sayılmadı: ortaya doğru in, yeniden bas
+                z["ust"] = z["ust"] or simdi
+                if simdi - z["ust"] > 1.2:
+                    z["ust"] = 0.0
+                    self._kule_git(kat["cx"], kat["cy"])
+                    time.sleep(0.6)
+                    return True
+            else:
+                z["ust"] = 0.0
+            self._kule_git(*kat["goz"][i])
+            time.sleep(0.1)
+            return True
+        if bulmaca == "shell":
+            r = k.get("shell") or {}
+            i = ruh_yeri(int(r.get("slot") or 0), r.get("swaps"))
+            tx, ty = kat["lahit"][max(0, min(4, i))]
+            if r.get("phase") == "pick":
+                self._kule_durum = on + " · ruh %d. lahitte: taşına basılıyor (%d/%s)" % (i + 1, int(r.get("round") or 0) + 1, r.get("of", 3))
+                if abs(px - tx) > 30 and py < kat["lahit_y"] - 50:
+                    self._kule_git(px, kat["lahit_y"])     # başka taşın üstünden geçmeden önce aşağı in
+                elif abs(px - tx) > 30:
+                    self._kule_git(tx, kat["lahit_y"])
+                elif uz((tx, ty)) < 30:
+                    z["ust"] = z["ust"] or simdi           # üstündeyiz ama basılmadı: inip yeniden bas
+                    if simdi - z["ust"] > 1.0:
+                        z["ust"] = 0.0
+                        self._kule_git(tx, kat["lahit_y"])
+                        time.sleep(0.6)
+                else:
+                    self._kule_git(tx, ty)
+            else:
+                # lahitler durana kadar doğru lahdin önünde, taşların altındaki şeritte bekle (taşın üstünde durulursa basış sayılmıyor)
+                z["ust"] = 0.0
+                self._kule_durum = on + " · ruh izleniyor (tur %d/%s)" % (int(r.get("round") or 0) + 1, r.get("of", 3))
+                if py < kat["lahit_y"] - 50 and abs(px - tx) > 30:
+                    self._kule_git(px, kat["lahit_y"])
+                elif uz((tx, kat["lahit_y"])) > 25:
+                    self._kule_git(tx, kat["lahit_y"])
+                else:
+                    self._kule_dur()
+            time.sleep(0.1)
+            return True
+        return False
+
     def _buz_sinav(self, k, bulmaca, kat, px, py, simdi, on, v) -> bool:
         """Buzul Kulesi bulmacaları. True: bu tur iş yapıldı (saldırma); False: saldırı akışına bırak."""
         cx, cy = kat["cx"], kat["cy"]
@@ -4245,11 +4559,11 @@ class OtoAtak:
         if lh == "icetower":
             lh = "ice"
         lad = L.get("ad") or "lider"
-        if lh in ("tower", "forge", "cave", "dragon", "ice"):
-            if self.ayar.get({"tower": "kule_kadim", "forge": "kule_kor", "cave": "kule_magara", "dragon": "kule_ejder", "ice": "kule_buz"}[lh],
-                             lh not in ("dragon", "ice")) is False:
+        if lh in ("tower", "forge", "cave", "dragon", "ice", "crypt"):
+            if self.ayar.get({"tower": "kule_kadim", "forge": "kule_kor", "cave": "kule_magara", "dragon": "kule_ejder", "ice": "kule_buz",
+                              "crypt": "kule_mahzen"}[lh], lh not in ("dragon", "ice", "crypt")) is False:
                 yer = {"tower": "Kadim Kule'de", "forge": "Kor Kulesi'nde", "cave": "Yakamoz Mağarası'nda", "dragon": "Ejder Kulesi'nde",
-                       "ice": "Buzul Kulesi'nde"}[lh]
+                       "ice": "Buzul Kulesi'nde", "crypt": "Kadim Mahzen'de"}[lh]
                 self._kule_durum = "%s %s; bu zindan bu hesapta kapalı, bekleniyor" % (lad, yer)
                 return True
             hedef_harita = YER[lh]
@@ -4295,7 +4609,7 @@ class OtoAtak:
             self.arka.istek("Runtime.evaluate", {"expression": GIR[lh], "returnByValue": True})
             self.log("Lider takibi: %s içeride (%s), girmeye çalışılıyor." % (lad, ad[lh]), rutin=True)
         yon = {"tower": "Kadim Kule'ye", "forge": "Kor Kulesi'ne", "cave": "Yakamoz Mağarası'na", "dragon": "Ejder Kulesi'ne",
-               "ice": "Buzul Kulesi'ne"}[lh]
+               "ice": "Buzul Kulesi'ne", "crypt": "Kadim Mahzen'e"}[lh]
         self._kule_durum = "lider takibi: %s giriliyor (%s içeride)" % (yon, lad)
         return True
 
@@ -4600,7 +4914,7 @@ class OtoAtak:
             sonuc = v.get("durum")
             if sonuc == "bekle" and not v.get("bilgi") and simdi >= self._kule_iste_t:
                 self._kule_iste_t = simdi + 4                 # kat bilgisi henüz gelmedi: oyundan iste
-                self.arka.istek("Runtime.evaluate", {"expression": {"tower": KULE_ISTE_JS, "forge": KOR_ISTE_JS, "dragon": EJDER_ISTE_JS, "icetower": BUZ_ISTE_JS}.get(v.get("harita"), MAGARA_ISTE_JS),
+                self.arka.istek("Runtime.evaluate", {"expression": {"tower": KULE_ISTE_JS, "forge": KOR_ISTE_JS, "dragon": EJDER_ISTE_JS, "icetower": BUZ_ISTE_JS, "crypt": MAHZEN_ISTE_JS}.get(v.get("harita"), MAGARA_ISTE_JS),
                                                      "returnByValue": True})
             if sonuc == "yok" and v.get("harita") == "cave":
                 # mağarada boss uzakta (ör. ölüp girişte doğduysa): yol boyunca tahta yürü
@@ -4665,16 +4979,18 @@ class OtoAtak:
             kat = kor_kat(int(k.get("slot") or 0), 3)
             istek = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"forge\",\"op\":\"leave\"}'); return true; } return false; })()"
             kapi = kor_yol((float(d.get("px") or 0), float(d.get("py") or 0)), kat["kapi"], [kat["ors"]], kat["dugum"].values())
-        elif harita in ("dragon", "icetower"):
+        elif harita in ("dragon", "icetower", "crypt"):
+            son_kat = 5 if harita == "crypt" else 10
             try:
                 u = self.arka.istek("Runtime.evaluate", {"expression": EJDER_JS, "returnByValue": True})
-                k = (json.loads((u.get("result") or {}).get("value") or "{}").get("ejder" if harita == "dragon" else "buz")) or {}
+                k = (json.loads((u.get("result") or {}).get("value") or "{}").get({"dragon": "ejder", "icetower": "buz"}.get(harita, "mahzen"))) or {}
             except Exception:
                 return False
-            if not (k.get("on") and k.get("stage") == "done" and int(k.get("f") or 0) >= 10):
+            if not (k.get("on") and k.get("stage") == "done" and int(k.get("f") or 0) >= son_kat):
                 self._cik_bas_t = 0.0
                 return False
-            istek, kapi = (EJDER_CIK_JS if harita == "dragon" else BUZ_CIK_JS), ejder_kat(10)["kapi"]
+            istek = {"dragon": EJDER_CIK_JS, "icetower": BUZ_CIK_JS}.get(harita, MAHZEN_CIK_JS)
+            kapi = mahzen_kat(5)["kapi"] if harita == "crypt" else ejder_kat(10)["kapi"]
         elif harita == "cave":
             try:
                 u = self.arka.istek("Runtime.evaluate", {"expression": MAGARA_JS, "returnByValue": True})
@@ -4800,8 +5116,9 @@ class OtoAtak:
                 pass
 
     def kule_ozet(self) -> str:
-        return "Bu oturumda yenilen: Azrail %d · Karademir %d · Deryahan %d · Yalazhan %d · Ayazhan %d" % (
-            self.kule["azrail"], self.kule["karademir"], self.kule["deryahan"], self.kule["yalazhan"], self.kule["ayazhan"])
+        k = self.kule
+        return "Bu oturumda yenilen: Azrail %d · Karademir %d · Deryahan %d · Yalazhan %d · Ayazhan %d · Kumhan %d" % (
+            k["azrail"], k["karademir"], k["deryahan"], k["yalazhan"], k["ayazhan"], k["kumhan"])
 
     def bahce_ozet(self) -> str:
         t = self.bahce["toplanan"]
@@ -5097,7 +5414,7 @@ class OtoAtak:
             u = self.arka.istek("Runtime.evaluate", {"expression": "(() => { const G = window.__oaOyun; "
                                                      "return G && G.layout && G.layout.def ? G.layout.def.id : ''; })()",
                                                      "returnByValue": True})
-            zindanda = str((u.get("result") or {}).get("value") or "") in ("tower", "forge", "cave", "dragon", "icetower")
+            zindanda = str((u.get("result") or {}).get("value") or "") in ("tower", "forge", "cave", "dragon", "icetower", "crypt")
         except Exception:
             zindanda = False
         if zindanda:
@@ -6054,8 +6371,8 @@ class Pencere:
         f_k = ttk.Frame(s4)
         f_k.grid(row=12, column=0, columnspan=3, sticky="w", padx=(28, 0))
         for i, (ad, anahtar) in enumerate((("Kadim Kule", "kule_kadim"), ("Kor Kulesi", "kule_kor"), ("Yakamoz Mağarası", "kule_magara"),
-                                           ("Ejder Kulesi", "kule_ejder"), ("Buzul Kulesi", "kule_buz"))):
-            v_t = tk.BooleanVar(value=bool(a.get(anahtar, anahtar not in ("kule_ejder", "kule_buz"))))
+                                           ("Ejder Kulesi", "kule_ejder"), ("Buzul Kulesi", "kule_buz"), ("Kadim Mahzen", "kule_mahzen"))):
+            v_t = tk.BooleanVar(value=bool(a.get(anahtar, anahtar not in ("kule_ejder", "kule_buz", "kule_mahzen"))))
             ttk.Checkbutton(f_k, text=ad, variable=v_t, command=self.uygula).grid(row=i // 3, column=i % 3, sticky="w", padx=(0, 10))
             self.alanlar.append((a, anahtar, v_t, "onay"))
         v_k = tk.BooleanVar(value=bool(a.get("kule_yeniden", True)))

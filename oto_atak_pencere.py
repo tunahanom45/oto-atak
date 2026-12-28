@@ -22,7 +22,8 @@ MODLAR = [("saldiri", "Saldırı"), ("kule", "Zindanlar"), ("balik", "Balık"), 
 # (takip anahtarı, ad, ayar anahtarı, harita kimliği)
 KULELER = [("tower", "Kadim Kule", "kule_kadim", "tower"), ("forge", "Kor Kulesi", "kule_kor", "forge"),
            ("cave", "Yakamoz", "kule_magara", "cave"), ("dragon", "Ejder Kulesi", "kule_ejder", "dragon"),
-           ("ice", "Buzul Kulesi", "kule_buz", "icetower")]
+           ("ice", "Buzul Kulesi", "kule_buz", "icetower"),
+           ("crypt", "Kadim Mahzen", "kule_mahzen", "crypt")]
 KUCUK_BOY, BUYUK_BOY = (330, 176), (1040, 600)
 _ESLE = str.maketrans("çğıöşüâîûÇĞİIÖŞÜ", "cgiosuaiucgiiosu")
 
@@ -475,7 +476,8 @@ def ac(ana, bot, kalan):
             mod_ekle(S, g, "Zindanları dön", "kule", "Aç, sonra Başlat'a bas. Seçili zindanlara sırayla girer", "kule")
             for (_z, ad, k, _h), acik in zip(KULELER, (
                     "Pazar Köyü, Azrail", "Pazar Köyü, Karademir", "Rün Sahili, Deryahan",
-                    "Pazar Köyü, Yalazhan. Her giriş 1 anahtar", "Pazar Köyü, Ayazhan. Sv. 50, her giriş 1 anahtar")):
+                    "Pazar Köyü, Yalazhan. Her giriş 1 anahtar", "Pazar Köyü, Ayazhan. Sv. 50, her giriş 1 anahtar",
+                    "Pazar Köyü, Kumhan. En az 5. rütbe, anahtar istemez")):
                 a.setdefault(k, False)
                 E(S, g, ad + (" Mağarası" if k == "kule_magara" else ""), "onay", a, k, acik, "kule azrail zindan")
             g = "Zindan ayarları"
@@ -1039,13 +1041,15 @@ def ac(ana, bot, kalan):
             self._grafik(c, x2 + 16, y + 80, en2 - 32, 48)
             y += 152
             c.kart(0, y, w, "Zindanlar", v["sirada"], h=112)
-            g = (w - 28 - 32) / 5
+            n = len(v["zin"])
+            g = (w - 28 - 8 * (n - 1)) / n
+            cu = min(80, g - 16)
             for i, (ad, t, r, x, cer) in enumerate(v["zin"]):
                 xx = 14 + i * (g + 8)
                 c.kutu(xx, y + 38, g, 62, 9, IC, cer, KART)
                 c.yz(xx + g / 2, y + 56, ad, 12, "bold", yon="center", en=g - 8)
                 c.yz(xx + g / 2, y + 73, t, 12, r=r, yon="center", en=g - 8)
-                c.cubuk(xx + g / 2 - 40, y + 87, 80, 4, x, r, CIZ, IC)
+                c.cubuk(xx + g / 2 - cu / 2, y + 87, cu, 4, x, r, CIZ, IC)
                 c.tikla(xx, y + 38, g, 62, lambda: self.git("Zindanlar"))
             y += 122
             en = (w - 10) / 2
@@ -1239,7 +1243,7 @@ def ac(ana, bot, kalan):
             sure = o["sure"] + ((time.monotonic() - o["bas"]) if cal and o["bas"] else 0)
             hiz = o["tp"] * 3600 / sure if sure >= 60 else 0
             har = getattr(self.takip, "harita", "")
-            yer = ana.HARITA_ADI.get(har) or {"dragon": "Ejder Kulesi", "icetower": "Buzul Kulesi", "village": "Köy"}.get(har, "")
+            yer = ana.HARITA_ADI.get(har) or {"dragon": "Ejder Kulesi", "icetower": "Buzul Kulesi", "crypt": "Kadim Mahzen", "village": "Köy"}.get(har, "")
             mod, renk = b.ayar.get("mod"), YES
             if getattr(b, "molada", False) and cal:
                 kl = max(0, int(getattr(b, "mola_kalan", 0)))
