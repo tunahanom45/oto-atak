@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "3.2.3"
+SURUM = "3.3.0"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -135,6 +135,38 @@ K_ROTA, K_BASLA, K_KAPAT = {1: (("F6", 0x75), ("F7", 0x76), ("F9", 0x78)),
 K_TANI = ("F5", 0x74) if KOPYA == 1 else (None, None)
 KOPYA_ARG = [] if KOPYA == 1 else (["--ikinci"] if KOPYA == 2 else ["--kopya=%d" % KOPYA])   # mini harita rotası
 
+# Hızlı sat güzel efsunlu eşyayı satmasın. Oyundaki efsunlar: (kod, ad, birim, 4 kademenin değerleri)
+EFSUNLAR = [
+    ("hp", "Azami Can", "", (300, 600, 1000, 1500)),
+    ("crit", "Kritik Şansı", "%", (2, 4, 7, 10)),
+    ("atk_speed", "Saldırı Hızı", "%", (2, 4, 8, 10)),
+    ("skill_speed", "Büyü Hızı", "%", (3, 7, 10, 15)),
+    ("lifesteal", "Can Çalma", "%", (1, 2, 3, 5)),
+    ("block", "Saldırı Bloklama", "%", (2, 4, 8, 10)),
+    ("pvp_power", "Oyunculara Karşı Güç", "%", (3, 6, 12, 15)),
+    ("pvp_resist", "Oyunculara Karşı Savunma", "%", (3, 6, 12, 15)),
+    ("fire_dmg", "Ateş Saldırısı", "%", (2, 5, 7, 10)),
+    ("ice_dmg", "Buz Saldırısı", "%", (2, 5, 7, 10)),
+    ("frost_power", "Donmuş Çam Gücü", "%", (2, 4, 8, 10)),
+    ("sword_def", "Kılıç Savunması", "%", (2, 5, 9, 12)),
+    ("arrow_def", "Ok Savunması", "%", (2, 5, 9, 12)),
+    ("magic_def", "Büyü Savunması", "%", (2, 5, 9, 12)),
+    ("dagger_def", "Bıçak Savunması", "%", (2, 5, 9, 12)),
+]
+
+
+def efsun_renk(ayar: dict) -> list:
+    """Efsun korumasının geçerli olduğu renkler (beyaz istenmedi: kapalı başlar)."""
+    return [r for r in ("white", "blue", "orange", "crimson") if ayar.get("koru_r_" + r, r != "white")]
+
+
+def efsun_koruma(ayar: dict) -> dict:
+    """Satılmayacak efsunlar: {kod: en düşük kademe (0-3)}. Ayar: "0" kapalı, "4" yalnız en yüksek, "3" son iki kademe."""
+    if not ayar.get("efsun_koru", True):
+        return {}
+    return {k: int(ayar.get("koru_" + k, "4")) - 1 for k, _ad, _b, _d in EFSUNLAR if str(ayar.get("koru_" + k, "4")) in ("3", "4")}
+
+
 VARSAYILAN = {
     "hedef_aktif": True, "hedef_aralik": 4.0, "hedef_tus": "Tab",
     "atak_aktif": True, "atak_aralik": 0.4,
@@ -183,11 +215,40 @@ VARSAYILAN = {
     "kontrolde_one_getir": True,   # bot kontrolü çıkınca oyun penceresini öne getir
     "dirilis_yer": "burada",       # "burada": öldüğün yerde doğ (geri sayımı bekler) · "sehir": köyde/şehirde doğ
     "dur_dk": 0.0,                 # 0 = zamanlayıcı kapalı
-    "savas_mola": False,           # Krallık Savaşı molası: liyakat düşmesin diye savaştan önce oyundan çık, sonra gir
-    "mola_cik": "21:25", "mola_gir": "22:35",     # Türkiye saati
     "hizli_sat": False,            # çantadaki seçili nadirlikteki eşyaları birkaç dakikada bir oyunun "Hızlı sat"ıyla sat
     "hizli_sat_r": ["white", "blue", "orange"],
+    "iksir_al": False, "iksir_al_alt": 3.0, "iksir_al_adet": 200.0,   # kırmızı iksir bitince özle al
+    "boss_zor": True,               # bu hızla süresinde bitmeyecek boss'u 30 sn - 1 dk içinde bırak, yardım gelince dön
+    "boss_bekle": 10.0,             # boss bitince ışınlanmadan önce kaç saniye beklesin
+    "at_kullan": True,              # uzak yola çıkınca ata bin, varmaya yakın in
+    "run_bas": False,               # düşen rün parçalarını hemen takılı rüne bas (parça başına kesin +1 seviye)
+    "savas_mola": False,           # Krallık Savaşı molası: liyakat düşmesin diye savaştan önce oyundan çık, sonra gir
+    "mola_cik": "21:25", "mola_gir": "22:35",     # Türkiye saati
+    "muhur_ver": False,             # her gün Mühür Parçalarını Elçi Aybike'ye ver, Sancak Sandıklarını aç
+    "es_kat": False,          # 2. hesap, 3 ve 4 seviyesine yetişince onlara katılsın
+    "es_gez": False,     # 3. ve 4. hesap hep aynı yuvada gezsin: 3 seçer, 4 peşinden gider
+    "at_al": False,                 # atı yoksa Seyis Arda'nın görevini yap (100 canavar, 100 mücevher)
+    "oto_basla": False,             # kısayolla açılınca karakteri seç, oyuna gir, botu başlat
+    "oto_kar": "",                 # bu botun karakteri: oyundan kendisi öğrenir
+    "gorev_kule": False,            # görev kule katı ya da parşömen isterse Kadim Kule'ye çıkıp Azrail'i kes (uzun sürüyor)
+    "gorev_yap": False,             # köydeki görevleri al, canavarını kes, teslim et
+    "boss_git": False, "boss_kara": False,   # doğan harita bossuna ve Dünya Boss'una kendisi git; Kara Bölge açık PvP
+    "oz_koru": False, "oz_koru_saat": 1.0,    # iksir yedeği bu kadar saatten az yetecekse az iksir isteyen yere geç
+    "cekil": True, "cekil_yuzde": 35.0,   # can bunun altına inince canavarlardan uzaklaş, toparlanınca dön
+    "kure_topla": True,            # yere düşen küreleri al
+    "yer_olc": True, "yer_olc_dk": 5.0,   # canavar türlerini ölçüp en verimlisinde kal
+    "beyaz4_sat": False,           # 4 efsunlu beyazlar da satılsın
     "hizli_sat_dk": 3.0,
+    "efsun_koru": True,            # Hızlı sat: güzel efsunlu eşyayı satma (hangi efsun, hangi kademe: koru_...)
+    **{"koru_" + _e[0]: "4" for _e in EFSUNLAR},
+    "yer_aktif": False,            # seviyeye uygun haritaya ve canavar yuvasına kendisi git (saldırı modu)
+    "yer_ust": "coast",            # Sv. 50 ve üstü: "coast" Rün Sahili · "autumn" Hazan Vadisi
+    "yer_oyuncu": 1,               # yuvada en çok kaç yabancı oyuncu olsun (fazlaysa başka yuva)
+    "yer_fark": 2,                 # canavar en çok kaç seviye üstün olsun
+    "esya_kilitle": False,         # güzel efsunlu eşyayı oyunda kilitle
+    "cikan_kilitle": False,        # üstünden çıkan eşyayı kilitle
+    "esya_kusan": False,           # çantada daha güçlü eşya varsa kendiliğinden kuşan
+    "koru_r_white": False, "koru_r_blue": True, "koru_r_orange": True, "koru_r_crimson": True,   # hangi renklerde
     "toplama_aktif": False,        # etraftaki canavarları sırayla çekip üstüne topla
     "toplama_sayi": 4,             # kaç canavar çekilsin
     "toplama_tus": "1",            # çekmek için basılacak tuş (saldırı ya da uzak beceri)
@@ -220,10 +281,16 @@ def ayar_yukle() -> dict:
             with open(yol, encoding="utf-8") as f:
                 a = json.load(f)
             if yol != AYAR_DOSYA:
+                a["oto_kar"] = ""
                 a["son_kontrol"] = 0.0             # başka karakterin kontrol saati bu karaktere geçmesin
             break
         except (OSError, ValueError):
             pass
+    eski = a.pop("gece_eski", None)                # 3.3.0 denemesinden kalan (kaldırıldı)
+    if isinstance(eski, dict):
+        a.update(eski)
+    for k in ("oto_av", "gece_kas", "gece_saat", "gece_don"):
+        a.pop(k, None)
     v = json.loads(json.dumps(VARSAYILAN))
     for k, d in v.items():
         a.setdefault(k, d)
@@ -874,7 +941,75 @@ BOSS_WS_JS = r"""
 HARITA_ADI = {"arena": "Savaş Arenası", "autumn": "Hazan Vadisi", "bazaar": "Pazar Köyü", "black": "Kara Bölge",
               "cave": "Yakamoz Mağarası", "coast": "Rün Sahili", "forest": "Kuzey Ormanı", "forge": "Kor Kulesi",
               "frozen": "Donmuş Çam Geçidi", "guildwar": "Lonca Savaş Meydanı", "lake": "Şelale Gölü", "tower": "Kadim Kule",
-              "worldboss": "Kadim Sunak"}
+              "worldboss": "Kadim Sunak", "valley": "Zümrüt Vadisi", "exile": "Sürgün Kampı"}
+# Son Savaş (Hain Elçi): oyunun boss listesinde yok; durumu Dördüncü Sancak bilgisinde durur. Oyuncular orada birbirine saldıramaz.
+SK_JS = r"""
+(() => {
+  const kok = document.getElementById('root'), kk = kok && Object.keys(kok).find(x => x.startsWith('__reactContainer$'));
+  const y = kk ? [kok[kk]] : []; let n = 0, sk = null, kanal = null;
+  while (y.length && n < 60000 && !(sk && kanal !== null)) {
+    const f = y.pop(); n++; const p = f.memoizedProps; let h = f.memoizedState;
+    if (p && typeof p === 'object' && p.ticket !== undefined && p.channel !== undefined) kanal = p.channel;
+    for (let i = 0; !sk && h && typeof h === 'object' && 'next' in h && i < 60; i++, h = h.next) { const v = h.memoizedState;
+      if (v && typeof v === 'object' && v.final && v.today && 'total' in v) sk = v; }
+    if (f.sibling) y.push(f.sibling); if (f.child) y.push(f.child);
+  }
+  return JSON.stringify(sk ? {f: sk.final, son: sk.lastFinal || null, kanal} : {});
+})()
+"""
+
+
+def sk_boss(d: dict, simdi: float) -> list:
+    """Hain Elçi'yi boss listesindeki gibi göster. simdi: sunucu saati (ms)."""
+    f = d.get("f") or {}
+    if f.get("phase") not in ("soon", "active") or d.get("kanal") in (f.get("done") or []) or simdi >= float(f.get("until") or 0):
+        return []
+    cik = f["phase"] == "active" and simdi >= float(f["at"])
+    return [{"id": "sk_final", "name": "Hain Elçi", "map": "exile", "x": 2592, "y": 2336, "alive": cik, "hp": 100 if cik else 0,
+             "nextAt": None if cik else f["at"], "level": 60}]
+# Boss yolculuğunda sunucudan gelen ganimet ({"t":"loot"}) ve ölüm ({"t":"dead"}: kesen oyuncu, giden Şan) mesajları; okuyunca silinir.
+OLAY_JS = r"""
+(() => {
+  const S = window.__oaB; if (!S || !S.ws) return '[]';
+  const L = window.__oaOlay || (window.__oaOlay = []), D = window.__oaOlayDin || (window.__oaOlayDin = new WeakSet());
+  if (!D.has(S.ws)) { D.add(S.ws); S.ws.addEventListener('message', ev => { try {
+    let t = ev.data; const K = /^\{\s*"t"\s*:\s*"(loot|dead|chestResult)"/;
+    if (typeof t !== 'string') { if (!(t instanceof ArrayBuffer) || t.byteLength < 12 || new Uint8Array(t, 0, 1)[0] !== 123) return;
+      if (!K.test(new TextDecoder().decode(new Uint8Array(t, 0, Math.min(32, t.byteLength))))) return; t = new TextDecoder().decode(t); }
+    if (!K.test(t)) return;
+    const m = JSON.parse(t);
+    if (m.t === 'chestResult') { const y = [...(m.multi || [m.main]).filter(Boolean).map(x => (x.qty > 1 ? x.qty + '× ' : '') + x.name), ...(m.extras || []).map(x => x.name)];
+      L.push({at: Date.now(), tur: 'sandik', ad: m.title || '', ne: m.rewards || y}); return; }
+    L.push({at: Date.now(), tur: m.t, ad: m.name || '', renk: m.rarity || '', esya: /:(white|blue|orange|crimson)$/.test(m.key || ''), sat: m.sold || 0, kesen: m.killer || '', san: m.san || 0}); if (L.length > 200) L.shift();
+  } catch (e) { } }); }
+  return JSON.stringify(L.splice(0).map(x => Object.assign(x, {once: (Date.now() - x.at) / 1000})));
+})()
+"""
+RENK_ADI = {"white": "Beyaz", "blue": "Mavi", "orange": "Turuncu", "crimson": "Kızıl"}
+
+
+def ganimet_yazi(l: list) -> str:
+    """Aynı eşyaları birleştirip sayar: '3× Kor Mührü, Mavi Kılıç, 2 eşya satıldı'."""
+    say, satilan = {}, 0
+    for x in l:
+        if x.get("sat"):
+            satilan += 1
+            continue
+        ad, n = str(x.get("ad", "")), 1
+        m = re.match(r"(\d+)× (.+)", ad)
+        if m:
+            n, ad = int(m.group(1)), m.group(2)
+        elif x.get("esya") and not ad.startswith(tuple(RENK_ADI.values())):
+            ad = "%s %s" % (RENK_ADI.get(x.get("renk"), ""), ad)
+        if ad:
+            say[ad] = say.get(ad, 0) + n
+    return ", ".join([("%d× %s" % (n, a)) if n > 1 else a for a, n in say.items()] + (["%d eşya satıldı" % satilan] if satilan else []))
+
+
+# Zindan boss'ları: sandıkları (köyde ya da mağarada açılır) aynı boss'un ganimetine yazılır
+ZINDAN_BOSS = {"tower": "Azrail (Kadim Kule)", "forge": "Karademir (Kor Kulesi)", "cave": "Deryahan (Yakamoz Mağarası)",
+               "dragon": "Yalazhan (Ejder Kulesi)", "icetower": "Ayazhan (Buzul Kulesi)", "crypt": "Kumhan (Kadim Mahzen)"}
+ZINDAN_SANDIK = re.compile(r"Azrail|^Kor Sandığı|Deryahan|Ejder|Yalazhan|Buz|Ayazhan|Kumhan|Mahzen|^Sis")
 BOSS_ISTE_JS = "(() => { const S = window.__oaB; if (S && S.ws && S.ws.readyState === 1) { S.ws.send('{\"t\":\"bosses\"}'); return true; } return false; })()"
 
 
@@ -1055,11 +1190,12 @@ HEDEF_TURU_JS = r"""
 })()
 """
 # Hızlı sat (oyundaki Çanta → "Hızlı sat" düğmesinin aynısı: {"t":"sell","items":[id…]}, 80'erli). Çanta, oyun
-# arayüzünün React durumundan okunur (self.bag). Kilitli, artılı, taşlı, evrimli, eşsiz/elit, 4+ efsunlu eşyalar satılmaz.
+# arayüzünün React durumundan okunur (self.bag). Kilitli, artılı, taşlı, evrimli, eşsiz/elit, 4+ efsunlu eşyalar satılmaz
+# (4+ efsunlu beyazlar beyaz4 açıksa satılır).
 HIZLI_SAT_JS = r"""
-((rar) => {
+((rar, koru, renk, beyaz4, dene) => {
   const S = window.__oaB;
-  if (!S || !S.ws || S.ws.readyState !== 1) return JSON.stringify({ok: false, neden: 'baglanti'});
+  if (!dene && (!S || !S.ws || S.ws.readyState !== 1)) return JSON.stringify({ok: false, neden: 'baglanti'});
   let self = null;
   const kok = document.getElementById('root') || document.body;
   const kk = Object.keys(kok).find(x => x.startsWith('__reactContainer$'));
@@ -1078,15 +1214,593 @@ HIZLI_SAT_JS = r"""
     if (f.child) yigin.push(f.child);
   }
   if (!self) return JSON.stringify({ok: false, neden: 'canta'});
-  const sat = self.bag.filter(it => it && rar.includes(it.rarity) && !it.locked && !it.elite && !it.ms && !it.ms2 &&
+  // yalnız silah, zırh, kask, çizme satılır: kolye, küpe, bilezik, kemer ve tanınmayan hiçbir şey satılmaz
+  const aday = self.bag.filter(it => it && /^([wah]_[a-z]+|boots)$/.test(it.tpl || '') && rar.includes(it.rarity) && !it.locked && !it.elite && !it.ms && !it.ms2 &&
       !((it.plus || 0) > 0) && !((it.evo || 0) > 0) &&
-      !(it.stones && Object.values(it.stones).some(x => (x || 0) > 0)) && !((it.ench || []).length >= 4));
+      !(it.stones && Object.values(it.stones).some(x => (x || 0) > 0)) && !((it.ench || []).length >= 4 && !(beyaz4 && it.rarity === 'white')));
+  // güzel efsun: istenen kademeye ulaşmış tek bir efsun yeter. Kademesi okunamayan efsun varsa eşya satılmaz.
+  const dokunma = window.__oaDokunma || {};
+  let giyilen = {};      // bir kez giyilmiş eşya hiç satılmaz
+  try { giyilen = (JSON.parse(localStorage.getItem('oaEsya') || '{}') || {}).giyilen || {}; } catch (e) { }
+  // beyazda: son kademe Azami Can ya da dört efsunu da son kademe olan satılmaz
+  const ustun = it => { const e = it.ench || [], son = x => !(Number.isFinite(x.tier) && x.tier < 3);
+    return it.rarity === 'white' && (e.some(x => x.t === 'hp' && son(x)) || e.length >= 4 && e.every(son)); };
+  const guzel = it => !!dokunma[it.id] || !!giyilen[it.id] || ustun(it) || renk.includes(it.rarity) && (it.ench || []).some(e => e.t in koru && !(Number.isFinite(e.tier) && e.tier < koru[e.t]));
+  const sat = aday.filter(it => !guzel(it)), korunan = aday.length - sat.length;
+  if (dene) return JSON.stringify({ok: true, n: sat.length, korunan, canta: self.bag.length, sat, tut: aday.filter(guzel)});
   const ids = sat.map(it => it.id);
   for (let i = 0; i < ids.length; i += 80)
     S.ws.send(JSON.stringify({t: 'sell', items: ids.slice(i, i + 80), req: 'oa' + Date.now().toString(36) + i}));
-  return JSON.stringify({ok: true, n: ids.length, canta: self.bag.length});
+  return JSON.stringify({ok: true, n: ids.length, korunan, canta: self.bag.length});
+})(%s, %s, %s, %s, %s)
+"""
+# kırmızı iksir bitince oyunun Market'inden (Öz) al. Fiyat her seferinde Market penceresinden okunur.
+# Oyunun kendi komutu: {"t":"essx","op":"potion","n":adet,"rate":tanesinin fiyatı}. Mücevher harcamaz.
+IKSIR_OKU_JS = r"""
+(() => {
+  let self = null;
+  const kok = document.getElementById('root') || document.body;
+  const kk = Object.keys(kok).find(x => x.startsWith('__reactContainer$'));
+  let yigin = kk ? [kok[kk]] : [], n = 0;
+  while (yigin.length && !self && n < 60000) {
+    const f = yigin.pop(); n++;
+    let h = f.memoizedState;
+    for (let i = 0; h && typeof h === 'object' && 'next' in h && i < 60; i++, h = h.next) {
+      const v = h.memoizedState;
+      if (v && typeof v === 'object' && Array.isArray(v.bag) && 'gems' in v && v.equip) { self = v; break; }
+    }
+    if (f.sibling) yigin.push(f.sibling);
+    if (f.child) yigin.push(f.child);
+  }
+  if (!self || !self.materials || !Number.isFinite(self.essence)) return JSON.stringify({ok: false});
+  return JSON.stringify({ok: true, iksir: self.materials.red_potion || 0, oz: self.essence});
+})()
+"""
+IKSIR_MARKET_JS = "(() => { const b = document.querySelector('button.ess-btn'); if (!b || b.classList.contains('on') === %s) return false; b.click(); return true; })()"
+IKSIR_AL_JS = r"""
+((adet) => {
+  const S = window.__oaB;
+  if (!S || !S.ws || S.ws.readyState !== 1) return JSON.stringify({ok: false, neden: 'baglanti'});
+  const k = [...document.querySelectorAll('.essm-card')].find(c => c.querySelector('img[src*="potion_red"]') && /Tanesi\s+[\d.]+\s+Öz/.test(c.textContent));
+  if (!k) return JSON.stringify({ok: false, neden: 'fiyat'});
+  const fiyat = Number(k.textContent.match(/Tanesi\s+([\d.]+)\s+Öz/)[1].replace(/\./g, ''));
+  const n = Math.min(adet[0], Math.floor(adet[1] / fiyat));
+  if (!(fiyat > 0) || !(n >= 1)) return JSON.stringify({ok: false, neden: 'oz', fiyat});
+  S.ws.send(JSON.stringify({t: 'essx', op: 'potion', n, rate: fiyat, req: 'oai' + Date.now().toString(36)}));
+  return JSON.stringify({ok: true, n, fiyat});
 })(%s)
 """
+# güzel efsunluyu kilitle, daha güçlü eşyayı kuşan. Oyunun kendi komutları: {"t":"lock"} ve {"t":"equip"}.
+# Güç, oyunun Güç hesabının aynısı; giyili eşyalarda oyunun gösterdiği sayıyla tutmazsa (oyun güncellenmişse) kuşanmaz.
+# Artılı, taşlı, evrimli, elit, seviyeli ve eşsiz eşyalara (giyili ya da çantada) hiç karışmaz.
+ESYA_BAKIM_JS = r"""
+((a, dene) => {
+  const S = window.__oaB, G = window.__oaOyun;
+  if (!dene && (!S || !S.ws || S.ws.readyState !== 1)) return JSON.stringify({ok: false, neden: 'baglanti'});
+  let self = null;
+  const kok = document.getElementById('root') || document.body;
+  const kk = Object.keys(kok).find(x => x.startsWith('__reactContainer$'));
+  let yigin = kk ? [kok[kk]] : [], n = 0;
+  while (yigin.length && !self && n < 60000) {
+    const f = yigin.pop(); n++;
+    let h = f.memoizedState;
+    for (let i = 0; h && typeof h === 'object' && 'next' in h && i < 60; i++, h = h.next) {
+      const v = h.memoizedState;
+      if (v && typeof v === 'object' && Array.isArray(v.bag) && 'gems' in v && v.equip) { self = v; break; }
+    }
+    if (f.sibling) yigin.push(f.sibling);
+    if (f.child) yigin.push(f.child);
+  }
+  if (!self) return JSON.stringify({ok: false, neden: 'canta'});
+  const yolla = m => { if (!dene) S.ws.send(JSON.stringify(m)); };
+  const D = window.__oaEsya || (window.__oaEsya = {dene: {}});
+  // Sayfa yenilense de unutulmasın: giyilen = üstünde görülmüş eşyalar, kilit = bir kez kilitlenmişler (sen açarsan yeniden kilitlemez)
+  let H = {};
+  try { H = JSON.parse(localStorage.getItem('oaEsya') || '{}') || {}; } catch (e) { }
+  H.giyilen = H.giyilen || {}; H.kilit = H.kilit || {};
+  for (const y in self.equip) if (self.equip[y]) { const id = self.equip[y].id; H.giyilen[id] = 1; }
+  const dokunma = window.__oaDokunma = {};
+  const sonuc = {ok: true, takilan: [], kilit: [], cikan: []};
+  if (a.cikan) for (const it of self.bag) {
+    if (!it || !H.giyilen[it.id] || it.locked || H.kilit[it.id]) continue;
+    H.kilit[it.id] = 1;
+    yolla({t: 'lock', item: it.id, on: true});
+    sonuc.cikan.push({tpl: it.tpl, rarity: it.rarity});
+  }
+  if (a.kusan && G && G.cls && self.combat && Array.isArray(self.combat.powerParts)) {
+    const SINIF = {w: ['weapon', 12], a: ['armor', 10], h: ['helmet', 6]};
+    const GENEL = {boots: 5, necklace: 5, earring: 4, bracelet: 4};
+    const NADIR = {white: [1, 1, 1], blue: [7, 1.5, 1.8], orange: [20, 2.6, 3.1], crimson: [30, 3.9, 5.4]};
+    const ETIKET = {weapon: 'Silah', armor: 'Zırh', helmet: 'Kask', boots: 'Ayakkabı', necklace: 'Kolye', earring: 'Küpe', bracelet: 'Bilezik'};
+    const PUAN = {crit: 14, atk_speed: 12, skill_speed: 7, lifesteal: 12, block: 12, pvp_power: 9, pvp_resist: 9, forest_power: 6,
+      frost_power: 6, fire_dmg: 6, ice_dmg: 6, sword_def: 6, arrow_def: 6, magic_def: 6, dagger_def: 6, hp: 0.15};
+    const sablon = t => { const m = /^([wah])_([a-z]+)$/.exec(t || '');
+      return m ? {yer: SINIF[m[1]][0], taban: SINIF[m[1]][1], cls: m[2]} : GENEL[t] ? {yer: t, taban: GENEL[t], cls: ''} : null; };
+    const sade = it => !(it.plus > 0) && !it.elite && !(it.evo > 0) && !(it.ilv > 0) && !it.ms && !it.ms2 && !!NADIR[it.rarity] &&
+      !(it.stones && Object.values(it.stones).some(x => (x || 0) > 0)) && (it.ench || []).every(e => e.t in PUAN);
+    const guc = (it, s) => {
+      const g = Math.round(s.taban * NADIR[it.rarity][s.yer === 'weapon' ? 2 : 1]);
+      let p = s.yer === 'weapon' ? g * 3 : s.yer === 'armor' || s.yer === 'helmet' || s.yer === 'boots' ? g * 2.5 : Math.round(g * 0.4) * 2.5 + g * 0.9;
+      for (const e of (it.ench || [])) p += e.v * PUAN[e.t];
+      return p;
+    };
+    // Canavara karşı değer: oyunun kendi hasar hesabı. vuruş gücü × dayanma. Canavarlar yalnız kılıç/büyü hasarı vurur;
+    // ok-bıçak savunması ve oyunculara karşı efsunlar bu yüzden sayılmaz.
+    // Harita, bulunduğu yer değil seviyesinin av haritası: görev ya da boss için başka haritaya gidince eşya değiştirmesin.
+    const BURA = G.layout && G.layout.def ? G.layout.def.id : '';
+    const C = self.combat, HAR = self.level >= 50 ? (BURA === 'autumn' ? 'autumn' : 'coast') : self.level >= 20 ? 'frozen' : self.level >= 10 ? 'forest' : 'bazaar';
+    const CAN = {bazaar: [22, 2, 0], forest: [60, 4, 0.25], frozen: [150, 15, 0.3], coast: [430, 45, 0.1], autumn: [430, 45, 0.2]};     // canavar: saldırı, zırh, büyücü payı
+    const [M, ZIRH, BUYU] = CAN[HAR];
+    const DEFK = {guardian: 1.3, priest: 1.45}[G.cls] || 1;
+    const pve = (yer, it) => {
+      const eski = self.equip[yer], son = (l, t) => l.reduce((x, i) => x + ((i && i.ench) || []).reduce((y, e) => y + (e.t === t ? e.v : 0), 0), 0);
+      const oteki = Object.keys(self.equip).filter(y => y !== yer).map(y => self.equip[y]), hep = oteki.concat([it]);
+      const fark = t => son([it], t) - son([eski], t), top = t => son(hep, t);
+      const temel = i => { const s = i && sablon(i.tpl); if (!s) return [0, 0, 0];
+        const g = Math.round(s.taban * NADIR[i.rarity][s.yer === 'weapon' ? 2 : 1]);
+        return s.yer === 'weapon' ? [g, 0, 0] : GENEL[i.tpl] && i.tpl !== 'boots' ? [0, Math.round(g * 0.4), g * 6] : [0, g, 0]; };
+      const a1 = temel(it), a0 = temel(eski), n = x => Number(x) || 0;
+      const atk = Math.max(1, n(C.atk) + a1[0] - a0[0]), def = Math.max(0, n(C.def) + (a1[1] - a0[1]) * DEFK);
+      const hp = Math.max(1, n(C.maxHp) + a1[2] - a0[2] + fark('hp')), yuz = x => Math.min(100, Math.max(0, x)) / 100;
+      const guc = HAR === 'frozen' ? top('frost_power') : HAR === 'forest' ? top('forest_power') : 0;
+      const ates = Math.min(30, top('fire_dmg')) / 100, buz = Math.min(30, top('ice_dmg')) / 100, soguk = HAR === 'frozen';
+      const vurus = Math.max(1, atk * 1.3 * (1 + guc / 100) - ZIRH * 0.55) * (1 + yuz(n(C.crit) + fark('crit')) * n(C.critDmg) / 100) *
+        (1 + ates * (soguk ? 1.2 : 0.8) + (1 - ates) * buz * (soguk ? 0.25 : 0.5));
+      const hiz = 0.5 * (1 + (n(C.atkSpeed) + fark('atk_speed')) / 100) + 0.5 / (1 - Math.min(0.4, (n(C.skillSpeed) + fark('skill_speed')) / 100));
+      const ham = Math.max(1, M - def * 0.55), kes = t => 1 - Math.min(60, top(t)) / 100;
+      const gelen = Math.max(0.5, ham * ((1 - BUYU) * kes('sword_def') + BUYU * kes('magic_def')) * (1 - Math.min(0.9, yuz(n(C.block) + fark('block')))));
+      const calma = Math.min(0.3, vurus * yuz(n(C.lifesteal) + fark('lifesteal')) / (gelen * 5));     // aynı anda birkaç canavar vurur
+      return vurus * hiz * hp / gelen * (1 + calma);
+    };
+    let tutuyor = true;
+    for (const yer in ETIKET) {
+      const it = self.equip[yer], s = it && sablon(it.tpl);
+      if (!it || !s || !sade(it)) continue;
+      const p = self.combat.powerParts.find(x => x[0] === ETIKET[yer]);
+      if (!p || Math.abs(p[1] - guc(it, s)) > 1.5) { tutuyor = false; sonuc.fark = [yer, p ? p[1] : null, guc(it, s)]; }
+    }
+    if (!tutuyor) sonuc.neden = 'formul';
+    else for (const yer in ETIKET) {
+      const eski = self.equip[yer];
+      if (eski && (!sablon(eski.tpl) || !sade(eski))) continue;
+      const simdi = pve(yer, eski), esik = simdi * 1.005;      // yarım puanın altı fark sayılmaz
+      // silah: asıl saldırısı düşük olan, ancak efsunlarıyla belirgin (yüzde 5) öndeyse; asıl saldırısı yüksek olan başa baş ise de takılır
+      const sal = i => i ? Math.round(12 * NADIR[i.rarity][2]) : 0;
+      const pay = it => yer !== 'weapon' || !eski || sal(it) === sal(eski) ? 1 : sal(it) < sal(eski) ? 0.955 : 1.03;
+      let iyi = null, iyiP = esik, ileri = null, ileriP = esik;
+      for (const it of self.bag) {
+        const s = it && sablon(it.tpl);
+        if (!s || s.yer !== yer || (s.cls && s.cls !== G.cls) || !sade(it)) continue;
+        const p = pve(yer, it) * pay(it) * (H.giyilen[it.id] && pay(it) <= 1 ? 0.99 : 1);     // kim çıkarmış olursa olsun iyiyse tak; yüzde 1 pay: iki eşya arasında gidip gelmesin
+        if (p <= esik) continue;
+        if (self.level < NADIR[it.rarity][0]) { if (p > ileriP) { ileri = it; ileriP = p; } continue; }
+        if (p > iyiP) { if ((D.dene[it.id + '/' + self.level] || 0) < 5) { iyi = it; iyiP = p; } else dokunma[it.id] = 1; }
+      }
+      if (ileri) dokunma[ileri.id] = 1;       // seviyesi gelince takılacak en iyisi: satma
+      if (!iyi) continue;
+      if (!dene) D.dene[iyi.id + '/' + self.level] = (D.dene[iyi.id + '/' + self.level] || 0) + 1;     // oyun geri çevirirse 5 kez dene
+      dokunma[iyi.id] = 1;
+      yolla({t: 'equip', item: iyi.id});
+      if (eski) (H.bot = H.bot || {})[eski.id] = 1;            // bunu bot çıkardı: yine en iyisi olursa geri takabilir
+      if (H.bot) delete H.bot[iyi.id];
+      if (eski && a.cikan && !eski.locked) { H.kilit[eski.id] = 1; yolla({t: 'lock', item: eski.id, on: true}); }
+      sonuc.takilan.push({tpl: iyi.tpl, rarity: iyi.rarity, eski: 100, yeni: Math.round(100 * iyiP / simdi)});
+    }
+  }
+  if (a.kilit) for (const it of self.bag) {
+    if (sonuc.kilit.length >= 10) break;
+    const taki = !!it && !/^([wah]_[a-z]+|boots)$/.test(it.tpl || '');      // kolye, küpe, bilezik, kemer: rengine ve efsununa bakmadan kilitle
+    if (!it || it.locked || H.kilit[it.id] || !taki && (a.pazar || !a.renk.includes(it.rarity))) continue;
+    const e = taki ? it.ench || [] : (it.ench || []).filter(e => e.t in a.koru && Number.isFinite(e.tier) && e.tier >= a.koru[e.t]);
+    if (!e.length && !taki) continue;
+    H.kilit[it.id] = 1;
+    yolla({t: 'lock', item: it.id, on: true});
+    sonuc.kilit.push({tpl: it.tpl, rarity: it.rarity, ench: e.map(x => [x.t, x.v])});
+  }
+  if (!dene) {
+    for (const k of ['giyilen', 'kilit']) { const l = Object.keys(H[k]); for (const id of l.slice(0, Math.max(0, l.length - 500))) delete H[k][id]; }
+    try { localStorage.setItem('oaEsya', JSON.stringify(H)); } catch (e) { }
+  }
+  return JSON.stringify(sonuc);
+})(%s, %s)
+"""
+ESYA_RENK = {"white": "Beyaz", "blue": "Mavi", "orange": "Turuncu", "crimson": "Kızıl", "unique": "Eşsiz", "infinite": "Sonsuz", "purple": "Mor Kök", "emerald": "Zümrüt"}
+ESYA_AD = {"w_guardian": "Kılıç", "w_hunter": "Yay", "w_arcanist": "Asa", "w_ninja": "Çift Hançer", "w_priest": "Topuz",
+           "a_guardian": "Plaka Zırh", "a_hunter": "Deri Yelek", "a_arcanist": "Cübbe", "a_ninja": "Gölge Zırhı", "a_priest": "Kutsal Zırh",
+           "h_guardian": "Miğfer", "h_hunter": "Başlık", "h_arcanist": "Taç", "h_ninja": "Peçe", "h_priest": "Kutsal Miğfer",
+           "boots": "Çizme", "necklace": "Kolye", "earring": "Küpe", "bracelet": "Bilezik", "belt": "Kemer"}
+
+
+def esya_adi(e: dict) -> str:
+    return "%s %s" % (ESYA_RENK.get(e.get("rarity"), e.get("rarity")), ESYA_AD.get(e.get("tpl"), e.get("tpl")))
+
+
+def esya_bakim_ayar(ayar: dict) -> str:
+    return json.dumps({"kusan": bool(ayar.get("esya_kusan", False)), "kilit": bool(ayar.get("esya_kilitle", False)),
+                       "cikan": bool(ayar.get("cikan_kilitle", False)), "pazar": False,
+                       "koru": efsun_koruma(ayar), "renk": efsun_renk(ayar)})
+
+
+# Can kritikken uzaklaş: 16 yönden, önü açık olup canavarlardan en uzakta kalanı seç. Zindanda ve kulede karışmaz.
+CEKIL_JS = r"""
+(() => {
+  const G = window.__oaOyun; if (!G || !G.ents || !G.layout || !G.layout.def || G.stopped) return JSON.stringify({n: 0});
+  const L = G.layout, w = L.w | 0, h = L.h | 0, K = 64, cv = [];
+  for (const e of G.ents.values()) if (e.kind === 2 && e.hp > 0 && Math.hypot(e.x - G.px, e.y - G.py) < 1000) cv.push(e);
+  const n = cv.filter(e => Math.hypot(e.x - G.px, e.y - G.py) < 350).length;
+  const S = window.__oaSinir, U = (x, y) => Math.hypot(x - S.x, y - S.y), dis = (x, y) => S && Date.now() - S.t < 10000 && U(x, y) > S.r && U(x, y) > U(G.px, G.py) - 1;
+  const bos = (x, y) => { const a = Math.floor(x / K), b = Math.floor(y / K); return a >= 1 && b >= 1 && a < w - 1 && b < h - 1 && !(L.blocked && L.blocked[b * w + a]) && !dis(x, y); };
+  let en = null;
+  for (let i = 0; i < 16; i++) {
+    const c = Math.cos(i * Math.PI / 8), s = Math.sin(i * Math.PI / 8);
+    let u = 0; while (u < 420 && bos(G.px + c * (u + 30), G.py + s * (u + 30))) u += 30;
+    if (u < 120) continue;
+    const x = G.px + c * u, y = G.py + s * u;
+    const uz = (a, b) => cv.reduce((m, e) => Math.min(m, Math.hypot(e.x - a, e.y - b)), 1000);
+    const p = uz(x, y) + 0.5 * uz(G.px + c * u / 2, G.py + s * u / 2) + u * 0.2;
+    if (!en || p > en.p) en = {p, x, y};
+  }
+  return JSON.stringify({n, harita: L.def.id, x: en && en.x, y: en && en.y});
+})()
+"""
+# İbreli çubuk: başlangıç anı ve yeşil aralık oyunun kendi bilgisinden (çubuk 1 sn sürer; z0-z1 yeşil). Ekrandan aranmaz.
+IBRE_ZAMAN_JS = r"""
+(() => {
+  const e = document.querySelector('.qte'), k = e && Object.keys(e).find(x => x.startsWith('__reactFiber$'));
+  let f = k ? e[k] : null;
+  for (let i = 0; f && i < 6; i++, f = f.return) {
+    let h = f.memoizedState;
+    for (let j = 0; h && typeof h === 'object' && 'next' in h && j < 12; j++, h = h.next) {
+      const v = h.memoizedState;
+      if (v && typeof v === 'object' && 'z0' in v && 'start' in v) return (v.z0 + v.z1) / 2 - (performance.now() - v.start) / 1000;
+    }
+  }
+  return null;
+})()
+"""
+# Yere düşen küreler (güç, hız, saldırı hızı, fırtına, şifa). Üstüne yürüyünce alınır, 15 sn durur; yalnız kendimizinkiler.
+KURE_JS = r"""
+(() => {
+  const G = window.__oaOyun; if (!G || !G.ents || G.stopped) return JSON.stringify([]);
+  const l = [];
+  for (const [id, e] of G.ents) if (e.kind === 3 && String(e.icon).startsWith('orb_') && e.owner === G.charId)
+    l.push({id, tur: String(e.icon).slice(4), x: e.x, y: e.y, uz: Math.hypot(e.x - G.px, e.y - G.py)});
+  return JSON.stringify(l.sort((a, b) => a.uz - b.uz));
+})()
+"""
+KURE_ADI = {"power": "Güç", "speed": "Hız", "storm": "Fırtına", "heal": "Şifa", "haste": "Saldırı hızı"}
+# seviyeye uygun haritaya git, uygun canavar yuvasına yürü. Yuvalar oyunun kendi harita bilgisinden
+# (layout.zones: yer, yarıçap, canavar seviyesi, sayı). Kara Bölge açık PvP olduğu için hiç seçilmez.
+YER_JS = r"""
+(() => {
+  const G = window.__oaOyun; if (!G || !G.layout || !G.layout.def || G.stopped) return JSON.stringify({ok: false});
+  let B = window.__oaYerB;                              // seviye ve grup: 5 sn'de bir arayüzden okunur
+  if (!B || performance.now() - B.at > 5000) {
+    let sv = 0, muc = 0, il = 0, oto = false, grup = [], n = 0;
+    const kok = document.getElementById('root') || document.body;
+    const kk = Object.keys(kok).find(x => x.startsWith('__reactContainer$'));
+    const yigin = kk ? [kok[kk]] : [];
+    while (yigin.length && n < 60000) {
+      const f = yigin.pop(); n++;
+      let h = f.memoizedState;
+      for (let i = 0; h && typeof h === 'object' && 'next' in h && i < 60; i++, h = h.next) {
+        const v = h.memoizedState;
+        if (!v || typeof v !== 'object') continue;
+        if (!sv && Array.isArray(v.bag) && 'gems' in v && v.equip) { sv = v.level; muc = v.gems; oto = !!v.autoOn; il = v.level + (v.xpNext > 0 ? Math.min(0.999, v.xp / v.xpNext) : 0); }
+        if (Array.isArray(v.members) && 'leader' in v && v.members.every(m => m && 'eid' in m)) grup = v.members.map(m => m.name);
+      }
+      if (f.sibling) yigin.push(f.sibling);
+      if (f.child) yigin.push(f.child);
+    }
+    if (!sv) return JSON.stringify({ok: false});
+    B = window.__oaYerB = {at: performance.now(), sv, grup, muc, il, oto};
+  }
+  let yakin = 0; const oyuncu = [];
+  if (G.ents) for (const [id, e] of G.ents) {
+    if (e.kind === 2 && e.hp > 0 && Math.hypot(e.x - G.px, e.y - G.py) < 900) yakin++;
+    if (e.kind === 1 && id !== G.selfId && e.hp > 0 && !B.grup.includes(e.name)) oyuncu.push([e.x, e.y]);
+  }
+  return JSON.stringify({ok: true, harita: G.layout.def.id, sv: B.sv, muc: B.muc || 0, px: G.px, py: G.py, yakin, oyuncu, grup: B.grup.length, grup_ad: B.grup, il: B.il, oto: B.oto,
+    yuva: (G.layout.zones || []).map(z => ({ad: z.name, x: z.x, y: z.y, r: z.r, sv: (z.level[0] + z.level[1]) / 2, n: z.count, mon: z.monster}))});
+})()
+"""
+YER_HARITA = ("bazaar", "forest", "frozen", "coast", "autumn", "lake", "black", "meadow", "jade")     # buralardan ayrılabilir (zindanlardan değil)
+
+
+# Kendisi boss'a git: açık haritalardaki bossların giriş seviyeleri (zindan bossları ve Boss Saldırısı bunun dışında)
+RAPOR_DOSYA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_rapor_%d.json" % KOPYA)
+BOSS_HARITA_SV = {"bazaar": 1, "forest": 10, "frozen": 20, "worldboss": 30, "black": 40, "coast": 50, "valley": 50, "exile": 40}
+
+
+def boss_sec(liste: list, simdi: float, sv: int, harita: str, px: float, py: float, muc: float, yasak=(), kara: bool = False) -> dict:
+    """Gidilecek boss: canlı ya da yola çıkma vakti gelmiş. simdi: sunucu saati (ms). Yoksa {}."""
+    aday = []
+    for b in liste or []:
+        h = b.get("map")
+        if b.get("off") or b.get("id") in yasak or sv < BOSS_HARITA_SV.get(h, 999) or (h == "black" and not kara):
+            continue
+        ayni = h == harita
+        if not ayni and muc < 60:                        # gidiş dönüş ışınlanması; dönecek mücevher kalmazsa orada kalır
+            continue
+        if b.get("alive"):
+            if not ayni and (b.get("hp") or 0) < 15:     # varana kadar biter
+                continue
+            kalan = 0.0
+        elif b.get("nextAt") and h != "worldboss":       # Kadim Sunak'a yalnız boss doğunca girilir
+            kalan = (b["nextAt"] - simdi) / 1000
+            if not -60 < kalan <= 13 + int(b["nextAt"] / 1000) % 3:      # 10-15 sn kala yola çık: erken gidip bekleme
+                continue
+        else:
+            continue
+        aday.append(((not b.get("alive"), not ayni, -(b.get("level") or 0)), b))
+    return min(aday, key=lambda x: x[0])[1] if aday else {}
+
+
+def boss_hiz(olcu: list, sure: float = 120.0) -> float:
+    """Boss'un canı saniyede yüzde kaç iniyor. olcu: [(saniye, can)]; yeterli ölçüm yoksa None."""
+    if not olcu or olcu[-1][0] - olcu[0][0] < sure * 0.95:
+        return None
+    son = olcu[-1]
+    ilk = next(x for x in reversed(olcu) if son[0] - x[0] >= sure * 0.95)
+    return max(0.0, (ilk[1] - son[1]) / (son[0] - ilk[0]))
+
+
+def boss_birak(olcu: list, sure: float) -> float:
+    """Boss kalan sürede (sn) bitmeyecekse şu anki can azalma hızı, yoksa None. Can azalması herkesin vuruşunu içerir.
+    30. saniyede ancak açık ara yetişmiyorsa bırakır; arada kalan durumu 1. dakikada kesinleştirir."""
+    for pencere, pay in ((60.0, 1.2), (30.0, 2.0)):
+        hiz = boss_hiz(olcu, pencere)
+        if hiz is not None:
+            return hiz if olcu[-1][1] > hiz * pay * sure else None
+    return None
+
+
+def boss_zor_mu(z: dict, b: dict, simdi: float) -> bool:
+    """Bırakılan boss'a dönmek hâlâ erken mi: kendi hızımız + şu an oradakilerin hızı 10 dakikada bitirmeye yetmiyorsa evet."""
+    can = float(b.get("hp") or 0)
+    z["olcu"] = [x for x in z["olcu"] if simdi - x[0] < 150] + [(simdi, can)]
+    return can > 600 * (z["hiz"] + (boss_hiz(z["olcu"]) or 0.0))
+
+
+# Boss doğduğu yerden bu kadar (piksel) uzaklaşırsa geri döner ve canı tam dolar: kaçarken %85'inin dışına çıkma
+BOSS_IP = {"fox_king": 560, "forest_boss": 600, "frozen_boss": 640, "black_stone": 400, "coast_boss": 660, "em_boss": 1100, "world_boss": 1500, "sk_final": 1100}
+SINIR_JS = "window.__oaSinir = {x: %.1f, y: %.1f, r: %.1f, t: Date.now()}"
+
+
+# Harita bossunu hedef al; menzil dışındaysa ona yürü. %s: boss adı (JSON)
+BOSS_VUR_JS = r"""
+(() => {
+  const G = window.__oaOyun, ad = %s; if (!G || !G.ents) return '{}';
+  let en = null;
+  for (const e of G.ents.values()) if (e.kind === 2 && e.hp > 0 && e.name === ad && (!en || (e.maxHp || 0) > (en.maxHp || 0))) en = e;
+  if (!en) return JSON.stringify({ok: true, gor: false});
+  const c = {ok: true, gor: true, x: en.x, y: en.y, uz: Math.hypot(en.x - G.px, en.y - G.py), can: en.maxHp ? Math.round(10000 * en.hp / en.maxHp) / 100 : null};
+  if (c.uz > 700) return JSON.stringify(Object.assign(c, {durum: 'uzak'}));
+  if (G.targetId !== en.id) { try { G.setTarget(en.id); } catch (e) { G.targetId = en.id; } }
+  let menzil = 400, uz = c.uz;
+  try { menzil = G.pressReach().reach; } catch (e) { }
+  try { uz = G.reachDist(en); } catch (e) { }
+  if (uz > menzil - 20) { G.moveTarget = {x: en.x, y: en.y}; G.autoAttack = false; return JSON.stringify(Object.assign(c, {durum: 'yaklas'})); }
+  G.moveTarget = null;
+  return JSON.stringify(Object.assign(c, {durum: 'vur'}));
+})()
+"""
+
+
+# Görevler: sunucunun görev listesi oyunun belleğinde durur (dışarı açık değil); yalnızca okunur.
+GOREV_TANIM_JS = """function(...a) {
+  const L = []; let Z = null;                            // iki liste var: oyunun varsayılanı ve sunucudan gelen
+  for (const v of a) try { if (Array.isArray(v.quests) && v.crafts && v.statQuests) L.push(v); if (v.bazaar && v.forest && v.bazaar.npcs) Z = v; } catch (e) { }
+  if (!L.length || !Z) return '{}';
+  const cev = F => {
+    const s = F.statQuests, q = F.quests.map(x => ({id: x.id, ad: x.name, sv: x.minLevel, on: x.prereq || null, tek: x.repeat, off: !!x.off, ver: x.giver, al: x.turnin, h: x.objs, sec: !!(x.stat && x.stat.pick)}));
+    let o = null;
+    for (const x of s.tiers || []) { q.push({id: x.id, ad: x.name, sv: x.lv, on: s.chain ? o : null, tek: 'none', off: !!x.off || !s.enabled || !!s.testMode, ver: s.npc, al: s.npc, h: x.objs, sec: !!s.pick}); if (!x.off) o = x.id; }
+    return q; };
+  return JSON.stringify({liste: L.map(cev), yer: Object.fromEntries(Object.entries(Z).flatMap(([k, v]) => (v.npcs || []).map(n => [n.id, k])).reverse()),
+    mon: Object.fromEntries(Object.entries(Z).map(([k, v]) => [k, (v.spawns || []).map(x => x.monster)]))});
+}"""
+GOREV_JS = r"""
+(() => {
+  const G = window.__oaOyun; if (!G || !G.layout || !G.layout.def) return '{}';
+  const kok = document.getElementById('root') || document.body, kk = Object.keys(kok).find(x => x.startsWith('__reactContainer$'));
+  const yigin = kk ? [kok[kk]] : []; let n = 0, s = null;
+  while (yigin.length && !s && n < 60000) {
+    const f = yigin.pop(); n++; let h = f.memoizedState;
+    for (let i = 0; h && typeof h === 'object' && 'next' in h && i < 60; i++, h = h.next) { const v = h.memoizedState; if (v && typeof v === 'object' && Array.isArray(v.bag) && 'gems' in v && v.equip) { s = v; break; } }
+    if (f.sibling) yigin.push(f.sibling); if (f.child) yigin.push(f.child);
+  }
+  if (!s) return '{}';
+  const q = s.quests || {}; const g = new Date(Date.now() + 108e5).toISOString().slice(0, 10);
+  return JSON.stringify({ok: true, harita: G.layout.def.id, px: G.px, py: G.py, sv: s.level, muc: s.gems, il: s.level + (s.xpNext > 0 ? Math.min(0.999, s.xp / s.xpNext) : 0), oto: !!s.autoOn, mat: s.materials || {}, a: q.a || {}, d: q.d || {}, gun: g, at: s.mount || {}, kd: (s.kd && s.kd.k) || 0,
+    npc: Object.fromEntries((G.layout.npcs || []).map(x => [x.id, [x.x, x.y]]))});
+})()
+"""
+RUN_JS = r"""
+(() => {
+  const kok = document.getElementById('root') || document.body, kk = Object.keys(kok).find(x => x.startsWith('__reactContainer$'));
+  const y = kk ? [kok[kk]] : []; let n = 0, s = null;
+  while (y.length && !s && n < 60000) {
+    const f = y.pop(); n++; let h = f.memoizedState;
+    for (let i = 0; h && typeof h === 'object' && 'next' in h && i < 60; i++, h = h.next) { const v = h.memoizedState; if (v && typeof v === 'object' && Array.isArray(v.bag) && 'gems' in v && v.equip) { s = v; break; } }
+    if (f.sibling) y.push(f.sibling); if (f.child) y.push(f.child);
+  }
+  if (!s) return '{}';
+  return JSON.stringify({ok: true, sv: s.level, eq: (s.runes && s.runes.eq) || {}, mat: Object.fromEntries(Object.entries(s.materials || {}).filter(([k, v]) => k.startsWith('rune_') && v > 0))});
+})()
+"""
+RUN_ADI = {"kudret": ("Kızıl Kudret", "saldırı"), "siper": ("Safir Siper", "savunma"), "yasam": ("Zümrüt Yaşam", "azami can")}
+
+
+def run_isleri(d: dict) -> list:
+    """Yapılacak rün işleri: parça bas, çantadaki rünü takılı olana kat. 50. seviyeden önce panel kapalı."""
+    if not d.get("ok") or d.get("sv", 0) < 50:
+        return []
+    m, c = d["mat"], []
+    for k in RUN_ADI:
+        if m.get("rune_frag_" + k):
+            c.append({"t": "rune", "op": "press", "k": k})
+        elif d["eq"].get(k):
+            r = next((x for x in m if re.fullmatch("rune_%s_\\d+" % k, x)), None)
+            if r:
+                c.append({"t": "rune", "op": "feed", "key": r})
+    return c
+
+
+AZRAIL_MALZEME = {"evo_scroll", "master_scroll"}            # Azrail Sandığı'ndan çıkan görev malzemeleri
+GOREV_HARITA = ("bazaar", "forest", "frozen", "coast")      # görev için canavar kesilecek haritalar
+
+
+def gorev_liste(listeler: list, s: dict) -> list:
+    """Sunucunun listesi: karakterin aldığı / bitirdiği görevleri tanıyan. Hiçbiri tanımıyorsa oyunun varsayılanı olmayan."""
+    bilinen = set(s["a"]) | set(s["d"])
+    # sınav görevleri (sq_) iki listede de olabilir: önce köy görevlerine bak
+    return max(listeler, key=lambda l: (len({q["id"] for q in l if not q["id"].startswith("sq_")} & bilinen), all(q["id"] != "q_fox" for q in l)))
+
+
+def at_gorevi(s: dict, yasak=()) -> tuple:
+    """Atı olmayan için Seyis Arda: ('al'/'teslim', görev, npc) ya da (). Arada canavarlar kasarken sayılır."""
+    m = s.get("at")
+    if not isinstance(m, dict) or m.get("owned") or "seyis_at" in yasak or s["sv"] < 10:
+        return ()
+    q = {"id": "seyis_at", "ad": "Seyis Arda'dan at", "sec": False}
+    if not m.get("quest"):
+        return "al", q, "arda"
+    return ("teslim", q, "arda") if (m["quest"].get("kills") or 0) >= 100 and s["muc"] >= (100 if s["harita"] == "bazaar" else 160) else ()
+
+
+def muhur_gorevi(s: dict, son_gun: str, yasak=()) -> tuple:
+    """Günde bir kez Mühür Parçası teslimi (5 parça = 1 Sancak Sandığı, günde en çok 60 parça; krallık gerekir)."""
+    if (s["mat"].get("seal_piece") or 0) < 5 or not s.get("kd") or s["sv"] < 40 or son_gun == s["gun"] or "muhur" in yasak or "elci" not in s["npc"] and s["harita"] == "bazaar":
+        return ()
+    return "teslim", {"id": "muhur", "ad": "Elçi Aybike'ye Mühür Parçaları", "sec": False}, "elci"
+
+
+def gorev_kalan(q: dict, s: dict) -> list:
+    """Bitmemiş hedefler: (hedef, eksik sayı)."""
+    p = (s["a"].get(q["id"]) or {}).get("p") or []
+    c = []
+    for i, h in enumerate(q["h"]):
+        v = s["mat"].get(h["key"], 0) if h["kind"] == "collect" else s["sv"] if h["kind"] == "level" else p[i] if i < len(p) else 0
+        if v < h["n"]:
+            c.append((h, h["n"] - v))
+    return c
+
+
+def gorev_sec(tanim: dict, s: dict, yasak=(), kule: bool = True) -> tuple:
+    """Sıradaki iş: ('teslim' | 'al', görev, npc), ('kes', görev, (harita, canavar, sayı)), ('kule', görev, hedef) ya da ()."""
+    qs = [q for q in tanim["q"] if q["id"] not in yasak]
+    npc = lambda n: tanim["yer"].get(n) == "bazaar"          # yalnız köydeki NPC'ler
+    for q in qs:
+        if q["id"] in s["a"] and npc(q["al"]) and not gorev_kalan(q, s):
+            return "teslim", q, q["al"]
+    for q in qs:
+        bitti = s["d"].get(q["id"])
+        if not q["off"] and q["id"] not in s["a"] and s["sv"] >= q["sv"] and npc(q["ver"]) and (not q["on"] or s["d"].get(q["on"])) \
+                and not (bitti == s["gun"] if q["tek"] == "daily" else bitti):
+            return "al", q, q["ver"]
+    for q in qs:
+        if q["id"] not in s["a"]:
+            continue
+        for h, eksik in gorev_kalan(q, s):
+            if h["kind"] != "kill":
+                continue
+            mon = None if h["key"] == "any" else h["key"]
+            har = h.get("map") or "any"
+            aday = [x for x in GOREV_HARITA if har in ("any", x) and s["sv"] >= BOSS_HARITA_SV[x] and (not mon or mon in tanim["mon"].get(x, []))]
+            if aday and (mon or har != "any"):
+                return "kes", q, (aday[0], mon, eksik)
+    for q in qs:                                             # canavarlar bitti: kule katı ya da parşömen kaldıysa Kadim Kule (Azrail'e kadar)
+        if kule and q["id"] in s["a"]:
+            for h, _ in gorev_kalan(q, s):
+                if h["kind"] == "tower" or h["kind"] == "collect" and h["key"] in AZRAIL_MALZEME:
+                    return "kule", q, h
+    return ()
+
+
+def yer_harita(sv: int, ust: str = "coast") -> str:
+    """Seviyeye uygun av haritası."""
+    return (ust if ust in ("coast", "autumn") else "coast") if sv >= 50 else "frozen" if sv >= 20 else "forest" if sv >= 10 else "bazaar"
+
+
+def yer_kalabalik(z: dict, oyuncu: list) -> int:
+    """Yuvada (ve hemen çevresinde) kaç yabancı oyuncu var. Grup arkadaşları sayılmaz."""
+    return sum(math.hypot(z["x"] - x, z["y"] - y) <= z["r"] + 300 for x, y in oyuncu)
+
+
+def yer_sec(yuvalar: list, sv: int, px: float, py: float, fark: float = 2, yasak=(), oyuncu=(), en_cok: int = 1) -> dict:
+    """En uygun yuva: canavarı en çok sv+fark ve bunların en yükseklerinden (2 seviye içinde). Aralarından en çok en_cok
+    yabancı oyuncu olanların en yakını; boş yuva için biraz daha yürür. Hepsi kalabalıksa en tenhası. Boss yuvaları sayılmaz."""
+    y = [z for z in yuvalar if z["n"] >= 5]
+    if not y:
+        return {}
+    uygun = [z for z in y if z["sv"] <= sv + fark]
+    if uygun:
+        en = max(z["sv"] for z in uygun)
+        uygun = [z for z in uygun if z["sv"] >= en - 2]
+    else:
+        en = min(z["sv"] for z in y)
+        uygun = [z for z in y if z["sv"] <= en + 1]
+    uygun = [z for z in uygun if z["ad"] not in yasak] or uygun      # hepsi yasaklıysa yine bunlardan: güçlü canavara gitme
+    uz = lambda z: math.hypot(z["x"] - px, z["y"] - py)
+    kac = {z["ad"]: yer_kalabalik(z, oyuncu) for z in uygun}
+    tenha = [z for z in uygun if kac[z["ad"]] <= en_cok]
+    if tenha:
+        return min(tenha, key=lambda z: uz(z) + 2000 * kac[z["ad"]])
+    return min(uygun, key=lambda z: (kac[z["ad"]], uz(z)))
+
+
+# En verimli yer: her canavar türünde birkaç dakika kasıp gelen TP, öz ve giden iksir ölçülür.
+def yer_tur(z: dict) -> str:
+    """Yuvanın canavar türü: 'Gelgit Yengeci 15' ve 'Gelgit Yengeci 5' aynı türdür."""
+    return "%s|%g" % (re.sub(r"\s*\d+$", "", z["ad"]), z["sv"])
+
+
+def yer_adaylar(yuvalar: list, sv: int, fark: float = 2, en_cok: int = 4) -> list:
+    """Ölçülecek türler: gücünün yettiği en yüksek seviyeliler (en üsttekinin en çok 6 seviye altı)."""
+    g = {yer_tur(z): z["sv"] for z in yuvalar if z["n"] >= 5 and z["sv"] <= sv + fark}
+    ust = max(g.values(), default=0)
+    return sorted((k for k in g if g[k] >= ust - 6), key=lambda k: -g[k])[:en_cok]
+
+
+IKSIR_OZ = 11                    # Market'te bir kırmızı iksirin öz fiyatı
+KOLAY_HARITA = {"coast": "frozen", "autumn": "frozen", "frozen": "forest"}      # öz bitmeye yakınken inilecek harita
+
+
+def iksir_acigi(x: dict) -> float:
+    """Bu yerde kasarken yedek saatte kaç iksir azalır (kazanılan öz iksire çevrilmiş sayılır; eksi: artıyor)."""
+    return (x.get("iksir") or 0) - (x.get("oz") or 0) / IKSIR_OZ
+
+
+HAZAN_TP = {50: 128, 52: 143, 54: 141}      # Hazan canavarının seviyesi: verdiği TP
+
+
+def hazan_kesim(tur: str, tp: float, sv: int) -> float:
+    """Hazan Vadisi'nde malzeme bütün canavarlarda aynı şansla düşer: en iyi yer en çok canavar kesilen yerdir. TP'den kaç
+    canavar kesildiğini bulur (seviyen canavardan 5'ten fazla yüksekse oyun TP'yi kısar). tur: 'ad|seviye'."""
+    try:
+        lv = int(float(str(tur).rsplit("|", 1)[1]))
+        x = HAZAN_TP[lv]
+    except (IndexError, ValueError, KeyError):
+        return 0.0
+    fark = sv - lv
+    return tp / (x * (max(0.1, 1 - (fark - 5) * 0.12) if fark > 5 else 1.2 if fark < -3 else 1))
+
+
+def yer_en_iyi(olcum: dict, adaylar: list, tasarruf: bool = False) -> str:
+    """Önce TP; TP'si en iyiye %10 yakın olanlarda öz; onda da yakınsa az iksir. Ölüm elemez: kaybı yalnız süre, o da ölçümde."""
+    k = [x for x in adaylar if x in olcum]
+    if tasarruf and k:                                   # öz azaldı: yedeği eritmeyenler, yoksa en az eriten
+        k = [x for x in k if iksir_acigi(olcum[x]) <= 0 and olcum[x]["tp"] > 0] or [min(k, key=lambda x: (olcum[x]["tp"] <= 0, iksir_acigi(olcum[x])))]
+    if len(k) > 1 and all(olcum[x].get("kes") for x in k):         # Hazan Vadisi: malzeme için
+        return max(k, key=lambda x: olcum[x]["kes"])
+    for ad in ("tp", "oz"):
+        en = max((olcum[x][ad] for x in k), default=0)
+        k = [x for x in k if olcum[x][ad] >= en * 0.9]
+    return min(k, key=lambda x: olcum[x].get("iksir") or 0) if k else ""
+
+
+# Oyuna giriş: karakter seçme ekranında verilen karakteri (onPlay), kanal ekranında verilen kanal kartını seçer. islem: 'oku' | 'gir'.
 # Krallık Savaşı molası. Oyunun kendi "Kanal / karakter değiştir" çıkışı ("col-exit" olayı) kullanılır; dönüşte aynı
 # karakter (onPlay) ve aynı kanal kartı seçilir. islem: 'oku' | 'cik' | 'gir'.
 MOLA_JS = r"""
@@ -1119,6 +1833,62 @@ MOLA_JS = r"""
   if (kart.length) {
     if (document.querySelector('.ch-queue')) return JSON.stringify({ekran: 'kanal', sira: true});
     const b = kart.find(x => x.dataset.n === String(kanal));
+    if (islem === 'gir' && b && !b.disabled) b.click();
+    return JSON.stringify({ekran: 'kanal', acik: !!(b && !b.disabled)});
+  }
+  if (document.querySelector('input[type=password]')) return JSON.stringify({ekran: 'giris'});
+  return JSON.stringify({ekran: 'yukleniyor'});
+})(%s)
+"""
+# Girişte karakteri ve kanalı seçme (kısayolla açılınca).
+# Oyunda o an açık olan karakterin adı; pencere başlığına (görev çubuğu) da yazılır. Karakter değişirse ad da değişir.
+KARAKTER_JS = r"""
+((no) => { const oku = () => {
+  const e = document.querySelector('.plate'); if (!e) return '';
+  let f = e[Object.keys(e).find(k => k.startsWith('__reactFiber$'))];
+  for (let d = 0; f && d < 6; d++, f = f.return) {
+    let h = f.memoizedState;
+    for (let i = 0; h && typeof h === 'object' && 'next' in h && i < 80; i++, h = h.next) {
+      const v = h.memoizedState;
+      if (v && typeof v === 'object' && typeof v.name === 'string' && v.cls && v.id !== undefined && !v.bag) return v.name + '|' + v.cls;
+    }
+  }
+  return '';
+  };
+  const ad = oku(), b = (ad.split('|')[0] || no) + ' · Core of Life 3D';
+  if (document.title !== b) document.title = b;
+  return ad;
+})("Bot %d")
+"""
+GIRIS_JS = r"""
+((islem, kar, kanal) => {
+  const kok = document.getElementById('root'); if (!kok) return JSON.stringify({ekran: 'yok'});
+  const kk = Object.keys(kok).find(x => x.startsWith('__reactContainer$'));
+  let yigin = kk ? [kok[kk]] : [], oyun = null, sec = null, n = 0;
+  while (yigin.length && n < 60000 && !oyun && !sec) {
+    const f = yigin.pop(); n++;
+    const p = f.memoizedProps;
+    if (p && typeof p === 'object') {
+      if (p.ticket !== undefined && p.charId !== undefined && p.channel !== undefined && typeof p.onExit === 'function') oyun = p;
+      else if (typeof p.onPlay === 'function' && p.me && Array.isArray(p.me.characters)) sec = p;
+    }
+    if (f.sibling) yigin.push(f.sibling);
+    if (f.child) yigin.push(f.child);
+  }
+  if (oyun) {
+    const G = window.__oaOyun, d = {ekran: 'oyun', kar: oyun.charId, kanal: oyun.channel,
+      harita: G && !G.stopped && G.layout && G.layout.def ? G.layout.def.id : ''};
+    return JSON.stringify(d);
+  }
+  if (sec) {
+    const c = sec.me.characters.find(x => String(x.id) === String(kar) || (kar && String(x.name || '').toLowerCase() === String(kar).toLowerCase()));
+    if (islem === 'gir' && c) sec.onPlay(c.id);
+    return JSON.stringify({ekran: 'karakter', var: !!c});
+  }
+  const kart = [...document.querySelectorAll('button.ch-card[data-n]')];
+  if (kart.length) {
+    if (document.querySelector('.ch-queue')) return JSON.stringify({ekran: 'kanal', sira: true});
+    const b = kart.find(x => x.dataset.n === String(kanal)) || (kanal === '' ? kart.find(x => !x.disabled) : null);
     if (islem === 'gir' && b && !b.disabled) b.click();
     return JSON.stringify({ekran: 'kanal', acik: !!(b && !b.disabled)});
   }
@@ -1332,6 +2102,14 @@ YOL_JS = r"""
   return JSON.stringify({ok: true, x: (n %% w) * K + 32, y: ((n / w) | 0) * K + 32, kalan: yol.length});
 })(%.1f, %.1f)
 """
+# Binek: oyun ekranındaki at düğmesi (H ile aynı). Bineği olmayanda düğme yoktur.
+AT_JS = r"""
+((bin) => {
+  const b = document.querySelector('button.mount-slot'); if (!b) return 'yok';
+  if (b.classList.contains('on') === bin) return 'tamam';
+  b.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, button: 0, isPrimary: true})); return 'basildi';
+})(%s)
+"""
 # ---------------- Ejder Kulesi ----------------
 # Sunucu {"t":"dragon", on, f, stage(w1/w2/w3/puzzle/boss/done), pending, puzzle, solved, braz(yanan bitler), crys[4],
 # lava{n,of,safe[],at,next}, posts, eggs[[id,kalan,toplam,i]], stat{sealed,prog[],cur,at}, rit{left,tot,seers[id]},
@@ -1436,7 +2214,19 @@ KACIS_JS = r"""
       P.set(s.t0, {kind: 'circle', x: s.x, y: s.y, r: s.r, t0: s.t0, dur: s.dur + 800});
     for (const [k, p] of P) if (simdi - p.t0 >= p.dur) P.delete(k); else if (simdi - p.t0 >= p.dur - 800) sek.push(p);
   }
-  if (!sek.length) { geriAl(); return JSON.stringify({ok: true, tehlike: false}); }
+  // boss alanının dışında kaldıysak hemen içeri yürü: boss peşimizden çıkarsa canı dolar (2,5 sn'de giremezse 5 sn bırak)
+  const iceri = () => {
+    const S = window.__oaSinir, simdi2 = Date.now(), I = window.__oaIceri || (window.__oaIceri = {bas: 0, ara: 0});
+    const u = S ? Math.hypot(G.px - S.x, G.py - S.y) : 0;
+    if (!S || simdi2 - S.t > 10000 || u <= S.r || simdi2 < I.ara) { I.bas = 0; return false; }
+    I.bas = I.bas || simdi2;
+    if (simdi2 - I.bas > 2500) { I.bas = 0; I.ara = simdi2 + 5000; geriAl(); return false; }
+    if (G.walkToTarget || G.autoAttack) { window.__oaYuruKes = G.targetId; window.__oaYuruOto = !!G.autoAttack; }
+    G.autoAttack = false; G.walkToTarget = false; G.pendingGather = -1;
+    G.moveTarget = {x: S.x + (G.px - S.x) / u * S.r * 0.7, y: S.y + (G.py - S.y) / u * S.r * 0.7};
+    return true;
+  };
+  if (!sek.length) { if (iceri()) return JSON.stringify({ok: true, tehlike: true, iceri: true}); geriAl(); return JSON.stringify({ok: true, tehlike: false}); }
   const icinde = (x, y, s, pay) => {
     const dx = x - s.x, dy = y - s.y;
     if (s.kind === 'line') {
@@ -1482,10 +2272,11 @@ KACIS_JS = r"""
       if (!bos(x, y) || tehlikeli(x, y, 55)) continue;
       if (rad > 130 && baska.some(s => icinde((x + px) / 2, (y + py) / 2, s, 0))) continue;
       let puan = rad;
+      const S = window.__oaSinir; if (S && Date.now() - S.t < 10000 && Math.hypot(x - S.x, y - S.y) > S.r) puan += 2000 + 5 * (Math.hypot(x - S.x, y - S.y) - S.r);   // boss'u yerinden çıkarma
       if (hedef && hedefMenzil > 0) { const d = Math.hypot(x - hedef.x, y - hedef.y); if (d > hedefMenzil) puan += (d - hedefMenzil) * 0.5; }
       if (puan < enPuan) { enPuan = puan; en = [x, y]; }
     }
-    if (en && rad >= 250) break;
+    if (en && rad >= 250 && enPuan < 2000) break;
   }
   if (!en) return JSON.stringify({ok: true, tehlike: true, yok: true});
   if (G.walkToTarget || G.autoAttack) { window.__oaYuruKes = G.targetId; window.__oaYuruOto = !!G.autoAttack; }
@@ -2811,6 +3602,8 @@ class OtoAtak:
         self._magara_slot = None
         self._koy_harita = None
         self._giris_deneme = None
+        self.sinif = ""                       # hunter: okçu
+        self.karakter = ""                    # oyunda açık olan karakterin adı
         self._giris_yasak = {}
         self._mahzen_olum = 0                 # bu seferde Kadim Mahzen'de kaç kez ölündü
         self._uyari_no = 0
@@ -2871,6 +3664,7 @@ class OtoAtak:
         self._bahce_kanca = False
         self._bahce_son_uyari = ""
         self._xp_son = None
+        self._rapor, self._rapor_t, self._rapor_son, self._rapor_ilk = None, 0.0, {}, True
         self.ozet = {"tp": 0, "seviye": 0, "olum": 0, "sure": 0.0, "bas": 0.0, "oz": 0, "muc": 0}
         self._para_son = {}   # bu açılıştan beri
         self._kilit = threading.Lock()
@@ -2890,6 +3684,27 @@ class OtoAtak:
         self._tekrar = {}                # beceri → (tuş, [tekrar zamanları])
         self.yuruyor = False             # yürüme tuşları basılıyken True
         self._son_beceri = ""            # en son basılan beceri tuşu (ibreli çubuğu o açar)
+        self._ibre_ara = self._ibre_an = 0.0      # çubuk beklenen son an / yeşilin ortasına denk gelen an
+        self._kure_hedef, self._kure_t, self._kure_yasak, self._kure_yolda = None, 0.0, {}, False
+        self._es_istenen, self._es_bas = "", 0.0
+        self._es_kat, self._es_il, self._es_yer, self._es_davet_kim = False, None, None, ""
+        self._es_id, self._es_davet, self._es_grup_t, self._es_say, self._es_yak = None, 0.0, 0.0, 0, False
+        self._es_bek, self._es_vaz, self._es_yaz_t = 0.0, False, 0.0
+        self._es_dur, self._es_sav, self._es_dur_t, self._es_cik_t, self._oto_kapat_t = False, False, 0.0, 0.0, 0.0
+        self._yum_t, self._yum_say = 0.0, 0
+        self._cekil_bas, self._cekil_t, self._cekil_ara = 0.0, 0.0, 0.0
+        self._bg, self._bg_son, self._bg_t, self._bg_iste, self._bg_yasak = None, None, 0.0, 0.0, {}      # kendisi boss'a gitme
+        self._bg_zor = {}
+        self._gorev_t, self._gorev_npc, self._gorev_kes, self._gorev_yasak = 0.0, None, None, {}
+        self._sandik_t = self._at_t = 0.0
+        self._muhur_gun, self._sandik_evo = None, None
+        self._zg, self._zg_gan, self._zg_t = None, [], 0.0
+        self._run_eq = None
+        self._at_yol = (0.0, -1)
+        self._kg, self._kg_yasak = None, 0.0             # görev için Kadim Kule çıkışı (Kuleler modu geçici çalışır)
+        self._gorev_tanim, self._gorev_tanim_t, self._gorev_yazildi = None, 0.0, set()
+        self._tasarruf = self._kolay = False              # öz koruması: az iksir isteyen yerde kasılıyor / bir alt haritada
+        self._oz_t = 0.0
         self._ibre_izle = 0.0            # bu zamana kadar çubuğu ekran görüntüsünden izle
         self._uyari_bekliyor = False      # kontrol penceresi açık: tuşa basmadan bekle
         self._uyari_gitti = None
@@ -3372,8 +4187,14 @@ class OtoAtak:
             self._xp_son = None              # elle oynanan sırada kazanılan TP sayılmasın
             self._para_son = {}
             self._kopuk = False
+            self._yer_sifirla()
             self.ozet["bas"] = simdi
             self.calisiyor = True
+        if self._rapor_ilk:
+            self._rapor_ilk = False
+            y = self.rapor_yazi()
+            if y:
+                self.log("Rapor: " + y.replace("\n", " · "))
         self.log("Başladı · %s modu%s." % ("ARKA PLAN" if self.arka is not None else "ÖN PLAN (tuşlar öndeki pencereye gider)",
                                             {"balik": " · BALIK TUTMA", "bahce": " · BAHÇE TOPLAMA", "kule": " · KULELER"}.get(self.ayar.get("mod"), "")))
         if self.ayar.get("mod") in ("balik", "bahce", "kule") and self.arka is None:
@@ -3388,13 +4209,17 @@ class OtoAtak:
         if rutin:
             return
         self.mesajlar.append(time.strftime("%H:%M:%S ") + t)
+        try:
+            self._rapor_olay(t)
+        except Exception:
+            pass
         self.mesaj_no += 1
         if len(self.mesajlar) > 300:
             del self.mesajlar[:100]
 
     def _hareket_acik(self) -> bool:
         """Gezinme açık mı (balık tutarken yürünmez: sudan uzaklaşır)."""
-        return not getattr(self, "molada", False) and time.monotonic() - self._kacis_son > 1.5 and bool(self.ayar.get("hareket_aktif")) and self.ayar.get("mod") not in ("balik", "bahce", "kule")
+        return not getattr(self, "molada", False) and not getattr(self, "_yer_yolda", False) and not getattr(self, "_kure_yolda", False) and not getattr(self, "_cekil_bas", 0) and not getattr(self, "_bg", None) and time.monotonic() - self._kacis_son > 1.5 and not self._kg and bool(self.ayar.get("hareket_aktif")) and self.ayar.get("mod") not in ("balik", "bahce", "kule")
 
     # ---- balık tutma ----
     def _balik_oku(self) -> dict:
@@ -3596,7 +4421,29 @@ class OtoAtak:
             self._kule_git(x, y)
             return -1
         self._kule_git(float(v["x"]), float(v["y"]))
+        self._at_yol = (time.monotonic(), int(v.get("kalan", -1)))
         return int(v.get("kalan", -1))
+
+    def _at_adim(self, yolda: bool) -> None:
+        """Yol 15 kareden uzunsa bineğe bin; 6 kare kala, beklerken ve saldırırken in (binekte beceri atılamıyor)."""
+        simdi = time.monotonic()
+        if simdi < self._at_t or not self.ayar.get("at_kullan", True) or self.arka is None:
+            return
+        an, kalan = self._at_yol
+        if yolda and simdi - an < 1.0:
+            if kalan < 0 or 6 < kalan < 15:              # yol bilinmiyor ya da arada: olduğu gibi kalsın
+                return
+            bin = kalan >= 15
+        else:
+            bin = False
+        try:
+            r = (self.arka.istek("Runtime.evaluate", {"expression": AT_JS % ("true" if bin else "false"), "returnByValue": True}).get("result") or {}).get("value")
+        except Exception:
+            r = None
+        # basınca oyunun cevabını bekle (yoksa ikinci basış geri alır)
+        self._at_t = simdi + (1.5 if r == "basildi" else 60.0 if r == "yok" else 0.4 if yolda else 2.0)
+        if r == "basildi":
+            self.log("Ata binildi." if bin else "Attan inildi.", rutin=True)
 
     def _kule_dur(self) -> None:
         self.arka.istek("Runtime.evaluate", {"expression": "window.__oaOyun && (window.__oaOyun.moveTarget = null)", "returnByValue": True})
@@ -3815,7 +4662,7 @@ class OtoAtak:
         HARITA_AD = {"bazaar": "Pazar Köyü", "coast": "Rün Sahili"}
         HARITA_YON = {"bazaar": "Pazar Köyü'ne", "coast": "Rün Sahili'ne"}
         self._magara_slot, self._magara_i = None, None
-        secili = [z for z, k in (("tower", "kule_kadim"), ("forge", "kule_kor"), ("cave", "kule_magara"), ("dragon", "kule_ejder"),
+        secili = ["tower"] if self._kg else [z for z, k in (("tower", "kule_kadim"), ("forge", "kule_kor"), ("cave", "kule_magara"), ("dragon", "kule_ejder"),
                                  ("ice", "kule_buz"), ("crypt", "kule_mahzen")) if self.ayar.get(k, k not in ("kule_ejder", "kule_buz", "kule_mahzen"))]
         if harita != self._koy_harita:
             self._koy_harita, self._kule_koy_t, self._yuru_bas = harita, simdi, 0.0
@@ -3831,7 +4678,7 @@ class OtoAtak:
             self._kule_durum = "zindanda değilsin (%s)" % HARITA_ADI.get(harita, harita)
             self._bahce_uyar("Kule modu: Pazar Köyü'nde Zindan Bekçisi'nin ya da Rün Sahili'nde Mağara Bekçisi Rüstem'in yanında dur.")
             return
-        if not self.ayar.get("kule_yeniden", True):
+        if not self.ayar.get("kule_yeniden", True) and not self._kg:
             self._kule_durum = "%s (yeniden giriş kapalı)" % HARITA_AD[harita]
             return
         # bekleme sürelerini sor (oyunun bekçi pencerelerinin sorduğu gibi), cevabı oku
@@ -3854,6 +4701,9 @@ class OtoAtak:
             kalan[k] = None if not b else max(0.0, float(b.get("left") or 0) - (simdi_ms - float(b.get("at") or simdi_ms)))
             if b and b.get("acik") is False:
                 kalan[k] = 1e9                              # Ejder Kulesi bu hesaba henüz açılmamış
+        if self._kg and (kalan.get("tower") or 0) > 120000:   # kulenin bekleme süresi var: o arada kasmaya dön
+            self._kg_bitir("Görev: Kadim Kule %d dk sonra açılacak, o zamana kadar kasılıyor." % math.ceil(kalan["tower"] / 60000), kalan["tower"] / 1000)
+            return
         # girişi reddedilen zindan (ör. Ejder Kulesi anahtarı yok): bir süre sırada sayma, öbürleri beklemesin
         if self._giris_deneme and simdi - self._giris_deneme[1] > 8:
             k0 = self._giris_deneme[0]
@@ -4893,7 +5743,7 @@ class OtoAtak:
     def telefon(self, baslik: str, metin: str, oncelik: int = 4) -> None:
         konu = str(self.ayar.get("telefon_konu", "") or "")
         if konu:
-            telefon_bildir(konu, "%s · %s" % (KOPYA_AD, baslik), metin, oncelik,
+            telefon_bildir(konu, "%s · %s" % (self.karakter or KOPYA_AD, baslik), metin, oncelik,
                            lambda ok, h: (not ok) and self.log("Telefona bildirim gönderilemedi: " + h))
 
     def kontrol_kalan(self):
@@ -5020,6 +5870,7 @@ class OtoAtak:
             if not self._cik_bas_t:
                 self._cik_bas_t = simdi
                 self.log("Deryahan yenildi: sandık açılınca mağaradan çıkılacak.")
+                self._zindan_bitti(ZINDAN_BOSS["cave"])
             # sandık açılınca herkese ödül dağıtılır: açılmadan çıkma (mağara 2 dk sonra zaten kapanır)
             if k.get("stage") == "open" and simdi - self._cik_bas_t > 3 or simdi - self._cik_bas_t > 100:
                 self.arka.istek("Runtime.evaluate", {"expression": MAGARA_CIK_JS, "returnByValue": True})
@@ -5031,6 +5882,7 @@ class OtoAtak:
         if not self._cik_bas_t:
             self._cik_bas_t = simdi
             self.log("Kule bitti: kapıdan köye dönülüyor.")
+            self._zindan_bitti(ZINDAN_BOSS[harita])
         self._yol_git(*kapi)
         if simdi - self._cik_bas_t > 15:
             self.arka.istek("Runtime.evaluate", {"expression": istek, "returnByValue": True})
@@ -5208,6 +6060,7 @@ class OtoAtak:
                 self.ozet["sure"] += time.monotonic() - self.ozet["bas"]
                 self.ozet["bas"] = 0.0
             self.calisiyor = False
+        self._rapor_tik(True)
         threading.Thread(target=self._durunca_birak, daemon=True).start()
         if neden:
             self.hata = neden
@@ -5308,19 +6161,1194 @@ class OtoAtak:
             self.telefon("Savaş molası", "Oyuna geri girilemedi, elle girmen gerekiyor.", 5)
             self.durdur("Savaş molasından sonra oyuna geri girilemedi.", ses=True)
 
+    def _olcum_dosya(self) -> str:
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_olcum_%d.json" % KOPYA)
+
+    def _olcum_oku(self) -> dict:
+        try:
+            with open(self._olcum_dosya(), encoding="utf-8") as f:
+                d = json.load(f)
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _olcum_yaz(self) -> None:
+        try:
+            with open(self._olcum_dosya(), "w", encoding="utf-8") as f:
+                json.dump(self._olcum, f, ensure_ascii=False, indent=1)
+        except OSError:
+            pass
+
+    def _iksir_say(self):
+        """Çantadaki iksir (alınanlar düşülmüş): iki okuma arasındaki fark, içilen iksirdir."""
+        try:
+            u = self.arka.istek("Runtime.evaluate", {"expression": IKSIR_OKU_JS, "returnByValue": True})
+            d = json.loads((u.get("result") or {}).get("value") or "{}")
+            return d["iksir"] - getattr(self, "_iksir_alinan", 0) if d.get("ok") else None
+        except Exception:
+            return None
+
+    def _oz_koru(self, d: dict, asil: str, simdi: float, a: dict) -> None:
+        """İksir yedeği (iksir + özle alınabilecekler) az saat yetecekse tasarrufa geç, üç katı olunca bırak."""
+        if not a.get("oz_koru", False):
+            self._tasarruf = self._kolay = False
+            return
+        if simdi < self._oz_t:
+            return
+        self._oz_t = simdi + 20
+        try:
+            saat = max(0.0, float(a.get("oz_koru_saat", 1) or 0))
+            u = self.arka.istek("Runtime.evaluate", {"expression": IKSIR_OKU_JS, "returnByValue": True})
+            c = json.loads((u.get("result") or {}).get("value") or "{}")
+            if not c.get("ok"):
+                return
+            yedek = float(c["iksir"]) + (float(c["oz"]) / IKSIR_OZ if a.get("iksir_al", False) else 0)
+        except Exception:
+            return
+        if self._olcum is None:
+            self._olcum = self._olcum_oku()
+        o = self._olcum.get(asil) or {}
+        iyi = yer_en_iyi(o, list(o))
+        acik = iksir_acigi(o[iyi]) if iyi else 0.0       # en verimli yerde kasarken saatte eriyen yedek
+        alt = max(40.0, saat * acik)
+        if not self._tasarruf and saat and yedek < alt:
+            self._tasarruf = True
+            # bu haritada yedeği eritmeyen yer ölçülmüş mü; yoksa bir alt haritaya in
+            self._kolay = not any(iksir_acigi(x) <= 0 and x["tp"] > 0 for x in o.values()) and asil in KOLAY_HARITA
+            self.log("Öz azaldı (%s iksirlik yedek kaldı): %s." % (sayi_yaz(int(yedek)), (HARITA_ADI[KOLAY_HARITA[asil]] + " haritasında öz toplanacak")
+                                                                 if self._kolay else "az iksir isteyen yere geçiliyor"))
+        elif self._tasarruf and (yedek >= 3 * alt or not saat):
+            self._tasarruf = self._kolay = False
+            self.log("Öz toplandı (%s iksirlik yedek): en verimli yere dönülüyor." % sayi_yaz(int(yedek)))
+
+    def _yer_olc(self, d: dict, simdi: float, fark: float) -> list:
+        """Türleri sırayla ölç, sonra en verimlisinde kal. Gidilecek türün yuvalarını döndürür."""
+        yuva, sv, harita = d["yuva"], int(d["sv"]), d["harita"]
+        aday = yer_adaylar(yuva, sv, fark)
+        if len(aday) < 2:
+            self._olc = None
+            return yuva
+        if self._olcum is None:
+            self._olcum = self._olcum_oku()
+        o = self._olcum.setdefault(harita, {})
+        for k in [k for k, x in o.items() if sv - x["sv"] >= 3 or time.time() - x["t"] > 3 * 3600]:
+            del o[k]                                     # güçlendin ya da ölçüm eskidi: yeniden ölç
+        T, ad = self._olc, lambda k: k.split("|")[0]
+        if T and (T["harita"] != harita or T["tur"] not in aday):
+            T = None
+        if T:
+            if T["bas"] is not None and simdi - T["son"] > 90:    # mola / kopukluk: baştan ölç
+                T["bas"], T["yol"] = None, simdi
+            T["son"] = simdi
+            h, z = self._yer_hedef, self.ozet
+            if T["bas"] is None:
+                if h and yer_tur(h) == T["tur"] and not self._yer_yolda:
+                    T.update(bas=simdi, tp=z["tp"], oz=z["oz"], olum=z["olum"], iksir=self._iksir_say())
+                    self.log("%s ölçülüyor." % ad(T["tur"]))
+                elif simdi - T["yol"] > 300:             # varılamadı
+                    o[T["tur"]] = {"tp": 0, "oz": 0, "iksir": 0, "zor": True, "sv": sv, "t": time.time()}
+                    T = None
+            else:
+                try:
+                    dk = max(1.0, float(self.ayar.get("yer_olc_dk", 5) or 5))
+                except (TypeError, ValueError):
+                    dk = 5.0
+                gecen, olum = simdi - T["bas"], z["olum"] - T["olum"]
+                if gecen >= dk * 60:
+                    kat, son = 3600 / max(30.0, gecen), self._iksir_say()
+                    ik = 0 if son is None or T["iksir"] is None else max(0, T["iksir"] - son)
+                    x = o[T["tur"]] = {"tp": round((z["tp"] - T["tp"]) * kat), "oz": round((z["oz"] - T["oz"]) * kat),
+                                       "iksir": round(ik * kat), "zor": olum >= 3, "sv": sv, "t": time.time()}
+                    if T["harita"] == "autumn":
+                        x["kes"] = round(hazan_kesim(T["tur"], x["tp"], sv))
+                    self.log("%s: saatte %s TP, %s öz, %s iksir%s." % (ad(T["tur"]), sayi_yaz(x["tp"]), sayi_yaz(x["oz"]), sayi_yaz(x["iksir"]),
+                                                                       " (sık ölünüyor)" if x["zor"] else ""))
+                    T = None
+            if T is None:
+                self._olcum_yaz()
+                if all(k in o for k in aday):
+                    self.log("En verimli yer: %s. Burada kalınıyor." % ad(yer_en_iyi(o, aday, self._tasarruf)))
+        kalan = [k for k in aday if k not in o]
+        if T is None and kalan:
+            T = {"tur": kalan[0], "harita": harita, "bas": None, "yol": simdi, "son": simdi}
+        self._olc = T
+        tur = T["tur"] if T else yer_en_iyi(o, aday, self._tasarruf)
+        return [z for z in yuva if yer_tur(z) == tur] or yuva
+
+    def _es_oku(self) -> dict:
+        """Birlikte gezilen hesapların son durumu, tek kayıtta. Kapalıysa ya da 2 dakikadır haber yoksa {}: tek başına gezer."""
+        def oku(n):
+            try:
+                with open(os.path.join(_KLASOR, "oto_atak_es_%d.json" % n), encoding="utf-8") as f:
+                    x = json.load(f)
+                return x if 0 <= time.time() - float(x["t"]) < 120 and int(x["sv"]) > 0 else {}
+            except (OSError, ValueError, TypeError, KeyError):
+                return {}
+        if KOPYA == 2 and self.ayar.get("es_kat"):           # 3 ile 4 seviyesine yaklaşınca katılır
+            uye, il = [oku(3), oku(4)], self._es_il
+            if not all(x and x.get("il") for x in uye) or not il:
+                return {}
+            g = min(float(x["il"]) for x in uye)
+            if not self._es_kat and g >= il - 0.5:
+                self._es_kat = True
+                self.log("%s ile %s yetişti: bundan sonra birlikte gezilecek." % (uye[0].get("ad"), uye[1].get("ad")))
+            elif self._es_kat and g < il - 1.5:
+                self._es_kat = False
+            if not self._es_kat:
+                return {}
+        elif KOPYA in (3, 4) and self.ayar.get("es_gez"):
+            uye = [oku(7 - KOPYA)]
+            if not uye[0]:
+                return {}
+            y = oku(2)
+            if y.get("kat"):
+                uye.append(y)
+        else:
+            return {}
+        es = dict(uye[0], uye=uye)
+        if len(uye) > 1:
+            g = min(uye, key=lambda x: float(x.get("il") or 1e9))
+            es.update(sv=min(int(x["sv"]) for x in uye), muc=min(x.get("muc", 999) for x in uye), il=g.get("il"), g_dur=g.get("dur"), g_ad=g.get("ad"),
+                      dur=any(x.get("dur") for x in uye))
+            if KOPYA == 3:                                   # öndeki en uzaktakini bekler
+                h, px, py = self._es_yer or ("", 0.0, 0.0)
+                u = max(uye, key=lambda x: math.hypot(x["px"] - px, x["py"] - py) if x.get("harita") == h and x.get("px") is not None else 1e9)
+                es.update({a: u.get(a) for a in ("ad", "harita", "px", "py")}, kes=next((x["kes"] for x in uye if x.get("kes")), None))
+        return es
+
+    def _yumurta_adim(self) -> None:
+        """Hoş Geldin Yumurtası'nın ödülü hazırsa al (yeni karakterlerde süreyle dolar)."""
+        simdi = time.monotonic()
+        if simdi < self._yum_t:
+            return
+        self._yum_t = simdi + 20
+        try:
+            v = (self.arka.istek("Runtime.evaluate", {"expression": "(() => { const e = document.querySelector('.egg-hud'); return !e ? 'yok' : e.classList.contains('ready') ? 'hazir' : 'bekle'; })()",
+                                                      "returnByValue": True}).get("result") or {}).get("value")
+            if v == "hazir":
+                if self._yum_say >= 3:                       # alınamıyor (çanta dolu olabilir): seyrek dene
+                    if self._yum_say == 3:
+                        self.log("Hoş Geldin ödülü alınamadı, çanta dolu olabilir. 10 dakikada bir denenecek.")
+                    self._yum_t = simdi + 600
+                else:
+                    self._yum_t = simdi + 5
+                self._yum_say += 1
+                self._ws_yolla({"t": "egg_claim", "req": "oa%d" % int(time.time() * 1000)})
+            else:
+                if self._yum_say:
+                    self.log("Hoş Geldin ödülü alındı.")
+                self._yum_say = 0
+                self._yum_t = simdi + (600 if v == "yok" else 20)
+        except Exception:
+            pass
+
+    def _ws_yolla(self, m: dict) -> None:
+        self.arka.istek("Runtime.evaluate", {"expression": BOSS_WS_JS, "returnByValue": True})
+        self.arka.istek("Runtime.evaluate", {"expression": "(() => { const S = window.__oaB; if (!S || !S.ws || S.ws.readyState !== 1) return false; "
+                                             "S.ws.send(JSON.stringify(%s)); return true; })()" % json.dumps(m), "returnByValue": True})
+
+    def _oto_kapat(self, acik, simdi: float) -> None:
+        """Oyunun kendi oto atağı açıksa karakteri o yönetir, bot yürüyemez: kapat."""
+        if acik and simdi >= self._oto_kapat_t:
+            self._oto_kapat_t = simdi + 8
+            self._ws_yolla({"t": "auto", "on": False})
+            self.log("Oyunun kendi oto atağı açıktı, kapatıldı (açıkken bot yürüyemiyor).")
+
+    def _es_denge(self, d: dict, es: dict, simdi: float) -> None:
+        """Seviyeleri eşit tut: TP grupta eşit bölündüğü için öne geçen gruptan çıkıp vurmayı bırakır, öbürü yetişince devam eder."""
+        a, b = d.get("il"), es.get("il")
+        fark = float(a) - float(b) if a and b else 0.0
+        if self._es_dur:
+            if fark <= 0.005:
+                self._es_dur = self._es_sav = False
+                self._es_grup_t, self._es_say = 0.0, 0
+                self._sonraki.update({"hedef": simdi, "hedef_akilli": 0.0, "atak": simdi})
+                self.log("%s yetişti, birlikte devam." % (es.get("g_ad") or es.get("ad") or "Öbür karakter"))
+        elif fark > 0.03 and not es.get("g_dur", es.get("dur")):
+            self._es_dur = True
+            self.log("%s geride (%s / %s): yetişene kadar vurmuyor." % (es.get("g_ad") or es.get("ad") or "Öbür karakter", ("%.2f" % b).replace(".", ","), ("%.2f" % a).replace(".", ",")))
+        if self._es_dur and any(x.get("ad") in (d.get("grup_ad") or ()) for x in es["uye"]) and simdi >= self._es_cik_t:
+            self._es_cik_t = simdi + 8
+            self._ws_yolla({"t": "party", "op": "leave"})
+
+    def _yer_adim(self) -> bool:
+        """Yer seçimi + öne geçen karakter dursun. True: saldırma."""
+        if self._yer_adim_ic():
+            return True
+        if not self._es_dur:
+            return False
+        can = self._can_yuzde()                              # sıkışırsa kendini savunsun
+        if can is not None:
+            self._es_sav = can < (85 if self._es_sav else 55)
+        if self._es_sav:
+            return False
+        simdi = time.monotonic()
+        if simdi >= self._es_dur_t:
+            self._es_dur_t = simdi + 1
+            self.arka.istek("Runtime.evaluate", {"expression": "(() => { const G = window.__oaOyun; if (G) { G.autoAttack = false; G.walkToTarget = false; G.moveTarget = null; "
+                                                 "if (G.targetId) { try { G.setTarget(0); } catch (e) { G.targetId = 0; } } } })()", "returnByValue": True})
+        return True
+
+    def _es_grup(self, d: dict, es: dict, simdi: float) -> None:
+        """Birlikte gezenleri aynı gruba al: 3 adıyla davet eder, öbürleri yalnız 3.nün davetini kabul eder."""
+        if self._es_id is None:
+            try:
+                g = json.loads((self.arka.istek("Runtime.evaluate", {"expression": GIRIS_JS % '"oku", "", ""', "returnByValue": True}).get("result") or {}).get("value") or "{}")
+                self._es_id = int(g["kar"])
+            except Exception:
+                return
+        grup, uye = d.get("grup_ad") or (), es["uye"] if KOPYA == 3 else es["uye"][:1]
+        eksik = [x for x in uye if x.get("ad") and x["ad"] not in grup and not x.get("dur")]      # duran, yetişilince alınır
+        if eksik and KOPYA != 3 and any(x.get("ad") in grup for x in es["uye"][1:]) and simdi >= self._es_cik_t:      # 3 dışarıda kalmış: gruptakini davet edemez, dağıt
+            self._es_cik_t = simdi + 8
+            self._ws_yolla({"t": "party", "op": "leave"})
+            return
+        if not eksik:
+            if self._es_say:
+                self.log("%s ile grup kuruldu." % " ve ".join(str(x.get("ad")) for x in uye if x.get("ad") in grup))
+            self._es_say = 0
+            return
+        if simdi < self._es_grup_t:
+            return
+        if KOPYA == 3:
+            self._es_davet_kim = eksik[self._es_say % len(eksik)]["ad"]
+            m = {"t": "social", "op": "invite", "kind": "party", "name": self._es_davet_kim}
+            self._es_davet = time.time()
+        elif time.time() - float(es.get("davet") or 0) < 20 and es.get("id") and es.get("davet_kim") in (None, "", str(self.ayar.get("oto_kar") or "")):
+            m = {"t": "social", "op": "answer", "kind": "party", "from": int(es["id"]), "accept": True}
+        else:
+            return
+        self._es_say += 1
+        self._es_grup_t = simdi + (25 if KOPYA == 3 else 8) + (600 if self._es_say % 6 == 0 else 0)     # olmuyorsa ara ver
+        self.arka.istek("Runtime.evaluate", {"expression": BOSS_WS_JS, "returnByValue": True})
+        self.arka.istek("Runtime.evaluate", {"expression": "(() => { const S = window.__oaB; if (!S || !S.ws || S.ws.readyState !== 1) return false; "
+                                             "S.ws.send(JSON.stringify(%s)); return true; })()" % json.dumps(m), "returnByValue": True})
+
+    def _es_bekle(self, d: dict, es: dict, simdi: float) -> bool:
+        """Öne geçen bekler. True: eşi yetişene kadar olduğu yerde kal (saldırı sürer), en çok 3 dakika."""
+        ayni = es.get("harita") == d["harita"] and es.get("px") is not None
+        uzak = math.hypot(es["px"] - d["px"], es["py"] - d["py"]) if ayni else 1e9
+        h = self._yer_hedef
+        if ayni and not h and KOPYA == 3:                    # yeri 3 seçer: seçmeden beklerse ikisi de durur
+            self._es_bek = 0.0
+            return False
+        onde = True
+        if ayni and h and "x" in h and (self._yer_yolda or self._es_bek):       # yuvaya yakın olan öndedir; geride kalan yürümeyi sürdürür
+            onde = math.hypot(h["x"] - d["px"], h["y"] - d["py"]) < math.hypot(h["x"] - es["px"], h["y"] - es["py"])
+        if uzak <= (400 if self._es_bek else 800) or not onde:
+            if uzak <= 800:
+                self._es_vaz = False
+            if self._es_bek:
+                self._es_bek, self._yer_bas, self._yer_bos, self._yer_dolu = 0.0, simdi, simdi, simdi
+                self._yer_yolda = bool(h)
+            return False
+        if self._es_vaz:
+            return False
+        if not self._es_bek:
+            self._es_bek = simdi
+            self.log("%s geride kaldı, bekleniyor." % (es.get("ad") or "Öbür karakter"), rutin=True)
+            if self._yer_yolda:
+                self._kule_dur()
+                self._sonraki.update({"hedef": simdi, "hedef_akilli": 0.0, "atak": simdi})
+        if simdi - self._es_bek > 180:
+            self.log("%s 3 dakikadır gelemedi, devam ediliyor. Doğrulama kodu çıkmış olabilir." % (es.get("ad") or "Öbür karakter"))
+            self._es_bek, self._es_vaz = 0.0, True
+            return False
+        self._yer_yolda, self._es_yak = False, False
+        return True
+
+    def _es_yaz(self, d: dict, sv: int) -> None:
+        if not (KOPYA in (3, 4) and self.ayar.get("es_gez") or KOPYA == 2 and self.ayar.get("es_kat")):
+            return
+        yol = os.path.join(_KLASOR, "oto_atak_es_%d.json" % KOPYA)
+        try:
+            with open(yol + ".g", "w", encoding="utf-8") as f:
+                json.dump({"t": time.time(), "sv": sv, "harita": d["harita"], "px": d["px"], "py": d["py"], "istenen": self._es_istenen,
+                           "hedef": (self._yer_hedef or {}).get("ad"), "kes": self._gorev_kes, "yolda": bool(self._yer_yolda),
+                           "ad": str(self.ayar.get("oto_kar") or ""), "id": self._es_id, "davet": self._es_davet, "muc": d.get("muc", 999), "il": d.get("il"), "dur": self._es_dur,
+                           "kat": self._es_kat, "davet_kim": self._es_davet_kim}, f)
+            os.replace(yol + ".g", yol)
+        except (OSError, TypeError):
+            pass
+
+    def _yer_adim_ic(self) -> bool:
+        """Seviyeye uygun yere git. True: yolda (saldırma), False: normal saldırı."""
+        simdi = time.monotonic()
+        a = self.ayar
+        if simdi < self._yer_t:
+            return self._yer_yolda
+        self._yer_t = simdi + (0.5 if self._yer_yolda else 3.0)
+        try:
+            u = self.arka.istek("Runtime.evaluate", {"expression": YER_JS, "returnByValue": True})
+            d = json.loads((u.get("result") or {}).get("value") or "{}")
+        except Exception:
+            d = {}
+        if not d.get("ok"):
+            self._hedef_turu()                           # oyun nesnesini bulur
+            self._yer_yolda = False
+            return False
+        if d["harita"] not in YER_HARITA:                # zindan, arena, savaş: karışma
+            self._yer_yolda, self._yer_hedef = False, None
+            return False
+        self._es_il, self._es_yer = d.get("il"), (d["harita"], float(d["px"]), float(d["py"]))
+        es, sv = self._es_oku(), int(d["sv"])
+        self._es_yaz(d, sv)
+        izle = bool(es) and KOPYA != 3                   # öbürleri 3.nün peşinden gider
+        if not es:
+            self._es_dur = False
+        self._oto_kapat(d.get("oto"), simdi)
+        if not es and KOPYA in (3, 4) and a.get("es_gez"):       # yeni açıldı: eşinden ilk haber gelmeden (en çok 20 sn) yola çıkma
+            self._es_bas = self._es_bas or simdi
+            if simdi - self._es_bas < 20 and hesap_acik(7 - KOPYA):
+                self._yer_yolda = False
+                return False
+        if es:
+            self._yer_t = min(self._yer_t, simdi + 1.0)
+            self._es_denge(d, es, simdi)
+            if not self._es_dur and (KOPYA == 3 or not es["uye"][0].get("dur")):
+                self._es_grup(d, es, simdi)
+            d["sv"] = min(sv, int(es["sv"]))             # ikisinin de girebildiği yer: geride kalana göre
+            for x in es["uye"]:                              # eşini yabancı sayma
+                if x.get("harita") == d["harita"] and x.get("px") is not None and d.get("oyuncu"):
+                    o = min(d["oyuncu"], key=lambda q: math.hypot(q[0] - x["px"], q[1] - x["py"]))
+                    if math.hypot(o[0] - x["px"], o[1] - x["py"]) < 500:
+                        d["oyuncu"].remove(o)
+        istenen = yer_harita(int(d["sv"]), str(a.get("yer_ust", "coast")))
+        self._oz_koru(d, istenen, simdi, a)
+        if self._tasarruf and self._kolay:
+            istenen = KOLAY_HARITA.get(istenen, istenen)
+        kes = None if self._tasarruf else self._gorev_kes    # görev için kesilecek canavar
+        if es and not izle and not kes and not self._tasarruf and (es.get("kes") or {}).get("map") in YER_HARITA and sv >= BOSS_HARITA_SV.get(es["kes"]["map"], 999):
+            kes = es["kes"]                              # eşin görevi: birlikte kesilir
+        if izle:
+            kes = None
+            if es.get("istenen") in YER_HARITA and sv >= BOSS_HARITA_SV.get(es["istenen"], 1):
+                istenen = es["istenen"]
+        if kes:
+            istenen = kes["map"]
+        if es and istenen not in ("bazaar", d["harita"]) and es.get("harita") == d["harita"] and min(d.get("muc", 999), es.get("muc", 999)) < 20:
+            istenen, kes = d["harita"], None             # ikisinin de ışınlanma parası olmadan ayrılma
+        self._es_istenen = istenen
+        if d["harita"] != istenen:
+            self._yer_hedef = None
+            if self._yer_isin >= 3:                      # üç denemede ışınlanamadı: olduğu yerde devam
+                self._yer_yolda = False
+                return False
+            self._yer_yolda = True
+            if simdi >= self._yer_isin_t:
+                if self._yer_isin_t and self._yer_isin == 2:
+                    self._yer_isin = 3
+                    self.log("%s haritasına ışınlanılamadı (mücevher yetmiyor olabilir). Olduğu yerde devam ediliyor." % HARITA_ADI[istenen])
+                    self._yer_yolda = False
+                    return False
+                self._yer_isin += 1 if self._yer_isin_t else 0
+                self._yer_isin_t = simdi + 20
+                self.arka.istek("Runtime.evaluate", {"expression": BOSS_WS_JS, "returnByValue": True})
+                self.arka.istek("Runtime.evaluate", {"expression": "(() => { const S = window.__oaB; if (!S || !S.ws || S.ws.readyState !== 1) return false; "
+                    "S.ws.send(JSON.stringify({t: 'travel', map: '%s', req: Math.random().toString(36).slice(2) + Date.now().toString(36), "
+                    "confirm: false})); return true; })()" % istenen, "returnByValue": True})
+                self.log("Seviye %d: %s haritasına ışınlanılıyor." % (d["sv"], HARITA_ADI[istenen]))
+            return True
+        self._yer_isin, self._yer_isin_t = 0, 0.0
+        self._yer_yasak = {k: t for k, t in self._yer_yasak.items() if t > simdi}
+        try:
+            fark = float(a.get("yer_fark", 2) or 0)
+        except (TypeError, ValueError):
+            fark = 2.0
+        px, py = float(d["px"]), float(d["py"])
+        uz = lambda z: math.hypot(z["x"] - px, z["y"] - py)
+        if not es:
+            self._es_bek, self._es_vaz = 0.0, False
+        elif (not izle or es.get("yolda")) and self._es_bekle(d, es, simdi):
+            return False
+        elif izle and not es.get("yolda"):
+            self._es_bek = 0.0
+        if kes and kes["mon"]:
+            d["yuva"] = [z for z in d["yuva"] if z.get("mon") == kes["mon"]] or d["yuva"]
+        if izle:                                         # yuvayı öndeki seçer; o yoldaysa eldeki yuvada kal
+            yv = [z for z in d["yuva"] if z["ad"] == es.get("hedef")] or [z for z in d["yuva"] if self._yer_hedef and z["ad"] == self._yer_hedef["ad"]]
+            if not yv:
+                self._yer_yolda, self._yer_hedef = False, None
+                return False
+            d["yuva"], self._yer_yasak = yv[:1], {}
+            if self._yer_hedef and self._yer_hedef["ad"] != yv[0]["ad"]:
+                self._yer_hedef = None
+            if es.get("harita") == d["harita"] and not es.get("yolda") and es.get("hedef") and time.time() - float(es["t"]) < 8:      # öndeki kasıyor: dibinde dur
+                u = math.hypot(es["px"] - px, es["py"] - py)
+                self._yer_hedef = yv[0]
+                if u > (180 if self._es_yak else 450):
+                    self._es_yak = self._yer_yolda = True
+                    self._yol_git(float(es["px"]), float(es["py"]))
+                    return True
+                if self._es_yak or self._yer_yolda:
+                    self._es_yak = False
+                    self._kule_dur()
+                    self._sonraki.update({"hedef": simdi, "hedef_akilli": 0.0, "atak": simdi})
+                self._yer_yolda, self._yer_bos, self._yer_bas = False, simdi, simdi
+                return False
+            self._es_yak = False
+        elif kes or a.get("yer_olc", True):
+            if not kes and es and (self._es_dur or es.get("dur")):      # biri dururken ölçüm yanıltır: aynı yuvada kal
+                self._olc = None
+                d["yuva"] = [z for z in d["yuva"] if self._yer_hedef and z["ad"] == self._yer_hedef["ad"]] or d["yuva"]
+            elif not kes:
+                d["yuva"] = self._yer_olc(d, simdi, fark)
+            if self._yer_hedef and all(z["ad"] != self._yer_hedef["ad"] for z in d["yuva"]):
+                self._yer_hedef = None                   # başka türe geçiliyor
+        h = self._yer_hedef
+        try:
+            en_cok = max(0, int(float(a.get("yer_oyuncu", 1))))
+        except (TypeError, ValueError):
+            en_cok = 1
+        oyuncu = d.get("oyuncu") or []
+        if h is not None:                                # başkası kasıyorsa (KS) ve daha tenha yer varsa oraya geç
+            if yer_kalabalik(h, oyuncu) <= en_cok:
+                self._yer_dolu = simdi
+            elif simdi - self._yer_dolu >= (1 if self._yer_yolda else 10):
+                y = yer_sec([z for z in d["yuva"] if z["ad"] != h["ad"]], int(d["sv"]), px, py, fark, self._yer_yasak, oyuncu, en_cok)
+                if y and yer_kalabalik(y, oyuncu) <= en_cok:
+                    self.log("%s kalabalık (%d oyuncu), daha boş yere geçiliyor." % (h["ad"], yer_kalabalik(h, oyuncu)))
+                    self._yer_yasak[h["ad"]] = simdi + 180
+                    h = None
+                self._yer_dolu = simdi
+        if h is not None and not self._yer_yolda:        # yuvada: canavar kalmadıysa ya da çok uzaklaştıysa yenisine geç
+            if d["yakin"]:
+                self._yer_bos = simdi
+            if uz(h) <= h["r"] + 1500 and simdi - self._yer_bos < 20:
+                return False
+            if uz(h) <= h["r"] + 1500:
+                self._yer_yasak[h["ad"]] = simdi + 180
+            h = None
+        if h is not None and simdi - self._yer_bas > 240:
+            self.log("%s yuvasına yürünemedi, başka yuva deneniyor." % h["ad"])
+            self._yer_yasak[h["ad"]] = simdi + 600
+            h = None
+        if h is None:
+            h = d["yuva"][0] if izle else yer_sec(d["yuva"], int(d["sv"]), px, py, fark, self._yer_yasak, oyuncu, en_cok) or None
+            self._yer_hedef, self._yer_bas = h, simdi
+            self._yer_dolu = simdi
+            if h is None:
+                self._yer_yolda = False
+                return False
+            if uz(h) > h["r"] * 0.7:
+                self.log("%s yuvasına yürünüyor (canavar seviyesi %d)." % (h["ad"], h["sv"]))
+        if uz(h) <= max(200.0, h["r"] * 0.6):
+            if self._yer_yolda:
+                self._kule_dur()
+                self.log("%s yuvasına gelindi, kasılıyor." % h["ad"])
+                self._hareket_sifirla = True             # gezinme çemberinin merkezi burası
+                self._sonraki.update({"hedef": simdi, "hedef_akilli": 0.0, "atak": simdi})
+            self._yer_yolda, self._yer_bos = False, simdi
+            return False
+        self._yer_yolda = True
+        self._yol_git(h["x"], h["y"])
+        return True
+
+    def _ibre_adim(self) -> bool:
+        """True: yeşilde basıldı. False: çubuk bekleniyor ya da kapandı, saldırı sürsün."""
+        if not self._ibre_an:
+            try:
+                kalan = (self.arka.istek("Runtime.evaluate", {"expression": IBRE_ZAMAN_JS, "returnByValue": True}).get("result") or {}).get("value")
+            except Exception:
+                kalan = None
+            if kalan is None:
+                if time.monotonic() > self._ibre_ara:    # beceri açılmadı
+                    self._ibre_ara = 0.0
+                return False
+            self._ibre_an = time.monotonic() + float(kalan)
+        kalan = self._ibre_an - time.monotonic()
+        if kalan > 0.25:
+            return False
+        tus = tus_adi(self.ayar.get("ibre_tus") or self.ayar.get("ibre_beceri") or "4")
+        if kalan > -0.3:                                 # daha geç kaldıysa oyun kendisi vurur
+            time.sleep(max(0.0, kalan - 0.01))
+            self._bas(tus)
+            self._ibre_isabet += kalan > -0.12
+        self._ibre_ara = self._ibre_an = self._hud_zaman = 0.0
+        return True
+
+    def _cekil_adim(self, can) -> bool:
+        """Can kritikken canavarlardan uzaklaş. True: çekiliyor (saldırma)."""
+        simdi = time.monotonic()
+        try:
+            alt = max(0.0, min(90.0, float(self.ayar.get("cekil_yuzde", 35) or 0)))
+        except (TypeError, ValueError):
+            alt = 35.0
+        if self._cekil_bas:
+            bitti = not can or can >= min(95.0, alt + 35) or simdi - self._cekil_bas > 6
+        elif not can or can >= min(90.0, alt + 25) or simdi < self._cekil_ara:
+            return False
+        else:
+            bitti = False
+        if not bitti:
+            if self._ibre_ara:                           # çubuk açıksa yeşili yine kaçırma
+                self._ibre_adim()
+            if simdi < self._cekil_t:
+                return bool(self._cekil_bas)
+            self._cekil_t = simdi + 0.3
+            try:
+                d = json.loads((self.arka.istek("Runtime.evaluate", {"expression": CEKIL_JS, "returnByValue": True}).get("result") or {}).get("value") or "{}")
+            except Exception:
+                d = {}
+            # kalabalıkta can bir anda biter: 3'ten fazla her canavar için eşik 4 puan yükselir (en çok 25)
+            n = int(d.get("n") or 0)
+            if not self._cekil_bas and can >= alt + min(25, 4 * max(0, n - 3)):
+                return False
+            if d.get("harita") in YER_HARITA and d.get("x") is not None and (n or self._cekil_bas):
+                if not self._cekil_bas:
+                    self._cekil_bas = simdi
+                    self.log("Can %%%d: geri çekiliyor." % can, rutin=True)
+                self._kule_git(float(d["x"]), float(d["y"]))
+                return True
+            if not self._cekil_bas:
+                return False
+        self._cekil_bas, self._cekil_ara = 0.0, simdi + 3       # hemen yeniden kaçma: arada vur
+        self._kule_dur()
+        self._sonraki.update({"hedef": simdi, "hedef_akilli": 0.0, "atak": simdi})
+        return False
+
+    def _kure_adim(self) -> bool:
+        """Yakına düşen kendi küremizin üstüne yürü. True: yolda (saldırma)."""
+        simdi = time.monotonic()
+        if simdi < self._kure_t:
+            return self._kure_yolda
+        self._kure_t = simdi + (0.2 if self._kure_yolda else 0.5)
+        can = self._can_yuzde()
+        try:
+            l = json.loads((self.arka.istek("Runtime.evaluate", {"expression": KURE_JS, "returnByValue": True}).get("result") or {}).get("value") or "[]")
+        except Exception:
+            l = []
+        self._kure_yasak = {k: s for k, s in self._kure_yasak.items() if s > simdi}
+        h = self._kure_hedef
+        if h and all(k["id"] != h["id"] for k in l):     # yerden kalktı
+            self.log("%s küresi alındı." % KURE_ADI.get(h["tur"], h["tur"]), rutin=True)
+            h = None
+        elif h and simdi - h["bas"] > 5:
+            self._kure_yasak[h["id"]] = simdi + 20
+            h = None
+        if h is None and can != 0:
+            h = next((dict(k, bas=simdi) for k in l if k["uz"] < 600 and k["id"] not in self._kure_yasak
+                      and not (k["tur"] == "heal" and can is not None and can > 80)), None)      # can doluyken şifa boşa gider
+        self._kure_hedef = h if can != 0 else None
+        if self._kure_hedef:
+            self._kure_yolda = True
+            self._yol_git(h["x"], h["y"])
+            return True
+        if self._kure_yolda:
+            self._kule_dur()
+            self._sonraki.update({"hedef": simdi, "hedef_akilli": 0.0, "atak": simdi})
+        self._kure_yolda = False
+        return False
+
+    def _gorev_tanim_oku(self) -> None:
+        """Görev listesini ayrı bağlantıyla okur (birkaç saniye sürer; saldırı döngüsünü bekletmez)."""
+        g = ArkaPlanGonderici()
+        try:
+            g.baglan(str(self.ayar.get("sekme_ara", "")).strip(), odak=False)
+            g.ws.settimeout(30)
+            f = g.istek("Runtime.evaluate", {"awaitPromise": True, "objectGroup": "oaGorev", "expression":
+                "(async () => { const s = [...document.scripts].map(x => x.src).find(x => /assets\\/index-/.test(x)); const m = await import(s); "
+                "return Object.values(m).find(v => typeof v === 'function'); })()"})["result"]["objectId"]
+            oz = lambda i: g.istek("Runtime.getProperties", {"objectId": i, "ownProperties": True})
+            kap = next(x for x in oz(f)["internalProperties"] if x["name"] == "[[Scopes]]")["value"]["objectId"]
+            mod = next(x for x in oz(kap)["result"] if x["value"].get("description") == "Module")["value"]["objectId"]
+            nes = [p["value"]["objectId"] for p in oz(mod)["result"] if (p.get("value") or {}).get("className") == "Object" and p["value"].get("objectId")]
+            r = g.istek("Runtime.callFunctionOn", {"objectId": nes[0], "returnByValue": True, "arguments": [{"objectId": x} for x in nes],
+                                                    "functionDeclaration": GOREV_TANIM_JS})
+            t = json.loads(r["result"].get("value") or "{}")
+            g.istek("Runtime.releaseObjectGroup", {"objectGroup": "oaGorev"})
+            if t.get("liste"):
+                self._gorev_tanim, self._gorev_tanim_t = t, time.monotonic() + 6 * 3600
+        except Exception as e:
+            self.log("Görev listesi okunamadı: %r" % e, rutin=True)
+        finally:
+            g.kapat()
+
+    def _gorev_adim(self):
+        """Görevleri al, hedefini kes, teslim et. 'yol': NPC'ye gidiyor (saldırma). None: kasmaya devam (hedef varsa _gorev_kes dolu)."""
+        simdi = time.monotonic()
+        if simdi < self._gorev_t:
+            return "yol" if self._gorev_npc else None
+        self._gorev_t = simdi + (0.4 if self._gorev_npc else 20)
+        if simdi >= self._gorev_tanim_t:
+            self._gorev_tanim_t = simdi + 600                # okunamazsa 10 dk sonra yine dene
+            threading.Thread(target=self._gorev_tanim_oku, daemon=True).start()
+        if not self._gorev_tanim:
+            return None
+        try:
+            s = json.loads((self.arka.istek("Runtime.evaluate", {"expression": GOREV_JS, "returnByValue": True}).get("result") or {}).get("value") or "{}")
+        except Exception:
+            s = {}
+        if not s.get("ok") or s["harita"] not in YER_HARITA:
+            return None
+        self._gorev_yasak = {k: v for k, v in self._gorev_yasak.items() if v > simdi}
+        san = next((x for x in (("azrail_chest", "Azrail Sandığı"), ("sancak_chest", "Sancak Sandığı")) if (x[0] != "azrail_chest" or self.ayar.get("gorev_yap")) and (s["mat"].get(x[0]) or 0) > 0), None)
+        evo = s["mat"].get("evo_scroll") or 0
+        if not san and self._sandik_evo and simdi >= self._sandik_t:
+            yeni = evo - self._sandik_evo[0]
+            self.log("Sandıklar bitti: %s, şu an %d tane var." % ("%d Evrim Parşömeni çıktı" % yeni if yeni > 0 else "Evrim Parşömeni çıkmadı", evo))
+            self._sandik_evo = None
+        if san and simdi >= self._sandik_t:                  # ödül kartını döngüdeki "Tamam" kapatır
+            self._sandik_t = simdi + 15
+            self._sandik_evo = self._sandik_evo or (evo,)
+            n = min(5, int(s["mat"][san[0]]))
+            self.log("%s açılıyor%s." % (san[1], " (%d tane)" % n if n > 1 else ""))
+            self.arka.istek("Runtime.evaluate", {"expression": BOSS_WS_JS, "returnByValue": True})
+            self.arka.istek("Runtime.evaluate", {"expression": "(() => { const S = window.__oaB; if (!S || !S.ws || S.ws.readyState !== 1) return false; "
+                                                 "S.ws.send(JSON.stringify({t: 'use', key: '%s', n: %d, req: Math.random().toString(36).slice(2) + Date.now().toString(36)})); return true; })()" % (san[0], n), "returnByValue": True})
+        if "liste" in self._gorev_tanim:
+            self._gorev_tanim["q"] = gorev_liste(self._gorev_tanim.pop("liste"), s)
+        g = gorev_sec(self._gorev_tanim, s, self._gorev_yasak, bool(self.ayar.get("gorev_kule")) and simdi >= self._kg_yasak) if self.ayar.get("gorev_yap") else None
+        if self.ayar.get("at_al", False) and not (g and g[0] == "teslim"):
+            g = at_gorevi(s, self._gorev_yasak) or g
+        if self.ayar.get("muhur_ver", False):
+            parca = s["mat"].get("seal_piece") or 0
+            if self._gorev_npc and self._gorev_npc.get("parca", 0) > parca:      # teslim alındı: yarına kadar bir daha gitme
+                self.log("Mühür teslim edildi: %d parça, %d Sancak Sandığı geldi." % (self._gorev_npc["parca"] - parca, s["mat"].get("sancak_chest") or 0))
+                self._muhur_yaz(s["gun"])
+            if not (g and g[0] == "teslim"):
+                g = muhur_gorevi(s, self._muhur_oku(), self._gorev_yasak) or g
+        for q in self._gorev_tanim["q"] if self.ayar.get("gorev_yap") else ():   # kendisinin yapamayacağı hedefi kalan sınav görevini haber ver
+            if q["id"] in s["a"] and q["sec"] and q["id"] not in self._gorev_yazildi:
+                k = gorev_kalan(q, s)
+                if k and all(h["kind"] not in ("kill", "tower") and h["key"] not in AZRAIL_MALZEME for h, _ in k):
+                    self.log("Görev: %s için kalan: %s (kasarken toplanır)." % (q["ad"], ", ".join(
+                        "Kadim Kule %d. kat" % h["n"] if h["kind"] == "tower" else "%d %s" % (n, {"master_scroll": "Usta Parşömeni", "kor_seal": "Kor Mührü",
+                        "strong_branch": "Güçlü Dal"}.get(h["key"], h["key"])) if h["kind"] == "collect" else "%d. seviye" % h["n"] for h, n in k)))
+                else:
+                    continue
+                self._gorev_yazildi.add(q["id"])
+        if g and g[0] == "kule":
+            if s["harita"] != "bazaar" and s["muc"] < 60:     # dönüş ışınlanmasına mücevher kalsın
+                return None
+            self._gorev_kes, self._gorev_npc, self._olc, self._yer_hedef = None, None, None, None
+            self._yer_yolda, self._hareket_sifirla, self._kule_koy_t = False, True, simdi
+            self._kg = {"f": 0, "boss": False, "ic": 0.0, "bas": simdi, "isin": 0, "isin_t": 0.0, "t": 0.0, "son": True}
+            h = g[2]
+            self.log("Görev: %s için Kadim Kule'ye giriliyor, Azrail kesilecek (%s)." % (g[1]["ad"], "%d. kat gerekiyor" % h["n"] if h["kind"] == "tower" else
+                     "%d/%d %s" % (s["mat"].get(h["key"], 0), h["n"], {"evo_scroll": "Evrim Parşömeni", "master_scroll": "Usta Parşömeni"}[h["key"]])))
+            return "yol"
+        eski = self._gorev_kes
+        self._gorev_kes = dict(zip(("map", "mon", "kalan"), g[2]), id=g[1]["id"]) if g and g[0] == "kes" else None
+        if (eski or {}).get("id") != (self._gorev_kes or {}).get("id"):
+            self._yer_hedef, self._olc, self._yer_t = None, None, 0.0
+            if self._gorev_kes:
+                self.log("Görev: %s için %d canavar kesilecek (%s)." % (g[1]["ad"], g[2][2], HARITA_ADI[g[2][0]]))
+        if not g or g[0] == "kes" or (s["harita"] != "bazaar" and s["muc"] < 60):      # dönüş ışınlanmasına mücevher kalsın
+            if self._gorev_npc:
+                self._gorev_npc, self._yer_yolda, self._yer_hedef, self._hareket_sifirla = None, False, None, True
+            return None
+        n = self._gorev_npc
+        if not n or n["is"] != (g[0], g[1]["id"]):
+            n = self._gorev_npc = {"is": (g[0], g[1]["id"]), "bas": simdi, "isin": 0, "isin_t": 0.0, "sor": 0.0, "say": 0}
+            self._olc, self._yer_hedef = None, None
+            self.log("Görev %s: %s%s." % ("teslim ediliyor" if g[0] == "teslim" else "alınıyor", g[1]["ad"],
+                                          " (ödül: kalıcı Saldırı)" if g[0] == "teslim" and g[1]["sec"] else ""))
+        self._yer_yolda = True
+        yer = s["npc"].get(g[2])
+        if simdi >= self._es_yaz_t:                          # eşi nerede olduğunu görsün, beklesin
+            self._es_yaz_t = simdi + 1
+            self._es_yaz(s, int(s["sv"]))
+        self._oto_kapat(s.get("oto"), simdi)
+        if simdi - n["bas"] > 240 or n["say"] >= 3 or (s["harita"] != "bazaar" and not self._boss_isin(n, "bazaar", simdi)):
+            self.log("Görev: %s şu an yapılamadı, bir saat sonra yine denenecek." % g[1]["ad"])
+            self._gorev_yasak[g[1]["id"]] = simdi + 3600
+        elif s["harita"] == "bazaar" and yer:
+            if math.hypot(yer[0] - s["px"], yer[1] - s["py"]) > 200:
+                self._yol_git(float(yer[0]), float(yer[1]))
+            elif simdi >= n["sor"]:
+                self._kule_dur()
+                n["sor"], n["say"] = simdi + 3, n["say"] + 1
+                if g[1]["id"] == "muhur":
+                    n["parca"] = s["mat"]["seal_piece"]
+                self.arka.istek("Runtime.evaluate", {"expression": BOSS_WS_JS, "returnByValue": True})
+                self.arka.istek("Runtime.evaluate", {"expression": "(() => { const S = window.__oaB; if (!S || !S.ws || S.ws.readyState !== 1) return false; "
+                    "S.ws.send(JSON.stringify(Object.assign(%s, {req: Math.random().toString(36).slice(2) + Date.now().toString(36)}))); return true; })()"
+                    % json.dumps({"t": "sancak", "op": "give"} if g[1]["id"] == "muhur" else {"t": "mount", "op": "claim" if g[0] == "teslim" else "quest"} if g[1]["id"] == "seyis_at" else {"t": "quest", "op": "turnin" if g[0] == "teslim" else "accept", "id": g[1]["id"],
+                                  **({"pick": "atk"} if g[0] == "teslim" and g[1]["sec"] else {})}), "returnByValue": True})
+        return "yol"
+
+    def _muhur_dosya(self) -> str:
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_muhur_%d.txt" % KOPYA)
+
+    def _muhur_oku(self) -> str:
+        if self._muhur_gun is None:
+            try:
+                with open(self._muhur_dosya(), encoding="utf-8") as f:
+                    self._muhur_gun = f.read().strip()
+            except OSError:
+                self._muhur_gun = ""
+        return self._muhur_gun
+
+    def _muhur_yaz(self, gun: str) -> None:
+        self._muhur_gun = gun
+        try:
+            with open(self._muhur_dosya(), "w", encoding="utf-8") as f:
+                f.write(gun)
+        except OSError:
+            pass
+
+    def _kg_bitir(self, yazi: str, sure: float = 0) -> None:
+        self._kg, self._kg_yasak, self._gorev_t = None, time.monotonic() + sure, 0.0
+        self._yer_t, self._yer_hedef, self._hareket_sifirla = 0.0, None, True
+        self.log(yazi)
+
+    def _kg_adim(self) -> bool:
+        """Görev için Kadim Kule. True: yolda ya da çıkıyor (bu tur başka iş yapma). False: Kuleler modu sürdürsün."""
+        kg, simdi = self._kg, time.monotonic()
+        if simdi < kg["t"]:
+            if kg["son"]:
+                time.sleep(0.1)
+            return kg["son"]
+        kg["t"], kg["son"] = simdi + 0.5, True
+        try:
+            d = self._kule_oku()
+        except Exception:
+            self._kopuk = True
+            return True
+        harita, k = d.get("harita"), d.get("kule") or {}
+        if harita == "tower":                                # çıkış yok: Azrail ölünce Kuleler modu kapıdan çıkar
+            kg["ic"], kg["f"], kg["son"] = kg["ic"] or simdi, max(kg["f"], int(k.get("f") or 0)), False
+            kg["boss"] = kg["boss"] or bool(k.get("done") and k.get("puzzle") == "boss")
+        elif not harita:
+            pass
+        elif kg["ic"]:
+            if kg["boss"]:                                   # bekleme süresi girişten sayılır: o arada kas
+                self._kg_bitir("Görev: Azrail yenildi, kuleden çıkıldı.", max(60, 15 * 60 + 20 - (simdi - kg["ic"])))
+            else:
+                self._kg_bitir("Görev: Kadim Kule'de %d. katta kalındı, Azrail yenilemedi. Bir saat sonra yine denenecek." % kg["f"], 3600)
+        elif simdi - kg["bas"] > 600 or (harita != "bazaar" and not self._boss_isin(kg, "bazaar", simdi)):
+            self._kg_bitir("Görev: Kadim Kule'ye girilemedi. Bir saat sonra yine denenecek.", 3600)
+        elif harita == "bazaar":
+            kg["son"] = False
+        return self._kg is None or kg["son"]
+
+    # ---- rapor: saat saat kazanç ve önemli olaylar (dosyada durur, program kapansa da kalır) ----
+    def _rapor_oku(self) -> dict:
+        if self._rapor is None:
+            try:
+                with open(RAPOR_DOSYA, encoding="utf-8") as f:
+                    self._rapor = json.load(f)
+                self._rapor["saat"], self._rapor["olay"]
+            except Exception:
+                self._rapor = {"saat": {}, "olay": []}
+        return self._rapor
+
+    def _rapor_tik(self, zorla: bool = False) -> None:
+        """Son bakıştan beri kazanılanı bulunduğu saate ekle (dakikada bir)."""
+        simdi = time.monotonic()
+        if simdi < self._rapor_t and not zorla:
+            return
+        self._rapor_t = simdi + 60
+        o = self.ozet
+        an = {k: o[k] for k in ("tp", "seviye", "olum", "oz", "muc")}
+        an["sn"] = o["sure"] + ((simdi - o["bas"]) if self.calisiyor and o["bas"] else 0)
+        eski, self._rapor_son = self._rapor_son, an
+        try:
+            r = self._rapor_oku()
+            h = r["saat"].setdefault(str(int(time.time() // 3600)), {})
+            for k, v in an.items():
+                h[k] = h.get(k, 0) + max(0, v - eski.get(k, 0))
+            alt = int(time.time() // 3600) - 72
+            r["saat"] = {k: v for k, v in r["saat"].items() if int(k) > alt}
+            r["olay"] = [x for x in r["olay"] if x[0] > alt * 3600][-500:]
+            with open(RAPOR_DOSYA + ".yeni", "w", encoding="utf-8") as f:
+                json.dump(r, f, ensure_ascii=False)
+            os.replace(RAPOR_DOSYA + ".yeni", RAPOR_DOSYA)
+        except Exception:
+            pass
+
+    def rapor_yazi(self, saat: int = 12) -> str:
+        """Son saatlerin özeti. Hiç kayıt yoksa boş."""
+        r = self._rapor_oku()
+        alt = time.time() - saat * 3600
+        h = [v for k, v in list(r["saat"].items()) if (int(k) + 1) * 3600 > alt]
+        t = {k: sum(x.get(k, 0) for x in h) for k in ("sn", "tp", "seviye", "olum", "oz", "muc")}
+        if t["sn"] < 60:
+            return ""
+        y = "Son %d saat: %s çalıştı · TP +%s" % (saat, sure_yazi(t["sn"]), sayi_yaz(t["tp"]))
+        if t["seviye"]:
+            y += " · %d seviye" % t["seviye"]
+        y += " · Öz +%s · Mücevher +%s · Ölüm %d" % (sayi_yaz(t["oz"]), sayi_yaz(t["muc"]), t["olum"])
+        olay = [x for x in list(r["olay"]) if x[0] > alt]
+        boss = {}
+        for x in olay:
+            if x[1] == "boss":
+                boss[x[2]] = boss.get(x[2], 0) + 1
+        if boss:
+            y += "\nBoss: " + ", ".join(a + (" (%d kez)" % n if n > 1 else "") for a, n in boss.items())
+        gan = [x[2] for x in olay if x[1] == "ganimet"]
+        if gan:
+            y += "\n" + "\n".join(gan[-5:])
+        diger = [x[2] for x in olay if x[1] not in ("boss", "ganimet")]
+        if diger:
+            y += "\n" + " · ".join(diger[-5:])
+        return y
+
+    def boss_defteri(self) -> list:
+        """Son 3 günün boss'ları, yeniden eskiye: (gün, saat, boss, düşenler)."""
+        r = []
+        for z, tur, y in list(self._rapor_oku()["olay"]):
+            if tur == "ganimet":
+                ad, _, ne = y.partition(" ganimeti: ")
+                r.append((z, ad, ne))
+            elif tur == "boss":
+                r.append((z, y, None))
+        # "X yenildi" ile "X ganimeti" aynı boss'un iki kaydı: ganimeti yazılmışsa yalnız onu göster
+        s = [x for i, x in enumerate(r) if x[2] is not None or not any(o[2] is not None and o[1] == x[1] and 0 <= o[0] - x[0] < 180 for o in r[i + 1:i + 4])]
+        bugun = time.strftime("%d.%m")
+        s = [(time.strftime("%d.%m", time.localtime(z)), time.strftime("%H:%M", time.localtime(z)), ad, ne if ne is not None else "ganimeti kaydedilmemiş") for z, ad, ne in reversed(s)]
+        return [("Bugün" if g == bugun else g, sa, ad, ne) for g, sa, ad, ne in s]
+
+    def _rapor_olay(self, t: str) -> None:
+        """Mesajlardan rapora girecekleri ayıkla."""
+        z = re.match(r"(\w+) yenildi! \(bu oturumda", t)
+        if z:
+            self._zindan_bitti(next((x for x in ZINDAN_BOSS.values() if x.startswith(z.group(1))), z.group(1)))
+            return
+        if t.endswith(" yenildi."):
+            tur, y = "boss", t[:-len(" yenildi.")]
+        elif " ganimeti: " in t:
+            tur, y = "ganimet", t
+        elif " seni kesti" in t:
+            tur, y = "diger", t.rstrip(".")
+        elif t.startswith(("Kuşandı:", "Kilitledi:", "Görev teslim")):
+            tur, y = "diger", t.rstrip(".")
+        else:
+            return
+        self._rapor_oku()["olay"].append([int(time.time()), tur, y])
+
+    def _boss_isin(self, bg: dict, harita: str, simdi: float) -> bool:
+        """Haritaya ışınlan (20 sn arayla en çok 3 deneme). False: olmadı."""
+        if simdi < bg["isin_t"]:
+            return True
+        if bg["isin"] >= 3:
+            return False
+        bg["isin"] += 1
+        bg["isin_t"] = simdi + 20
+        m = {"t": "worldboss", "op": "go"} if harita == "worldboss" else {"t": "travel", "map": harita, "confirm": harita == "black"}
+        self.arka.istek("Runtime.evaluate", {"expression": "(() => { const S = window.__oaB; if (!S || !S.ws || S.ws.readyState !== 1) return false; "
+            "S.ws.send(JSON.stringify(Object.assign(%s, {req: Math.random().toString(36).slice(2) + Date.now().toString(36)}))); return true; })()"
+            % json.dumps(m), "returnByValue": True})
+        return True
+
+    def _run_bas(self) -> bool:
+        """Rün parçalarını bas. True: bir şey gönderildi, az sonra sonucuna bak."""
+        try:
+            d = json.loads((self.arka.istek("Runtime.evaluate", {"expression": RUN_JS, "returnByValue": True}).get("result") or {}).get("value") or "{}")
+            if not d.get("ok"):
+                return False
+            if self._run_eq is not None:                     # az önce basıldı: sonucu yaz; olmadıysa bir dakika sonra yine dene
+                eski, self._run_eq = self._run_eq, None
+                y = ["%s Sv.%d → %d" % (RUN_ADI[k][0], eski.get(k, 0), d["eq"][k]) for k in RUN_ADI if d["eq"].get(k, 0) > eski.get(k, 0)]
+                if y:
+                    self.log("Rün yükseldi: %s." % ", ".join(y))
+                return False
+            isler = run_isleri(d)
+            if not isler:
+                return False
+            self.arka.istek("Runtime.evaluate", {"expression": BOSS_WS_JS, "returnByValue": True})
+            for m in isler:
+                self.arka.istek("Runtime.evaluate", {"expression": "(() => { const S = window.__oaB; if (!S || !S.ws || S.ws.readyState !== 1) return false; "
+                    "S.ws.send(JSON.stringify(Object.assign(%s, {req: Math.random().toString(36).slice(2) + Date.now().toString(36)}))); return true; })()" % json.dumps(m), "returnByValue": True})
+            self._run_eq = dict(d["eq"])
+            return True
+        except Exception:
+            return False
+
+    def _zindan_bitti(self, ad: str) -> None:
+        """Zindan boss'u öldü: önceki 12 sn'de düşenler onun, sonrakiler de bir dakika boyunca eklenir."""
+        simdi = time.monotonic()
+        if self._zg and self._zg["ad"] == ad:
+            return
+        if self._zg:
+            self._zindan_yaz()
+        self._zg = {"ad": ad, "t": simdi, "sandik": []}
+        self._rapor_oku()["olay"].append([int(time.time()), "boss", ad])
+
+    def _zindan_yaz(self) -> None:
+        z, self._zg = self._zg, None
+        l = [x for x in self._zg_gan if -12 < x["t"] - z["t"] < 15]
+        self._zg_gan = []
+        y = [x for x in (ganimet_yazi(l), " · ".join(z["sandik"])) if x]
+        self.log("%s ganimeti: %s" % (z["ad"], " · ".join(y) or "eşya düşmedi"))
+
+    def _zindan_ganimet(self, simdi: float) -> None:
+        """Zindan boss'larından ve sandıklarından gelenleri Boss ganimeti sayfasına yaz."""
+        if simdi < self._zg_t or self.arka is None or self._bg:
+            return
+        self._zg_t = simdi + 1.5
+        try:
+            l = json.loads((self.arka.istek("Runtime.evaluate", {"expression": OLAY_JS, "returnByValue": True}).get("result") or {}).get("value") or "[]")
+        except Exception:
+            l = []
+        for x in l:
+            if x["tur"] == "loot" and x["once"] < 60:
+                self._zg_gan.append(dict(x, t=simdi - float(x["once"])))
+            elif x["tur"] == "sandik" and x["once"] < 600 and ZINDAN_SANDIK.search(x["ad"]):
+                y = "%s: %s" % (x["ad"], ", ".join(str(n) for n in x["ne"]) or "boş")
+                if self._zg:
+                    self._zg["sandik"].append(y)
+                else:                                        # sonradan açılan sandık: kendi satırı
+                    self.log("%s ganimeti: %s" % (x["ad"], y.partition(": ")[2]))
+        if not self._zg:
+            self._zg_gan = [x for x in self._zg_gan if simdi - x["t"] < 20]
+        elif simdi - self._zg["t"] > 60:
+            self._zindan_yaz()
+
+    def _boss_olay(self, simdi: float):
+        """Gelen ganimeti biriktir. Bir oyuncu kestiyse (ad, giden Şan) döner."""
+        kesen = None
+        try:
+            l = json.loads((self.arka.istek("Runtime.evaluate", {"expression": OLAY_JS, "returnByValue": True}).get("result") or {}).get("value") or "[]")
+            for x in l:
+                if x["tur"] == "loot":
+                    self._bg["gan"].append(dict(x, t=simdi - float(x["once"])))
+                elif x["tur"] == "dead" and x["kesen"] and x["once"] < 60:
+                    kesen = (x["kesen"], int(x["san"]))
+        except Exception:
+            pass
+        return kesen
+
+    def _boss_ganimet(self) -> None:
+        """Yenilen boss'tan gelenleri mesaj olarak yaz (rapora da girer)."""
+        bg = self._bg
+        if not bg.get("yendi"):
+            return
+        bg["yendi"] = False
+        oz, muc = self.ozet["oz"] - bg["oz"], self.ozet["muc"] - bg["muc"]
+        y = [x for x in (ganimet_yazi(bg["gan"]), "+%s öz" % sayi_yaz(oz) if oz > 0 else "", "+%s mücevher" % sayi_yaz(muc) if muc > 0 else "") if x]
+        self.log("%s ganimeti: %s" % (bg["ad"], " · ".join(y) or "eşya düşmedi"))
+
+    def _boss_bitir(self, yazi: str, simdi: float, yasak: float = 0) -> None:
+        """Boss işi kapandı: geldiği haritaya dönüşe geç."""
+        bg = self._bg
+        self.log(yazi)
+        if yasak and bg.get("id"):
+            self._bg_yasak[bg["id"]] = simdi + yasak
+        try:
+            bekle = max(0.0, min(300.0, float(self.ayar.get("boss_bekle", 10) or 0)))
+        except (TypeError, ValueError):
+            bekle = 10.0
+        if bg["map"] == "valley":                        # vadide vurulduktan sonraki 10 sn içinde ayrılmak yenilgi sayılıyor
+            bekle = max(bekle, 12.0)
+        bg["gan"] = [x for x in bg["gan"] if simdi - x["t"] < 12]      # boss ölmeden önceki canavar ganimeti sayılmasın
+        bg.update({"don": True, "isin": 0, "isin_t": 0.0, "don_t": simdi + (bekle if bg["vurdu"] and not yasak else 0)})
+        self._kule_dur()
+
+    def _boss_git_adim(self):
+        """Doğan boss'a git, vur, bitince dön. None: boss işi yok, 'yol': yolda / bekliyor (saldırma), 'vur': boss hedefte."""
+        simdi = time.monotonic()
+        if simdi < self._bg_t:
+            return self._bg_son
+        self._bg_t = simdi + (0.25 if self._bg else 3.0)
+        self._bg_son = None
+        try:
+            oku = lambda js: json.loads((self.arka.istek("Runtime.evaluate", {"expression": js, "returnByValue": True}).get("result") or {}).get("value") or "{}")
+            d, w = oku(YER_JS), oku(BOSS_WS_JS)
+            if w.get("hazir") and simdi >= self._bg_iste:
+                self._bg_iste = simdi + (8 if self._bg else 30)
+                self.arka.istek("Runtime.evaluate", {"expression": BOSS_ISTE_JS, "returnByValue": True})
+        except Exception:
+            return None
+        if not d.get("ok"):
+            self._hedef_turu()                           # oyun nesnesini bulur
+            return None
+        liste, sunucu = w.get("list") or [], float(w.get("simdi") or 0) + float(w.get("skew") or 0)
+        harita, sv, px, py = d["harita"], int(d["sv"]), float(d["px"]), float(d["py"])
+        ev = yer_harita(sv, str(self.ayar.get("yer_ust", "coast")))
+        sk = {}
+        try:
+            sk = oku(SK_JS)
+            liste = liste + sk_boss(sk, sunucu)
+        except Exception:
+            if self._bg and self._bg["map"] == "exile":
+                return self._bg_son                      # okunamadı: bitti sanma
+        bg = self._bg
+        if bg is None:
+            if harita not in YER_HARITA + ("valley", "worldboss", "exile") or not w.get("at") or w["simdi"] - w["at"] > 120000:
+                return None                              # zindanda karışma; liste eskiyse bekle
+            self._bg_yasak = {k: s for k, s in self._bg_yasak.items() if s > simdi}
+            canli = {x.get("id"): x for x in liste if x.get("alive")}
+            self._bg_zor = {k: z for k, z in self._bg_zor.items() if k in canli}
+            zor = {k for k, z in self._bg_zor.items() if boss_zor_mu(z, canli[k], simdi)}
+            b = boss_sec(liste, sunucu, sv, harita, px, py, float(d.get("muc") or 0), set(self._bg_yasak) | zor, bool(self.ayar.get("boss_kara")))
+            if not b and harita not in ("worldboss", "valley"):
+                return None
+            bg = self._bg = {"id": b.get("id"), "ad": b.get("name"), "map": b.get("map"), "bas": simdi, "don": not b, "isin": 0, "isin_t": 0.0,
+                             "geri": ev if harita in ("worldboss", "valley", "exile") else harita, "olum": self.ozet["olum"], "bekle": 0.0, "vurdu": False,
+                             "gan": [], "yendi": False, "sz": sunucu, "oz": self.ozet["oz"], "muc": self.ozet["muc"]}
+            self._boss_olay(simdi)                       # eskiden kalanları boşalt
+            bg["gan"] = []
+            self._olc, self._yer_hedef = None, None      # yarım kalan yer ölçümü boss süresiyle bozulmasın
+            if b:
+                if self._bg_zor.pop(bg["id"], None):
+                    self.log("%s artık bitirilebilir, geri dönülüyor." % bg["ad"])
+                self.log("%s (Sv. %s) için %s haritasına gidiliyor." % (bg["ad"], b.get("level"), HARITA_ADI.get(bg["map"], bg["map"])))
+        self._yer_yolda = True
+        self._bg_son = "yol"
+        kesen = self._boss_olay(simdi)
+        if kesen and not bg["don"]:                      # kesilince 45 sn Şan korumasıyla çık; bu doğuşa dönme
+            self.log("%s seni kesti%s." % (kesen[0], ", %d Şan gitti" % kesen[1] if kesen[1] else ""))
+            self._boss_bitir("%s bırakılıyor: orada rakip oyuncular var." % bg["ad"], simdi, 12600)
+        if bg["don"] and simdi < bg.get("don_t", 0):     # boss'un yerinde biraz bekle; düşen küre varsa al
+            if self.ayar.get("kure_topla", True):
+                self._kure_adim()
+            return "yol"
+        if bg["don"]:
+            self._boss_ganimet()
+            if harita == bg["geri"] or harita not in YER_HARITA + ("valley", "worldboss", "exile") or not self._boss_isin(bg, bg["geri"], simdi):
+                self._bg = self._bg_son = None
+                self._yer_yolda, self._hareket_sifirla = False, True
+                self._sonraki.update({"hedef": simdi, "hedef_akilli": 0.0, "atak": simdi})
+            return self._bg_son
+        b = next((x for x in liste if x.get("id") == bg["id"] and x.get("map") == bg["map"]), None)
+        kalan = None if b is None or not b.get("nextAt") else (b["nextAt"] - sunucu) / 1000
+        if b is None or (not b.get("alive") and (kalan is None or kalan > 120)):
+            bg["yendi"] = bg["vurdu"]
+            kacti = bg["map"] == "exile" and bg["vurdu"] and sk.get("kanal") not in ((sk.get("f") or {}).get("done") or []) and not ((sk.get("son") or {}).get("won") and float(sk["son"].get("at") or 0) > bg["sz"])
+            self._boss_bitir("%s %s." % (bg["ad"], "kaçtı, yenilemedi" if kacti else "yenildi" if bg["vurdu"] else "varmadan bitmiş, geri dönülüyor"), simdi)
+        elif self.ozet["olum"] - bg["olum"] >= 6:
+            self._boss_bitir("%s 6 kez öldürdü, bu seferlik bırakılıyor." % bg["ad"], simdi, 3600)
+        elif simdi - bg["bas"] > (1860 if bg["map"] == "exile" else 900):
+            self._boss_bitir("%s süresinde bitmedi, bırakılıyor." % bg["ad"], simdi, 1800)
+        elif harita != bg["map"]:
+            if not self._boss_isin(bg, bg["map"], simdi):
+                self._boss_bitir("%s haritasına ışınlanılamadı, boss atlanıyor." % HARITA_ADI.get(bg["map"], bg["map"]), simdi, 1800)
+        else:
+            bg.update({"isin": 0, "isin_t": 0.0})
+            try:
+                v = oku(BOSS_VUR_JS % json.dumps(bg["ad"]))
+            except Exception:
+                v = {}
+            if v.get("gor"):
+                bg["bekle"] = 0.0
+                if v["durum"] == "uzak":
+                    self._yol_git(v["x"], v["y"])
+                    return "yol"
+                self._yer_yolda = False                  # boss'un yanında: can azalınca geri çekilme çalışsın
+                if simdi >= bg.get("sinir_t", 0):
+                    bg["sinir_t"] = simdi + 2
+                    self.arka.istek("Runtime.evaluate", {"expression": SINIR_JS % (float(b["x"]), float(b["y"]), 0.85 * BOSS_IP.get(bg["id"], 560)), "returnByValue": True})
+                if v["durum"] == "vur":
+                    if not bg["vurdu"]:
+                        self.log("%s hedefte, vuruluyor." % bg["ad"])
+                    bg["vurdu"] = True
+                    self._bg_son = "vur"
+                    o, can = bg.setdefault("olcu", []), v.get("can")
+                    if self.ayar.get("boss_zor", True) and can is not None and (not o or simdi - o[-1][0] >= 2):
+                        o.append((simdi, float(can)))
+                        hiz = boss_birak(o, (1860 if bg["map"] == "exile" else 900) - (simdi - bg["bas"]))
+                        if hiz is not None:
+                            self._bg_zor[bg["id"]] = {"hiz": hiz, "olcu": []}
+                            self._boss_bitir("%s bırakılıyor: canı %%%d, bu hızla %s. Yardım gelirse geri dönülecek." % (
+                                bg["ad"], can, "%d dakika sürer" % (can / hiz / 60) if hiz > 0.002 else "bitmiyor"), simdi, 1)
+                            return "yol"
+            elif math.hypot(b["x"] - px, b["y"] - py) > 250:
+                self._yol_git(float(b["x"]), float(b["y"]))
+            else:                                        # yerinde: doğmasını bekle
+                if not bg["bekle"]:
+                    bg["bekle"] = simdi
+                    self._kule_dur()
+                if simdi - bg["bekle"] > (25 if b.get("alive") else 180):
+                    self._boss_bitir("%s yerinde yok, bırakılıyor." % bg["ad"], simdi, 900)
+        return self._bg_son
+
+    def _yer_sifirla(self) -> None:
+        self._bg, self._bg_son, self._bg_t, self._bg_iste, self._bg_yasak = None, None, 0.0, 0.0, {}
+        self._bg_zor = {}
+        self._gorev_t, self._gorev_npc, self._gorev_kes, self._gorev_yasak = 0.0, None, None, {}
+        self._sandik_t = self._at_t = 0.0
+        self._muhur_gun, self._sandik_evo = None, None
+        self._zg, self._zg_gan, self._zg_t = None, [], 0.0
+        self._run_eq = None
+        self._at_yol = (0.0, -1)
+        self._kg, self._kg_yasak = None, 0.0             # görev için Kadim Kule çıkışı (Kuleler modu geçici çalışır)
+        self._kure_hedef, self._kure_t, self._kure_yasak, self._kure_yolda = None, 0.0, {}, False
+        self._ibre_ara = self._ibre_an = self._cekil_bas = self._cekil_t = self._cekil_ara = 0.0
+        self._yer_t = self._yer_dolu = self._yer_bas = self._yer_bos = self._yer_isin_t = 0.0
+        self._yer_yolda, self._yer_hedef, self._yer_isin, self._yer_yasak = False, None, 0, {}
+        self._olc, self._olcum = None, None
+        self._oz_t = 0.0                                 # tasarruf hâli durdur/başlat ile unutulmaz
+
+    def _olu(self) -> bool:
+        """Ölüyken oyun kuşanmayı, satışı ve alışverişi geri çevirir."""
+        self._hud_zaman = 0.0
+        self._hud_guncelle()
+        return self._can_yuzde() == 0
+
+    def _esya_bakim(self) -> None:
+        """Daha güçlü eşyayı kuşan; güzel efsunluyu ve üstünden çıkanı kilitle. Giyilenler hep not edilir: hiç satılmazlar."""
+        a = self.ayar
+        try:
+            self.arka.istek("Runtime.evaluate", {"expression": BOSS_WS_JS, "returnByValue": True})
+            u = self.arka.istek("Runtime.evaluate", {"expression": ESYA_BAKIM_JS % (esya_bakim_ayar(a), "false"), "returnByValue": True})
+            d = json.loads((u.get("result") or {}).get("value") or "{}")
+        except Exception:
+            return
+        for e in d.get("takilan") or []:
+            self.log("Kuşandı: %s (canavara karşı %%%d daha güçlü)." % (esya_adi(e), e["yeni"] - e["eski"]))
+        for e in d.get("cikan") or []:
+            self.log("Üstünden çıkan eşya kilitlendi: %s." % esya_adi(e))
+        bilgi = {k: (ad, birim) for k, ad, birim, _d in EFSUNLAR}
+        for e in d.get("kilit") or []:
+            self.log("Kilitledi: %s (%s)." % (esya_adi(e), ", ".join("%s %s%s" % (*bilgi.get(t, (t, ""))[:2], v) for t, v in e["ench"]) or "efsunsuz"))
+        if d.get("neden") == "formul" and not getattr(self, "_kusan_uyarildi", False):
+            self._kusan_uyarildi = True
+            self.log("Kendiliğinden kuşanma durdu: oyunun güç hesabı değişmiş.")
+
+    def _iksir_al(self) -> None:
+        """Kırmızı iksir azalınca Market'ten özle al (öz yetmezse yettiği kadar)."""
+        a = self.ayar
+
+        def js(ifade):
+            return (self.arka.istek("Runtime.evaluate", {"expression": ifade, "returnByValue": True}).get("result") or {}).get("value")
+        try:
+            d = json.loads(js(IKSIR_OKU_JS) or "{}")
+            if not d.get("ok") or d["iksir"] > max(0, float(a.get("iksir_al_alt", 3) or 0)):
+                return
+            self._sonraki["iksir_al"] = time.monotonic() + 30      # alınan iksir görünmeden ikinci kez alma
+            js(BOSS_WS_JS)                                         # bağlantı kancası
+            actim = js(IKSIR_MARKET_JS % "true")
+            try:
+                time.sleep(0.4)
+                adet = int(max(1, min(1000, float(a.get("iksir_al_adet", 200) or 200))))
+                s = json.loads(js(IKSIR_AL_JS % json.dumps([adet, d["oz"]])) or "{}")
+                if s.get("ok"):                          # gerçekten geldi mi (ölüyken oyun geri çevirir)
+                    time.sleep(0.8)
+                    if (json.loads(js(IKSIR_OKU_JS) or "{}").get("iksir") or 0) <= d["iksir"]:
+                        self._sonraki["iksir_al"] = time.monotonic() + 5
+                        return
+            finally:
+                if actim:
+                    js(IKSIR_MARKET_JS % "false")
+        except Exception:
+            return
+        if s.get("ok"):
+            self._iksir_uyari = None
+            self._iksir_alinan = getattr(self, "_iksir_alinan", 0) + s["n"]
+            self.log("Kırmızı iksir alındı: %d adet, %d öz." % (s["n"], s["n"] * s["fiyat"]))
+        elif s.get("neden") != getattr(self, "_iksir_uyari", None):
+            self._iksir_uyari = s.get("neden")
+            self.log({"oz": "İksir alınamadı: öz yetmiyor.", "fiyat": "İksir alınamadı: Market'te fiyat okunamadı."}.get(s.get("neden"), "İksir alınamadı: bağlantı yok, yeniden denenecek."))
+
     def _hizli_sat(self) -> None:
         r = [x for x in self.ayar.get("hizli_sat_r", []) if x in ("white", "blue", "orange", "crimson")]
         if not r:
             return
         try:
             self.arka.istek("Runtime.evaluate", {"expression": BOSS_WS_JS, "returnByValue": True})   # bağlantı kancası
-            u = self.arka.istek("Runtime.evaluate", {"expression": HIZLI_SAT_JS % json.dumps(r), "returnByValue": True})
+            u = self.arka.istek("Runtime.evaluate", {"expression": HIZLI_SAT_JS % (json.dumps(r), json.dumps(efsun_koruma(self.ayar)),
+                                                                                         json.dumps(efsun_renk(self.ayar)),
+                                                                                         json.dumps(bool(self.ayar.get("beyaz4_sat", False))), "false"),
+                                                            "returnByValue": True})
             d = json.loads((u.get("result") or {}).get("value") or "{}")
         except Exception:
             return
         if d.get("ok") and d.get("n"):
             ad = {"white": "beyaz", "blue": "mavi", "orange": "turuncu", "crimson": "kızıl"}
-            self.log("Hızlı sat: %d eşya satıldı (%s)." % (d["n"], ", ".join(ad[x] for x in r)))
+            self.log("Hızlı sat: %d eşya satıldı (%s)%s." % (d["n"], ", ".join(ad[x] for x in r),
+                     ", %d güzel efsunlu saklandı" % d["korunan"] if d.get("korunan") else ""))
         elif not d.get("ok") and d.get("neden") == "canta" and not getattr(self, "_sat_uyarildi", False):
             self._sat_uyarildi = True
             self.log("Hızlı sat: çanta okunamadı (oyun güncellenmiş olabilir).")
@@ -5462,6 +7490,8 @@ class OtoAtak:
                     simdi = time.monotonic()
                     self._sonraki.update({"hedef": simdi, "hedef_akilli": 0.0, "atak": simdi})
                     self._hareket_sifirla = True
+                    if self.ayar.get("iksir_al", False):       # ölüyken alışveriş olmuyor: doğar doğmaz bak
+                        self._iksir_al()
                     return
             except Exception as e:
                 self.log("Yeniden doğma hatası: %r" % e)
@@ -5507,6 +7537,11 @@ class OtoAtak:
                 self._yeniden_baglan()
                 continue
             a = self.ayar
+            if self._kg:
+                if a.get("gorev_yap") and a.get("yer_aktif") and a.get("mod") == "saldiri" and not a.get("sadece_boss"):
+                    a = dict(a, mod="kule")                  # yalnız bu tur için; kayıtlı ayar değişmez
+                else:
+                    self._kg = None
             simdi = time.monotonic()
             if self._bitis and simdi >= self._bitis:
                 self.durdur("Süre doldu, durduruldu.", ses=True)
@@ -5514,10 +7549,26 @@ class OtoAtak:
             if a.get("savas_mola") and self.arka is not None and self._mola_vakti():
                 self._savas_molasi()
                 continue
-            if a.get("hizli_sat") and self.arka is not None and simdi >= self._sonraki.get("hizli_sat", 0):
+            satis = a.get("hizli_sat") and self.arka is not None and simdi >= self._sonraki.get("hizli_sat", 0)
+            if self.arka is not None and (satis or simdi >= self._sonraki.get("esya_bakim", 0)):    # satıştan hemen önce de bak
+                if self._olu():
+                    satis = False
+                    self._sonraki["esya_bakim"] = simdi + 1
+                else:
+                    self._sonraki["esya_bakim"] = simdi + 60
+                    self._esya_bakim()
+            if a.get("iksir_al", False) and self.arka is not None and simdi >= self._sonraki.get("iksir_al", 0):
+                self._sonraki["iksir_al"] = simdi + 10
+                self._iksir_al()
+            if satis and self._olu():
+                satis = False
+            if satis:
                 self._sonraki["hizli_sat"] = simdi + max(0.5, float(a.get("hizli_sat_dk", 3) or 3)) * 60
                 self._hizli_sat()
             self._hud_guncelle()
+            self._zindan_ganimet(simdi)
+            if a.get("run_bas", False) and self.arka is not None and simdi >= self._sonraki.get("run", 0):
+                self._sonraki["run"] = simdi + (3 if self._run_bas() else 60)
             can = self._can_yuzde() if self._hud_ok else None
             k_kalan = self.kontrol_kalan()
             if k_kalan and a.get("telefon_yakin", True) and not getattr(self, "_yakin_bildirildi", False) \
@@ -5584,6 +7635,14 @@ class OtoAtak:
                 self._sonraki["iksir"] = time.monotonic() + float(a["iksir_bekleme"])
                 continue
 
+            self._rapor_tik()
+
+            # 2a) can kritik: canavarlardan uzaklaş (iksir yukarıda içilmeye devam eder)
+            if a.get("cekil", True) and a.get("mod") == "saldiri" and self.arka is not None and not a.get("sadece_boss") and not self._yer_yolda:
+                if self._cekil_adim(can):
+                    time.sleep(0.05)
+                    continue
+
             # sandık ödül kartı açıksa 3 sn sonra "Tamam"a bas (ödülü görmeye vakit kalsın)
             if self.arka is not None and time.monotonic() >= self._kart_t:
                 self._kart_t = time.monotonic() + 1.0
@@ -5600,6 +7659,9 @@ class OtoAtak:
                     self._kart_ilk = 0.0
                 else:
                     self._kart_ilk = 0.0
+
+            if self.arka is not None:
+                self._yumurta_adim()
 
             # zindanda yerdeki uyarı işaretlerinden kaç (boss saldırıları): tehlikedeyken hiçbir tuşa basma, yürü
             if (a.get("kacis", True) or a.get("kacis_dis", True)) and self.arka is not None and a.get("mod") in ("saldiri", "kule") \
@@ -5632,12 +7694,60 @@ class OtoAtak:
             # kule modu: bulmaca katlarında taşlara bas; muhafız/anahtar/Azrail katlarında aşağıdaki saldırıya devam
             self._ozel_hedef = False
             if a.get("mod") == "kule" and self.arka is not None:
+                self._at_adim(False)
+                if self._kg and self._kg_adim():
+                    continue
                 if self._kule_adim():
                     continue
 
+            # doğan boss'a git (kayıtlı rota ve yalnızca boss açıkken karışmaz)
+            bg = None
+            if a.get("boss_git") and a.get("mod") == "saldiri" and self.arka is not None and not a.get("sadece_boss") \
+                    and not (a.get("hareket_aktif") and a.get("hareket_tur") == "rota"):
+                bg = self._boss_git_adim()
+                if bg:
+                    self._gorev_npc = None               # boss araya girdi: NPC yolculuğu sonra baştan (süresi dolmuş sayılmasın)
+                if bg == "yol":
+                    self._at_adim(True)
+                    time.sleep(0.1)
+                    continue
+            else:
+                self._bg = None
+
+            # görevler: NPC'ye git gel; canavar hedefi varsa aşağıdaki yer seçimi oraya götürür
+            if (a.get("gorev_yap") or a.get("muhur_ver") or a.get("at_al")) and a.get("yer_aktif") and not bg and a.get("mod") == "saldiri" and self.arka is not None and not a.get("sadece_boss") \
+                    and not (a.get("hareket_aktif") and a.get("hareket_tur") == "rota"):
+                if self._gorev_adim() == "yol":
+                    self._at_adim(True)
+                    time.sleep(0.1)
+                    continue
+            elif not bg:
+                self._gorev_npc = self._gorev_kes = None
+
+            # seviyeye uygun yere git (kayıtlı rota ve yalnızca boss açıkken karışmaz)
+            if a.get("yer_aktif") and not bg and a.get("mod") == "saldiri" and self.arka is not None and not a.get("sadece_boss") \
+                    and not (a.get("hareket_aktif") and a.get("hareket_tur") == "rota"):
+                if self._yer_adim():
+                    self._at_adim(True)
+                    time.sleep(0.1)
+                    continue
+            else:
+                self._yer_yolda = False
+
+            if a.get("mod") == "saldiri" and (bg or a.get("yer_aktif")):      # vardı: saldırmadan önce attan in
+                self._at_adim(False)
+
+            # yere düşen küreyi al (yolda ya da ibre beklerken değil)
+            if a.get("kure_topla", True) and not bg and a.get("mod") == "saldiri" and self.arka is not None and not a.get("sadece_boss") and not self._ibre_ara:
+                if self._kure_adim():
+                    time.sleep(0.1)
+                    continue
+            else:
+                self._kure_yolda = False
+
             # yalnızca boss'a vur (yan karakterler): zindan dışında hiç saldırma; zindanda yalnızca boss aşamasında
             # boss'u hedef al. (Kuleler modunda zindan dışı işleri yukarıdaki kule adımı yapıyor.)
-            self._boss_vur = False
+            self._boss_vur = bg == "vur"
             if a.get("mod") in ("saldiri", "kule") and a.get("sadece_boss") and self.arka is not None:
                 bm = self._boss_modu()
                 if bm in ("bekle", "yaklas", "yok", "disari"):
@@ -5645,113 +7755,8 @@ class OtoAtak:
                     continue
                 self._boss_vur = bm == "vur"
 
-            # 2-piksel) ibreli beceriye az önce basıldı: saldırıyı durdurmadan her turda çubuğa kısa bir bakış at.
-            #           Çubuk görününce yalnızca ibre yeşile gelene kadar bekle ve bas.
-            if self._ibre_izle and self.arka is not None:
-                if not a.get("ibre_aktif", True) or time.monotonic() >= self._ibre_izle:
-                    if time.monotonic() >= self._ibre_izle:
-                        self._gorulmedi_ust_uste += 1
-                        if self._gorulmedi_ust_uste <= 3:
-                            i = self.arka.cubuk_istat()
-                            if i.get("yok"):
-                                ozet = "okuma kodu sayfada yok"
-                            elif "hata" in i:
-                                ozet = "hata: " + i["hata"]
-                            else:
-                                ozet = "çizim döngüsü: %s kare · en çok yeşil piksel: %s · ibre: %s · ortalama renk: (%s,%s,%s)" % (
-                                    i.get("kare"), i.get("yesil"), i.get("ibre"), i.get("r"), i.get("g"), i.get("b"))
-                            so = getattr(self.arka, "_sayfa_ozet", None) or {}
-                            ozet += " · sayfada yazı: %s · yeşil öğe: %s · ibre öğesi: %s" % (
-                                ('"%s"' % so["yazi"]) if so.get("yazi") else "yok", "var" if so.get("yesil") else "yok",
-                                "var" if so.get("ibre") else "yok")
-                            if so.get("yapi") and not so.get("ibre"):
-                                ozet += " · çubuk yapısı: " + so["yapi"]
-                            self.arka._sayfa_ozet = None
-                            self.log("Çubuk görülmedi · " + ozet)
-                        if self._gorulmedi_ust_uste >= 3 and not self._ibre_kapali:
-                            self._ibre_kapali = True
-                            self.log("Çubuk üst üste 3 kez görülemedi: bu oturumda çubuk izlenmeyecek, "
-                                     "4 diğer beceriler gibi kullanılacak.")
-                        if self._gorulmedi_tani < 2:          # ilk 2 sefer: programın neye baktığını kaydet
-                            self._gorulmedi_tani += 1
-                            try:
-                                ad = self.arka.cubuk_tani(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tani"))
-                                self.log("Tanı kaydedildi: tani/gorulmedi_%s (bana gönderebilirsin)." % ad, rutin=True)
-                            except Exception as e:
-                                self.log("Tanı kaydedilemedi: %r" % e)
-                    self._ibre_izle = 0.0
-                    try:
-                        self.arka.cubuk_yokla_bitir()
-                    except Exception:
-                        pass
-                else:
-                    try:
-                        gorundu = self.arka.cubuk_yokla()
-                    except Exception:
-                        gorundu = False
-                    if gorundu:
-                        tus = tus_adi(a.get("ibre_tus") or self._son_beceri or "4")
-                        cikis = 1.6 - (self._ibre_izle - time.monotonic())
-                        self._ibre_izle = 0.0
-                        try:
-                            tk = ""
-                            if self._ibre_tani_sayi < 2:      # ilk 2 çubuk: görüntüleri kaydet
-                                self._ibre_tani_sayi += 1
-                                tk = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tani",
-                                                  "cubuk_" + time.strftime("%H%M%S"))
-                            o = self.arka.ibre_piksel_bas(tus, 0.4, tk)
-                            kanal = {"tuval": "katman", "gl": "çizim döngüsü", "dom": "sayfa öğesi"}.get(o.get("kanal"), "ekran yayını")
-                            self._gorulmedi_ust_uste = 0
-                            if o.get("ok"):
-                                self.son_tuslar = (self.son_tuslar + [tus + "!"])[-8:]
-                                self.basis_sayisi += 1
-                                self._ibre_isabet += 1
-                                self.log("İbreli çubuk: %s yeşilde basıldı (çubuk %.1f sn'de çıktı, %s)." % (tus, cikis, kanal), rutin=True)
-                            else:
-                                self.son_tuslar = (self.son_tuslar + ["(ibre kaçtı)"])[-8:]
-                                self._kacan = getattr(self, "_kacan", 0) + 1
-                                ay = ""
-                                if o.get("kanal") == "dom":
-                                    ay = " · neden: %s · ibre kaynağı: %s · yeşil %s–%s · ibre %s–%s · %s kare" % (
-                                        o.get("neden"), o.get("kaynak") or "?", o.get("yl"), o.get("yr"), o.get("xmin"), o.get("xmax"), o.get("kare"))
-                                    if o.get("yapi"):
-                                        ay += " · " + o["yapi"]
-                                self.log("İbreli çubuk görüldü ama yeşil yakalanamadı (%s)%s." % (kanal, ay), rutin=self._kacan > 3)
-                        except Exception as e:
-                            self.log("İbreli çubuk hatası: %r" % e)
-                        finally:
-                            try:
-                                self.arka.cubuk_yokla_bitir()     # açık yayın zamanlamaya devredildi, şimdi kapat
-                            except Exception:
-                                pass
-                        self._hud_zaman = 0.0
-                        continue
-
-            # 2a) çubuk yazısı var ama yeşil/ibre bulunamıyor: tanı kaydı al (oturum başına en çok 2)
-            if (self.arka is not None and self._hud.get("ibre_yazi") and not self._hud.get("ibre")
-                    and self._ibre_tani_sayi < 2):
-                self._ibre_tani_sayi += 1
-                try:
-                    ad = self.arka.ibre_tani_kaydet(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tani"))
-                    self.son_tuslar = (self.son_tuslar + ["[çubuk tanısı: tani/ibre_" + ad + "]"])[-8:]
-                except Exception:
-                    pass
-                self._hud = {}
-                self._hud_zaman = 0.0
-
-            # 2b) ibreli hasar çubuğu açıksa: ibre yeşile girince bas
-            if a.get("ibre_aktif", True) and self.arka is not None and self._hud.get("ibre"):
-                try:
-                    # ikinci basış: çubuğu açan beceri (son basılan beceri), ayarda tuş yazılıysa o
-                    tus = tus_adi(a.get("ibre_tus") or self._son_beceri or "4")
-                    sonuc = self.arka.ibre_bas(tus, 30.0)
-                    if sonuc.get("ok"):
-                        self.son_tuslar = (self.son_tuslar + [tus + "!"])[-8:]
-                        self.basis_sayisi += 1
-                except Exception:
-                    pass
-                self._hud = {}
-                self._hud_zaman = 0.0
+            # 2) ibreli çubuk: açılınca yeşilin ortasına denk gelen anı hesapla, o ana kadar saldırmaya devam et, tam anında bas
+            if self._ibre_ara and self.arka is not None and self._ibre_adim():
                 continue
 
             # 3) toplama: sırayla birkaç hedef seç, her birine bir kez vurup üstüne çek
@@ -5840,13 +7845,17 @@ class OtoAtak:
             for i, b in enumerate(a["beceriler"]):
                 k = f"b{i}"
                 tus_b = tus_adi(b["tus"])
+                if tus_b == "2" and self.sinif == "hunter":      # Geri Sıçrayış: karakteri sürekli geri atıyor
+                    continue
                 if b["aktif"] and tus_b.upper() in cd:
                     if cd[tus_b.upper()] == 0 and simdi >= self._sonraki.get(k + "_cd", 0):
                         self._bas(tus_b)
                         self._son_beceri = tus_b
-                        if tus_b == tus_adi(a.get("ibre_beceri", "4")) and not self._ibre_kapali:
-                            self._ibre_izle = time.monotonic() + 1.6
-                        self._sonraki[k + "_cd"] = time.monotonic() + 0.45   # çubuk güncellensin
+                        ibreli = tus_b == tus_adi(a.get("ibre_beceri", "4"))
+                        if ibreli and a.get("ibre_aktif", True):
+                            self._ibre_ara, self._ibre_an = time.monotonic() + 0.6, 0.0
+                        # çubuk güncellensin; ibreli beceride çubuk açıkken ikinci kez basma (erken vurur)
+                        self._sonraki[k + "_cd"] = time.monotonic() + (1.3 if ibreli else 0.45)
                         self._tekrar.pop(k, None)
                         self._hud_zaman = 0.0
                         basildi = True
@@ -5856,11 +7865,12 @@ class OtoAtak:
                     tus = tus_adi(b["tus"])
                     self._bas(tus)
                     self._son_beceri = tus
-                    if tus == tus_adi(a.get("ibre_beceri", "4")) and not self._ibre_kapali:
-                        self._ibre_izle = time.monotonic() + 1.6
+                    ibreli = tus == tus_adi(a.get("ibre_beceri", "4"))
+                    if ibreli and a.get("ibre_aktif", True) and self.arka is not None:
+                        self._ibre_ara, self._ibre_an = time.monotonic() + 0.6, 0.0
                     self._sonraki[k] = simdi + float(b["bekleme"]) + random.uniform(0.02, 0.08)
                     n = min(1, int(a.get("beceri_tekrar", 1)))   # çok tekrar döngüyü yavaşlatıyordu
-                    if n > 0:
+                    if n > 0 and not ibreli:
                         t0 = time.monotonic()
                         self._tekrar[k] = (tus, [t0 + 0.4 * (j + 1) for j in range(n)])
                     basildi = True
@@ -5930,8 +7940,8 @@ class BossTakip:
                 except Exception:
                     if self.g is not None:
                         self.g.kapat()
-                    self.g = None
-                time.sleep(8.0)
+                    self.g, self.bot.karakter = None, ""
+                time.sleep(4.0)
                 continue
             try:
                 self._oku()
@@ -5941,7 +7951,7 @@ class BossTakip:
                         self.g.kapat()
                     except Exception:
                         pass
-                self.g = None
+                self.g, self.bot.karakter = None, ""
                 self.durum = "Oyun sekmesine bağlanılamadı (OtoAtak_Tarayici.bat ile açık mı?)"
             for _ in range(4):               # okuma 4 sn'de bir; uyarı kontrolü saniyede bir (20 sn uyarısı geç kalmasın)
                 try:
@@ -5960,6 +7970,14 @@ class BossTakip:
             g.baglan(str(self.bot.ayar.get("sekme_ara", "")).strip(), odak=False)
             self.g = g
             self.durum = "Bağlandı. Oyunda Bosslar penceresini aç."
+        u = self.g.istek("Runtime.evaluate", {"expression": KARAKTER_JS % KOPYA, "returnByValue": True})
+        ad, _, sinif = str((u.get("result") or {}).get("value") or "").partition("|")
+        ad = ad.strip()[:24]
+        self.bot.karakter = ad
+        if sinif:
+            self.bot.sinif = sinif
+        if ad:
+            self.bot.ayar["oto_kar"] = ad         # kendi kendine giriş ve birlikte gezme bunu kullanır
         if self.sessiz:
             self.g.istek("Runtime.evaluate", {"expression": BOSS_WS_JS, "returnByValue": True})
             self._zindan_oku()
@@ -6324,11 +8342,6 @@ class Pencere:
         ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
         self._alan(s2, r, "Şu kadar dakika sonra dur (0 = kapalı)", a, "dur_dk", "sayi"); r += 1
         ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
-        self._onay(s2, r, "Krallık Savaşı molası (liyakat düşmesin)", a, "savas_mola"); r += 1
-        self._alan(s2, r, "    Oyundan çıkış saati", a, "mola_cik", "saat"); r += 1
-        self._alan(s2, r, "    Geri giriş saati", a, "mola_gir", "saat"); r += 1
-        ttk.Label(s2, text="Türkiye saati. Çıkış 21:30'dan önce olmalı. Bot çalışır durumda olmalı.",
-                  foreground="#666").grid(row=r, column=0, columnspan=3, sticky="w", padx=(18, 0)); r += 1
         ttk.Separator(s2).grid(row=r, column=0, columnspan=3, sticky="ew", pady=6); r += 1
         self._onay(s2, r, "Hızlı sat (çantayı oyunun Hızlı sat'ıyla boşalt)", a, "hizli_sat"); r += 1
         f_sat = ttk.Frame(s2)
@@ -7064,16 +9077,174 @@ def pencere_ac(bot, kalan):
     return Pencere(bot)
 
 
+# iki hesap tek uygulama gibi. Her hesabın kendi programı var; yalnızca biri görünür, öbürü arkada çalışır.
+# Aralarında bilgisayarın içinden (127.0.0.1) küçük mesajlarla konuşurlar.
+def hesaplar() -> list:
+    """Tek pencereden yönetilen botlar: bu bilgisayarda en az bir kez açılmış olanlar."""
+    return [n for n in range(1, 5) if n == KOPYA or os.path.exists(os.path.join(_KLASOR, "oto_atak_ayar%s.json" % ("" if n == 1 else "_%d" % n)))]
+
+
+def hesap_adi(n: int) -> str:
+    """Oyunda karakter açık değilken görünen ad (görev çubuğundaki sıra)."""
+    return "Bot %d" % n
+
+
+def hesap_soyle(n: int, mesaj: dict) -> None:
+    import socket
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.sendto(json.dumps(mesaj).encode("utf-8"), ("127.0.0.1", 47321 + n))
+    except OSError:
+        pass
+
+
+def kapi_acik(kapi: int) -> bool:
+    import socket
+    try:
+        socket.create_connection(("127.0.0.1", kapi), 0.3).close()
+        return True
+    except OSError:
+        return False
+
+
+def hesap_acik(n: int) -> bool:
+    # Kapıya bağlanarak bakma: kilit bağlantı kabul etmediği için birkaç bakıştan sonra "kapalı" görünür.
+    import socket
+    with socket.socket() as s:
+        try:
+            s.bind(("127.0.0.1", 47221 + n))
+            return False
+        except OSError:
+            return True
+
+
+def hesap_ac(n: int, *ek) -> None:
+    import subprocess
+    subprocess.Popen([sys.executable, os.path.abspath(__file__)] + ([] if n == 1 else ["--kopya=%d" % n]) + ["--guncelleme-yok"] + list(ek), cwd=_KLASOR)
+
+
+def oyun_ac(n: int) -> None:
+    """Hesabın oyun penceresi açık değilse açar."""
+    import subprocess
+    if sys.platform == "win32" and not kapi_acik(9221 + n):
+        subprocess.Popen(["cmd", "/c", os.path.join(_KLASOR, "OtoAtak_Uygulama%s.bat" % ("" if n == 1 else n))], cwd=_KLASOR,
+                         creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+def hepsini_ac() -> None:
+    """Oyunları sırayla açar (görev çubuğunda soldan sağa Bot 1, 2, 3, 4), sonra botlarını arkada başlatır."""
+    for n in hesaplar():
+        if not kapi_acik(9221 + n):
+            oyun_ac(n)
+            bas = time.monotonic()
+            while not kapi_acik(9221 + n) and time.monotonic() - bas < 20:
+                time.sleep(0.4)
+            time.sleep(1.5)                # penceresi görev çubuğuna yerleşsin
+    for n in hesaplar():
+        if hesap_acik(n):
+            if n != KOPYA:
+                hesap_soyle(n, {"is": "basla"})
+        else:
+            hesap_ac(n, "--gizli", "--basla")
+
+
+def hesap_dinle(pencere) -> None:
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.bind(("127.0.0.1", 47321 + KOPYA))
+    except OSError:
+        return
+    while True:
+        try:
+            m = json.loads(s.recv(2000).decode("utf-8"))
+            if isinstance(m, dict):
+                pencere.kok.after(0, pencere.hesap_mesaj, m)
+        except RuntimeError:
+            return
+        except (OSError, ValueError):
+            continue
+
+
+def oto_basla(bot, pencere) -> None:
+    """Kısayolla açılınca: karakteri ve kanalı seçip oyuna girer, oyun yüklenince botu başlatır (en çok 30 dk bekler).
+    Giriş ekranına ve doğrulama kodlarına dokunmaz, onları oyuncu geçer."""
+    if bot.calisiyor or getattr(bot, "_oto_bekle", False) or not bot.ayar.get("oto_basla"):
+        return
+    bot._oto_bekle = True
+    kar, dosya = str(bot.ayar.get("oto_kar") or ""), os.path.join(_KLASOR, "oto_atak_kanal_%d.txt" % KOPYA)
+    try:
+        with open(dosya, encoding="utf-8") as f:
+            kanal = f.read().strip()
+    except OSError:
+        kanal = ""
+    g, bas, soylendi, hazir, kanal_t = None, time.monotonic(), "", 0, 0.0
+
+    def soyle(t):
+        nonlocal soylendi
+        if t != soylendi:
+            soylendi = t
+            bot.log(t)
+    try:
+        while not bot.kapat and not bot.calisiyor and time.monotonic() - bas < 1800:
+            try:
+                if g is None:
+                    g = ArkaPlanGonderici()
+                    g.baglan(str(bot.ayar.get("sekme_ara", "")).strip(), odak=False)
+                js = lambda x: json.loads((g.istek("Runtime.evaluate", {"expression": x, "returnByValue": True}).get("result") or {}).get("value") or "{}")
+                d = js(GIRIS_JS % ", ".join(json.dumps(x) for x in ("gir", kar, kanal)))
+                e = d.get("ekran")
+                if e == "oyun":
+                    if str(d.get("kanal") or "") not in ("", kanal):
+                        kanal = str(d["kanal"])
+                        with open(dosya, "w", encoding="utf-8") as f:
+                            f.write(kanal)
+                    hazir = hazir + 1 if js(IKSIR_OKU_JS).get("ok") else 0
+                    if hazir >= 2:                       # iki bakışta da yüklü: başlat
+                        soyle("Oyun hazır, bot kendiliğinden başlatılıyor.")
+                        pencere.kok.after(0, lambda: None if bot.calisiyor else pencere.degistir())
+                        for _ in range(15):
+                            time.sleep(1)
+                            if bot.calisiyor or bot.kapat:
+                                return
+                        hazir = 0                        # bağlanamadı (oyun ağır yükleniyor): yeniden dene
+                else:
+                    hazir = 0
+                    if e == "karakter":
+                        soyle("Karakter seçiliyor: %s." % kar if d.get("var") else "%s bu hesapta bulunamadı: karakteri sen seç, bot sonra başlar." % (kar or "Karakter"))
+                    elif e == "kanal":
+                        kanal_t = kanal_t or time.monotonic()
+                        if not d.get("acik") and not d.get("sira") and time.monotonic() - kanal_t > 40:
+                            kanal = ""                   # eski kanal kapalı ya da dolu: açık olan ilk kanala gir
+                    elif e == "giris":
+                        soyle("Oyun giriş istiyor: sen giriş yapınca bot kendiliğinden devam edecek.")
+            except Exception:
+                if g is not None:                        # pencere daha açılmadı ya da yenilendi
+                    g.kapat()
+                g, hazir = None, 0
+            time.sleep(3)
+    finally:
+        bot._oto_bekle = False
+        if g is not None:
+            g.kapat()
+
+
 def main() -> None:
     if "--guncelleme-yok" not in sys.argv and kendini_guncelle():
         import subprocess
-        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--guncelleme-yok"] + KOPYA_ARG)
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--guncelleme-yok"] + KOPYA_ARG + [x for x in ("--tek", "--gizli", "--basla") if x in sys.argv])
         return
     izin, mesaj, kalan = izin_kontrol()
     if not izin:
         if not izin_penceresi(mesaj):
             return
         izin, mesaj, kalan = izin_kontrol()
+    if "--gizli" in sys.argv and hesap_acik(KOPYA):       # zaten arkada açık
+        return
+    if "--tek" in sys.argv and hesap_acik(KOPYA):         # uygulama zaten açık: öne getir
+        hesap_soyle(KOPYA, {"is": "goster"})
+        hepsini_ac()                       # durmuş ya da kapanmış olanı da çalıştır
+        return
     for _ in range(20):                    # güncelleme sonrası yeniden açılışta eski kopyanın kapanmasını bekle
         if tek_kopya():
             break
@@ -7098,9 +9269,17 @@ def main() -> None:
     except (OSError, IndexError):
         pass
     pencere = pencere_ac(bot, kalan)
+    if getattr(pencere, "yeni", False):
+        threading.Thread(target=hesap_dinle, args=(pencere,), daemon=True).start()
+        if "--gizli" in sys.argv:
+            pencere.gizle()
+        elif "--tek" in sys.argv:          # OtoAtak.bat: iki oyunu ve öbür hesabı da aç
+            threading.Thread(target=hepsini_ac, daemon=True).start()
     threading.Thread(target=bot.tus_bekcisi, daemon=True).start()
     threading.Thread(target=bot.dongu, daemon=True).start()
     threading.Thread(target=bot.hareket_dongu, daemon=True).start()
+    if getattr(pencere, "yeni", False) and ("--basla" in sys.argv or "--tek" in sys.argv):
+        threading.Thread(target=oto_basla, args=(bot, pencere), daemon=True).start()
 
     def izin_izle():                       # açıkken izin kaldırılırsa saatte bir kontrolde durur
         while True:
@@ -7113,7 +9292,7 @@ def main() -> None:
                 pass
     threading.Thread(target=izin_izle, daemon=True).start()
 
-    KISA = {K_ROTA[1]: lambda: pencere.rota_degistir(), K_BASLA[1]: lambda: pencere.degistir(), K_KAPAT[1]: lambda: pencere.cikis()}
+    KISA = {K_ROTA[1]: lambda: pencere.rota_degistir(), K_BASLA[1]: lambda: pencere.degistir(), K_KAPAT[1]: lambda: getattr(pencere, "tusla_kapat", pencere.cikis)()}
     if getattr(pencere, "yeni", False):
         KISA.pop(K_ROTA[1], None)          # yeni pencerede rota kaydı yok
     if K_TANI[1]:

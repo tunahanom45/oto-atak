@@ -17,7 +17,7 @@ BG, YAN, KART, IC, CIZ = "#12141a", "#0c0e13", "#1a1d26", "#11131a", "#282c39"
 YAZ, SOL, KOR, YES, MAV, KIR, SAR = "#eef0f5", "#8f96a8", "#ff8a3d", "#3ecf8e", "#5aa9ff", "#ff5d5d", "#ffc857"
 KOYU = "#1b0e04"
 SAYFALAR = [("Ana panel", "ev"), ("Saldırı", "kilic"), ("Zindanlar", "kule"), ("Ek özellikler", "ayar"),
-            ("Bosslar", "boss"), ("Balık ve bahçe", "balik"), ("Mesajlar", "mesaj")]
+            ("Bosslar", "boss"), ("Boss ganimeti", "sandik"), ("Balık ve bahçe", "balik"), ("Mesajlar", "mesaj")]
 MODLAR = [("saldiri", "Saldırı"), ("kule", "Zindanlar"), ("balik", "Balık"), ("bahce", "Bahçe")]
 # (takip anahtarı, ad, ayar anahtarı, harita kimliği)
 KULELER = [("tower", "Kadim Kule", "kule_kadim", "tower"), ("forge", "Kor Kulesi", "kule_kor", "forge"),
@@ -68,6 +68,8 @@ def ikon(ad, renk, b, zem):
     elif ad == "boss":
         d.ellipse((16, 12, 80, 70), outline=renk, width=w); d.ellipse((32, 36, 42, 46), fill=renk)
         d.ellipse((54, 36, 64, 46), fill=renk); L(36, 68, 36, 84); L(48, 68, 48, 84); L(60, 68, 60, 84)
+    elif ad == "sandik":
+        d.rounded_rectangle((12, 24, 84, 80), 10, outline=renk, width=w); L(12, 48, 84, 48); d.rectangle((41, 40, 55, 60), fill=renk)
     elif ad == "balik":
         d.ellipse((12, 28, 66, 68), outline=renk, width=w); L(64, 48, 84, 28, 84, 68, 64, 48)
         d.ellipse((26, 42, 34, 50), fill=renk)
@@ -447,17 +449,44 @@ def ac(ana, bot, kalan):
             def mod_ekle(sayfa, grup, ad, k, acik, ara=""):
                 self.ogeler.append(Oge(sayfa, grup, ad, "mod", self._mod_v[k], acik, "aç başlat mod " + ara, sec=k))
             S = "Saldırı"
+            g = "Seviyene uygun yere git"
+            E(S, g, "Kendisi gidip kassın", "onay", a, "yer_aktif", "Haritaya ışınlanır (15 mücevher civarı), canavarların yanına yürür. Aşağıdakiler bu açıkken çalışır",
+              "harita ışınlan level seviye kasılma otomatik")
+            E(S, g, "En verimli yeri bulsun", "onay", a, "yer_olc", "Canavar türlerini sırayla dener. Önce TP'ye, sonra öze, en son iksire bakar", "tp exp öz verim ölç")
+            if ana.KOPYA == 2:
+                E(S, g, "Yetişince Bot 3 ve Bot 4'e katılsın", "onay", a, "es_kat", "Seviyeler yaklaşınca onların peşinden gider, aynı grupta kasar", "üçlü grup eş birlikte")
+            if ana.KOPYA in (3, 4):
+                E(S, g, "Bot 3 ve Bot 4 birlikte gezsin", "onay", a, "es_gez", "İkisinde de aç. Bot 3 yeri seçer, Bot 4 peşinden gider", "ikili eş birlikte")
+            E(S, g, "Her türü kaç dakika denesin", "sayi", a, "yer_olc_dk")
+            E(S, g, "Bosslara kendisi gitsin", "onay", a, "boss_git", "Seviyesinin yettiği harita bosslarına ve Dünya Boss'una gider, bitince kasmaya döner", "boss dünya git")
+            E(S, g, "Bitmeyecek boss'u bıraksın", "onay", a, "boss_zor", "Canı çok yavaş iniyorsa kasmaya döner, yardım gelince geri gider", "boss zor yavaş bırak yardım")
+            E(S, g, "Boss bitince kaç saniye beklesin", "sayi", a, "boss_bekle", ara="boss bekle ışınlan")
+            E(S, g, "Kara Bölge bossuna da gitsin", "onay", a, "boss_kara", "Açık PvP: oyuncu öldürürse mücevherinin %5'i gider", "boss kara pvp")
+            E(S, g, "Rün parçalarını kendisi bassın", "onay", a, "run_bas", "Düşen parçayı hemen takılı rüne basar (50+)", "rün rune parça bas")
+            E(S, g, "Her gün Mühür Parçası teslim etsin", "onay", a, "muhur_ver", "Elçi Aybike'ye verir, Sancak Sandıklarını açar (40+)", "mühür sancak elçi sandık")
+            E(S, g, "Görev için kuleye çıkıp Azrail'i kessin", "onay", a, "gorev_kule", "Uzun sürüyor. Kapalıyken kule isteyen görevler bekler", "azrail kule görev")
+            E(S, g, "Atı yoksa at alsın", "onay", a, "at_al", "Seyis Arda'nın görevini yapar: 100 canavar, 100 mücevher", "at binek seyis")
+            E(S, g, "Uzak yola atla gitsin", "onay", a, "at_kullan", "Yürüyeceği yol uzunsa ata biner, varmaya yakın iner", "at binek bin in")
+            E(S, g, "Görevleri kendisi yapsın", "onay", a, "gorev_yap", "Köydeki görevleri alır, canavarını keser, teslim eder, Azrail Sandıklarını açar. Ödülde kalıcı Saldırı seçer", "görev quest")
+            E(S, g, "Öz azalınca tasarruf et", "onay", a, "oz_koru", "Az iksir isteyen yere geçer, öz toplanınca en verimli yere döner", "öz iksir pot koru tasarruf")
+            E(S, g, "Kaç saatlik iksir kalınca", "sayi", a, "oz_koru_saat", ara="öz iksir pot tasarruf")
+            E(S, g, "50 ve üstü seviyede", "secim", a, "yer_ust", "", "harita", sec=[("coast", "Rün Sahili"), ("autumn", "Hazan Vadisi")])
+            E(S, g, "Yanımda en çok kaç oyuncu olsun", "sayi", a, "yer_oyuncu", "Fazlaysa daha boş yere geçer. Grup arkadaşların sayılmaz", "ks kalabalık harita")
+            E(S, g, "Canavar en çok kaç seviye üstün olsun", "sayi", a, "yer_fark", ara="harita level")
             g = "Hedef ve saldırı"
             self._ikili(S, g, "Hedef seç", a, "hedef_aktif", "hedef_aralik", "Kaç saniyede bir")
             self._ikili(S, g, "1 tuşu: saldırı", a, "atak_aktif", "atak_aralik", "Kaç saniyede bir")
             E(S, g, "Akıllı hedef", "onay", a, "akilli_hedef", "Hedef ölünce hemen yenisini seçer")
             E(S, g, "Oyunculara saldırma", "onay", a, "oyuncuya_saldirma", "Yalnızca canavarları hedef alır", "pvp")
             E(S, g, "Yalnızca boss'a vur", "onay", a, "sadece_boss", "Yan hesaplar için, zindan dışında hiç saldırmaz")
+            E(S, g, "Küreleri topla", "onay", a, "kure_topla", "Yere düşen güç, hız, saldırı hızı, fırtına ve şifa kürelerinin üstüne yürür", "küre orb topla güç hız")
+            E(S, g, "Can azalınca geri çekil", "onay", a, "cekil", "Canavarlardan uzaklaşır, iksirle toparlanınca döner", "kaç ölme can geri çekil")
+            E(S, g, "Can yüzde kaçın altındayken çekilsin", "sayi", a, "cekil_yuzde", ara="kaç ölme can")
             g = "Beceriler"
             for b in a["beceriler"]:
                 ej = b["tus"] == "8"
                 self._ikili(S, g, "%s tuşu: %s" % (b["tus"], "Ejder Nefesi" if ej else "beceri"), b, "aktif", "bekleme",
-                            "Bekleme süresi (sn)", "skill")
+                            "Okçuda hep kapalı: karakteri geri atıyor" if b["tus"] == "2" else "Bekleme süresi (sn)", "skill")
             g = "Tuş ayarları"
             E(S, g, "Hedef seçme tuşu", "tus", a, "hedef_tus")
             E(S, g, "Tuşlar arası gecikme (sn)", "sayi", a, "tus_arasi")
@@ -497,17 +526,34 @@ def ac(ana, bot, kalan):
             E(S, g, "Oyundan çıkış saati", "saat", a, "mola_cik", "Türkiye saati, 21:30'dan önce olmalı", "savaş")
             E(S, g, "Geri giriş saati", "saat", a, "mola_gir", "Türkiye saati", "savaş")
             g = "Hızlı sat"
-            E(S, g, "Çantayı kendiliğinden boşalt", "onay", a, "hizli_sat", "Kilitli, artılı, taşlı, evrimli ve 4+ efsunlu satılmaz", "satış eşya item")
+            E(S, g, "Çantayı kendiliğinden boşalt", "onay", a, "hizli_sat", "Kilitli, artılı, taşlı, evrimli ve 4+ efsunlu (beyaz hariç) satılmaz", "satış eşya item")
             self._sat_v = {}
             for k, ad in (("white", "Beyaz"), ("blue", "Mavi"), ("orange", "Turuncu"), ("crimson", "Kızıl")):
                 self._sat_v[k] = v = tk.BooleanVar(value=k in a.get("hizli_sat_r", []))
                 self.ogeler.append(Oge(S, g, ad + " eşyaları sat", "satis", v, ara="hızlı satış item"))
+            E(S, g, "4 efsunlu beyazları da sat", "onay", a, "beyaz4_sat", "Giydiğin, kilitli ve kuşanılacak olan satılmaz", "beyaz 4 efsun satış")
             E(S, g, "Kaç dakikada bir", "sayi", a, "hizli_sat_dk")
+            g = "Kendiliğinden kuşan"
+            E(S, g, "Daha güçlü eşyayı kuşan", "onay", a, "esya_kusan", "Canavara karşı hangisi daha güçlüyse onu takar. Artılı, taşlı, elit eşyana karışmaz",
+              "otomatik giy tak ekipman")
+            E(S, g, "Üstünden çıkanı kilitle", "onay", a, "cikan_kilitle", "Bir kez giydiğin eşyayı bot zaten satmaz", "çıkardığım eski eşya kilit")
+            g = "Satılmayacak efsunlar"
+            E(S, g, "Güzel efsunluyu satma", "onay", a, "efsun_koru", "Seçtiğin renkte, seçtiğin efsunlardan biri varsa saklar",
+              "hızlı satış efsun koru")
+            E(S, g, "Güzel efsunluyu kilitle", "onay", a, "esya_kilitle", "Oyunda kilitler, elle de satılamaz", "kilit efsun")
+            for k, ad in (("white", "Beyaz"), ("blue", "Mavi"), ("orange", "Turuncu"), ("crimson", "Kızıl")):
+                E(S, g, ad + " eşyada geçerli", "onay", a, "koru_r_" + k, ara="efsun koru satma renk")
+            for k, ad, birim, deger in ana.EFSUNLAR:
+                E(S, g, ad, "secim", a, "koru_" + k, ara="efsun koru satma",
+                  sec=[("0", "Kapalı"), ("3", birim + str(deger[2]) + "+"), ("4", birim + str(deger[3]))])
             g = "Can iksiri"
             E(S, g, "Otomatik iksir", "onay", a, "iksir_aktif", ara="pot can")
             E(S, g, "İksir tuşu", "tus", a, "iksir_tus")
             E(S, g, "Can yüzde kaçın altına inince", "sayi", a, "iksir_yuzde")
             E(S, g, "İki iksir arası en az (sn)", "sayi", a, "iksir_bekleme")
+            E(S, g, "Bitince özle iksir al", "onay", a, "iksir_al", "Oyunun Market'inden alır, mücevher harcamaz", ara="pot market öz")
+            E(S, g, "Kaç iksir kalınca alsın", "sayi", a, "iksir_al_alt")
+            E(S, g, "Her seferinde kaç tane alsın", "sayi", a, "iksir_al_adet")
             g = "Ölüm ve kontrol"
             E(S, g, "Ölünce yeniden doğ ve devam et", "onay", a, "olunce_diril", ara="diril")
             E(S, g, "Nerede doğsun", "secim", a, "dirilis_yer", "Zindanda her zaman burada doğar", "diril şehir köy",
@@ -524,6 +570,7 @@ def ac(ana, bot, kalan):
             g = "Genel"
             E(S, g, "Pencere hep en üstte kalsın", "onay", a, "hep_ustte")
             E(S, g, "Şu kadar dakika sonra dur", "sayi", a, "dur_dk", "0 yazarsan kapalı", "süre zamanlayıcı")
+            E(S, g, "Kısayolla açılınca kendisi başlasın", "onay", a, "oto_basla", "OtoAtak_4Bot.bat ile açılınca karakteri seçip oyuna girer ve başlar", "otomatik başlat karakter")
             E(S, g, "Arka planda çalış", "onay", a, "arka_plan", "Oyun tarayıcıda açıkken")
             E(S, g, "Oyun sekmesi", "yazi", a, "sekme_ara", "Adresten bir kelime, genelde boş kalır")
 
@@ -573,7 +620,7 @@ def ac(ana, bot, kalan):
             self.boss_tablo = self.mesaj_kutu = self._sonuc_y = None
             self._boss_durum = self._ozet_yazi = ""
             self._d = {"cal": False, "renk": KIR, "yer": "Durdu"}
-            self._ana = self._mini = None
+            self._ana = self._mini = self._baslik = None
             self._boy_is, self._cekiliyor, self._pb, self._boy_t = None, False, (0, 0), 0.0
             self._boy_sira, self._son_diz = 0.0, None
             self._olcum = {"ara": [], "diz": [], "bas": 0.0, "is": 0.0}
@@ -581,19 +628,33 @@ def ac(ana, bot, kalan):
 
         def _ciz_yan(self, c, w, h):
             c.yz(18, 18, "Oto Atak", 21, "bold")
-            c.yz(18, 47, "%d. hesap  ·  v%s" % (ana.KOPYA, ana.SURUM), 11, r=SOL)
-            y = 77
+            c.yz(w - 14, 34, "v" + ana.SURUM, 10, r=SOL, yon="e")
+            hs, y = self._hesap_renk(), 54
+            for n, renk in hs if len(hs) > 1 else ():        # görev çubuğundaki sırayla alt alta
+                s, ad = n == ana.KOPYA, "hesap%d" % n
+                ic = "#2a1c12" if s else "#232733" if c.uz == ad else KART
+                c.resim(12, y, kutu_resmi(c.p(w - 24), c.p(28), c.p(8), ic, KOR if s else CIZ, YAN))
+                c.resim(21, y + 10, kutu_resmi(c.p(8), c.p(8), c.p(4), renk, None, ic))
+                c.yz(37, y + 14, self._ad(n), 12, "bold" if s else "normal", KOR if s else YAZ, "w", en=w - 24 - 52)
+                c.yz(w - 20, y + 14, str(n), 11, r=SOL, yon="e")
+                c.tikla(12, y, w - 24, 28, lambda n=n: self.hesap_gec(n), ad)
+                y += 31
+            y += 6
+            ad_boy = min(40, (h - 100 - y) / len(SAYFALAR))
             for ad, i in SAYFALAR:
                 s, u = ad == self.sayfa, c.uz == ad
                 ic = "#2a1c12" if s else "#1a1d26" if u else YAN
                 if s or u:
-                    c.resim(10, y, kutu_resmi(c.p(w - 20), c.p(38), c.p(9), ic, None, YAN))
-                c.resim(22, y + 10, ikon(i, KOR if s else SOL, c.p(18), ic))
-                c.yz(54, y + 19, ad, 13, "bold" if s else "normal", KOR if s else "#b9bfcd", "w")
-                c.tikla(10, y, w - 20, 38, lambda ad=ad: self.git(ad), ad)
-                y += 42
+                    c.resim(10, y, kutu_resmi(c.p(w - 20), c.p(ad_boy - 2), c.p(9), ic, None, YAN))
+                c.resim(22, y + ad_boy / 2 - 10, ikon(i, KOR if s else SOL, c.p(18), ic))
+                c.yz(54, y + ad_boy / 2 - 1, ad, 13, "bold" if s else "normal", KOR if s else "#b9bfcd", "w")
+                c.tikla(10, y, w - 20, ad_boy - 2, lambda ad=ad: self.git(ad), ad)
+                y += ad_boy
             if kalan is not None:
-                c.yz(w / 2, h - 58, "E-pin: %d gün kaldı" % int(kalan) if kalan >= 1 else "E-pin: bugün bitiyor", 11, r=SOL, yon="center")
+                c.yz(w / 2, h - (94 if len(hs) > 1 else 58), "E-pin: %d gün kaldı" % int(kalan) if kalan >= 1 else "E-pin: bugün bitiyor", 11, r=SOL, yon="center")
+            cal = bot.calisiyor
+            if len(hs) > 1:
+                c.dugme(12, h - 84, w - 24, 32, "Hepsini" + (" durdur" if cal else " başlat"), lambda: self.ikisi(not bot.calisiyor), KART, ustu=CIZ)
             c.dugme(12, h - 46, w - 24, 32, "Küçük pencere", lambda: self._boyutla(True), KART, ustu=CIZ)
 
         def _ciz_ust(self, c, w, h):
@@ -707,7 +768,7 @@ def ac(ana, bot, kalan):
         def _sayfa(self, ad):
             f = self.sayfa_kutu.get(ad)
             if f is None:
-                k = {"Ana panel": self._ciz_ana, "Bosslar": self._ciz_boss, "Mesajlar": self._ciz_mesaj}.get(ad) or (
+                k = {"Ana panel": self._ciz_ana, "Bosslar": self._ciz_boss, "Boss ganimeti": self._ciz_ganimet, "Mesajlar": self._ciz_mesaj}.get(ad) or (
                     lambda c, w, h: self._ciz_ayar(c, w, h, [o for o in self.ogeler if o.sayfa == ad]))
                 f = self.sayfa_kutu[ad] = Yuzey(self.buyuk, k, kay=True)
                 f.tik_once = self._tik_once
@@ -1009,7 +1070,7 @@ def ac(ana, bot, kalan):
             for n in range(1, 5):
                 x = self._hesaplar.get(n)
                 acik = bool(x) and simdi - x.get("t", 0) < 12
-                hs.append((x["renk"], x["yer"], x.get("can") or 0) if acik else ("#3a3f4d", "Kapalı", -1))
+                hs.append((x["renk"], x["yer"], x.get("can") or 0, self._ad(n)) if acik else ("#3a3f4d", "Kapalı", -1, self._ad(n)))
             v["hes"] = hs
             v["mes"] = list(reversed(bot.mesajlar[-6:]))
             return v
@@ -1055,12 +1116,12 @@ def ac(ana, bot, kalan):
             en = (w - 10) / 2
             boy = max(164, h - y - 14)
             c.kart(0, y, en, "Bütün hesaplar", "%d açık" % sum(x[2] >= 0 for x in v["hes"]), h=boy)
-            for i, (r, t, can) in enumerate(v["hes"]):
+            for i, (r, t, can, ad) in enumerate(v["hes"]):
                 yy = y + 38 + i * 30
                 c.kutu(12, yy, en - 24, 26, 8, IC, IC, KART)
                 c.resim(23, yy + 8, kutu_resmi(c.p(10), c.p(10), c.p(5), r, None, IC))
-                c.yz(41, yy + 13, "%d. hesap" % (i + 1), 12, "bold", yon="w")
-                c.yz(107, yy + 13, t, 12, r=SOL, yon="w", en=en - 107 - 88)
+                c.yz(41, yy + 13, ad, 12, "bold", yon="w", en=86)
+                c.yz(133, yy + 13, t, 12, r=SOL, yon="w", en=en - 133 - 88)
                 c.cubuk(en - 24 - 54, yy + 10, 54, 6, max(0, can) / 100, YES if can >= 50 else SAR if can >= 25 else KIR, CIZ, IC)
             c.kart(en + 10, y, en, "Son mesajlar", h=boy)
             for i, m in enumerate(v["mes"][:max(1, int((boy - 44) // 24))]):
@@ -1139,6 +1200,24 @@ def ac(ana, bot, kalan):
             c.kutu_boy(no, 0, y, w, son + 8 - y)
             return son + 22
 
+        def _ciz_ganimet(self, c, w, h):
+            l, y, gun = bot.boss_defteri(), 0, None
+            if not l:
+                no = c.kart(0, 0, w, "Boss ganimeti")
+                y = 38 + c.paragraf(14, 38, "Henüz kayıt yok. Bot bir boss kesince ne düştüğü burada yazacak.", w - 28, 13) + 14
+                c.kutu_boy(no, 0, 0, w, y)
+                return y + 14
+            for g in dict.fromkeys(x[0] for x in l):         # her güne bir kutu, en yenisi üstte
+                no, yy = c.kart(0, y, w, g), y + 42
+                for _g, saat, ad, ne in (x for x in l if x[0] == g):
+                    c.yz(14, yy + 9, saat, 12, r=SOL, yon="w")
+                    c.yz(62, yy + 9, ad, 14, "bold", KOR, "w", en=w - 76)
+                    yy += 22
+                    yy += c.paragraf(62, yy, ne, w - 76, 13, YAZ if ne != "ganimeti kaydedilmemiş" else SOL) + 12
+                c.kutu_boy(no, 0, y, w, yy - y)
+                y = yy + 10
+            return y + 4
+
         def _ciz_mesaj(self, c, w, h):
             if self.mesaj_kutu is None:
                 m = self.mesaj_kutu = tk.Text(c.c, bg=IC, fg=YAZ, wrap="word", state="disabled", bd=0, highlightthickness=0, padx=10, pady=8,
@@ -1158,7 +1237,7 @@ def ac(ana, bot, kalan):
             return y + boy + 14
 
         def _ozet(self):
-            return bot.ozet_yazi() + "\n" + self._kontrol_yazi() + "\nBasılan (%d): %s" % (bot.basis_sayisi, " ".join(bot.son_tuslar) or "—")
+            return bot.ozet_yazi() + "\n" + (bot.rapor_yazi() + "\n" if bot.rapor_yazi() else "") + self._kontrol_yazi() + "\nBasılan (%d): %s" % (bot.basis_sayisi, " ".join(bot.son_tuslar) or "—")
 
         def _mesaj_doldur(self):
             if bot.mesaj_no != self._mesaj_sayi:
@@ -1174,11 +1253,12 @@ def ac(ana, bot, kalan):
 
         # ---------------------------------------------------------------- küçük pencere
         def _ciz_mini(self, c, w, h):
-            v = self._mini or (False, KIR, "", "Durdu", False, None, None, self._kontrol_kisa())
-            cal, renk, tp, yer, hata, can, hedef, (kon, yakin) = v
+            v = self._mini or (False, KIR, "", "Durdu", False, None, None, self._kontrol_kisa(), "")
+            cal, renk, tp, yer, hata, can, hedef, (kon, yakin), _kar = v
             c.resim(16, 18, kutu_resmi(c.p(11), c.p(11), c.p(6), renk, None, BG))
-            ad = "%d. hesap" % ana.KOPYA
-            c.yz(35, 23, ad, 14, "bold", yon="w")
+            ad = self._ad(ana.KOPYA) + (" ⇄" if len(ana.hesaplar()) > 1 else "")
+            c.yz(35, 23, ad, 14, "bold", KOR if c.uz == "gec" else YAZ, yon="w")
+            c.tikla(10, 8, 30 + c.olc(ad, 14, "bold"), 30, lambda: self.hesap_gec(self._sonraki_hesap()), "gec")
             x = 35 + c.olc(ad, 14, "bold") + 10
             c.yz(x, 23, kon, 12, r=SAR if yakin else SOL, yon="w", en=max(0, w - 14 - c.olc(tp, 12, "bold") - 8 - x))
             c.yz(w - 14, 23, tp, 12, "bold", KOR, "e")
@@ -1302,7 +1382,7 @@ def ac(ana, bot, kalan):
             hata = b.hata or ("Ön plan modu: tuşlar öndeki pencereye gider. Oyunu OtoAtak_Tarayici.bat ile aç."
                               if d["cal"] and b.arka is None else "")
             if self.kucuk:
-                self._mini = (d["cal"], d["renk"], (kisa(d["hiz"]) + " TP/sa") if d["hiz"] else "", hata or d["yer"], bool(hata), d["can"], d["hedef"], self._kontrol_kisa())
+                self._mini = (d["cal"], d["renk"], (kisa(d["hiz"]) + " TP/sa") if d["hiz"] else "", hata or d["yer"], bool(hata), d["can"], d["hedef"], self._kontrol_kisa(), self._ad(ana.KOPYA))
                 self.mini.guncelle(self._mini)
             else:
                 self._tazele_buyuk(d, hata)
@@ -1317,6 +1397,10 @@ def ac(ana, bot, kalan):
                 self._hata_son = hata
                 self._yerles()
             self.ust.guncelle((c, d["renk"], d["yer"], hata))
+            if self._baslik != self._ad(ana.KOPYA):
+                self._baslik = self._ad(ana.KOPYA)
+                self.kok.title("Oto Atak · %s  v%s" % (self._baslik, ana.SURUM))
+            self.yan.guncelle((c, self.sayfa, [(n, x, self._ad(n)) for n, x in self._hesap_renk()]))
             mod = b.ayar.get("mod")
             sm = lambda t: ("\nŞu an: " + (t or "—"))
             self.balik_etiket.config(text=b.balik_ozet() + (sm({"hazir": "olta atılıyor", "bekle": "şamandıra suda, bekleniyor", "vurdu": "vurdu!",
@@ -1336,6 +1420,8 @@ def ac(ana, bot, kalan):
                 f.guncelle(self._ozet_yazi)
                 if self.mesaj_kutu is not None:
                     self._mesaj_doldur()
+            elif self.sonuc is None and self.sayfa == "Boss ganimeti":
+                f.guncelle(tuple(bot.boss_defteri()))
             else:
                 og = self._bulunan if self.sonuc is not None else [o for o in self.ogeler if o.sayfa == self.sayfa]
                 f.guncelle((self._boss_durum if self.sayfa == "Bosslar" else "",
@@ -1364,7 +1450,7 @@ def ac(ana, bot, kalan):
 
         def _paylas(self, d):
             """Her hesap durumunu küçük bir dosyaya yazar; ana panel hepsini okur (2 saniyede bir)."""
-            ben = {"t": time.time(), "yer": d["yer"], "renk": d["renk"], "can": d["can"]}
+            ben = {"t": time.time(), "yer": d["yer"], "renk": d["renk"], "can": d["can"], "ad": bot.karakter}
             self._hesaplar[ana.KOPYA] = ben
             if self._tur % 5 != 1:
                 return
@@ -1443,10 +1529,158 @@ def ac(ana, bot, kalan):
         def rota_degistir(self):
             pass
 
+        # ---------------------------------------------------------------- iki hesap tek uygulama
+        def _hesap_renk(self):
+            r, simdi = [], time.time()
+            for n in sorted({*ana.hesaplar(), ana.KOPYA}):
+                x = self._hesaplar.get(n) or {}
+                try:
+                    taze = simdi - float(x.get("t") or 0) < 10
+                except (TypeError, ValueError):
+                    taze = False
+                r.append((n, x.get("renk") if taze else "#4a5060"))
+            return r
+
+        def _ad(self, n):
+            """O oyunda şu an açık olan karakterin adı; okunamadıysa Bot 1-4."""
+            if n == ana.KOPYA:
+                return bot.karakter or ana.hesap_adi(n)
+            x = self._hesaplar.get(n) or {}
+            try:
+                taze = time.time() - float(x.get("t") or 0) < 30
+            except (TypeError, ValueError):
+                taze = False
+            return (str(x.get("ad") or "")[:24] if taze else "") or ana.hesap_adi(n)
+
+        def _sonraki_hesap(self):
+            l = sorted({*ana.hesaplar(), ana.KOPYA})
+            return l[(l.index(ana.KOPYA) + 1) % len(l)]
+
+        def gizle(self):
+            self.kok.withdraw()
+
+        def hesap_gec(self, n):
+            """Öbür hesabın penceresini aynı yerde göster; o açılınca bu gizlenir."""
+            if n == ana.KOPYA:
+                return
+            self.uygula()
+            self._boy_sakla()
+            m = {"is": "goster", "yer": self.kok.geometry(), "kucuk": self.kucuk, "kimden": ana.KOPYA}
+            if ana.hesap_acik(n):
+                basildi = time.time()
+                try:                                  # öbür pencere öne gelebilsin (Windows izin ister)
+                    import ctypes
+                    ctypes.windll.user32.AllowSetForegroundWindow(-1)
+                except (AttributeError, OSError):
+                    pass
+                ana.hesap_soyle(n, m)
+
+                def bak(tekrar=True):
+                    if self.kok.state() == "withdrawn" or getattr(self, "_gizlendi", 0) >= basildi:
+                        return                        # geçildi (belki hemen geri dönüldü)
+                    try:
+                        taze = time.time() - float((self._hesaplar.get(n) or {}).get("t") or 0) < 15
+                    except (TypeError, ValueError):
+                        taze = False
+                    if taze:                          # aynı uygulamanın botu, yalnızca geç cevap verdi: bir kez daha iste
+                        if tekrar:
+                            ana.hesap_soyle(n, m)
+                            self.kok.after(2500, bak, False)
+                    else:                             # eski klasörden açılmış program cevap vermez
+                        self._bildirim(self._ad(n), "%s için eski Oto Atak açık. Onu kapat, sonra yeniden bas." % self._ad(n))
+                self.kok.after(2500, bak)
+                return
+            ana.oyun_ac(n)
+            ana.hesap_ac(n, "--gizli")
+
+            def bekle(kalan=60):                      # açılınca geç (en çok 30 sn)
+                if ana.hesap_acik(n):
+                    self.kok.after(2500, lambda: ana.hesap_soyle(n, m))
+                elif kalan:
+                    self.kok.after(500, bekle, kalan - 1)
+                else:
+                    bot.log("%s açılamadı." % self._ad(n))
+            self.kok.after(500, bekle)
+
+        def ikisi(self, cal):
+            for n in ana.hesaplar():
+                if n != ana.KOPYA:
+                    ana.hesap_soyle(n, {"is": "calis", "cal": cal})
+            if bot.calisiyor != cal:
+                self.degistir()
+
+        def hesap_mesaj(self, m):
+            i = m.get("is")
+            if i == "goster":
+                yer = str(m.get("yer") or "")
+                if not re.fullmatch(r"\d+x\d+\+-?\d+\+-?\d+", yer):
+                    yer = ""
+                if yer:
+                    if bool(m.get("kucuk")) != self.kucuk:
+                        self._boyutla(bool(m.get("kucuk")))
+                    self.kok.geometry(yer)
+                gizli = self.kok.state() == "withdrawn"
+                if gizli:                              # içi çizilmeden görünürse ekran bir an beyazlıyor: saydamken çiz
+                    self.kok.attributes("-alpha", 0.0)
+                self.kok.deiconify()
+                if yer:
+                    self.kok.geometry(yer)             # gizliyken verilen yer her zaman tutmuyor
+                self._tazele_simdi()
+                self.kok.update_idletasks()
+                self.kok.after(120 if gizli else 1, self._gorun, m.get("kimden"))
+            elif i == "gizlen":
+                self._gizlendi = time.time()
+                self.gizle()
+            elif i == "calis" and bot.calisiyor != bool(m.get("cal")):
+                self.degistir()
+            elif i == "basla":
+                import threading
+                threading.Thread(target=ana.oto_basla, args=(bot, self), daemon=True).start()
+            elif i == "kapat" and self.kok.state() == "withdrawn":      # yalnızca arkada duran kapanır
+                self.cikis()
+
+        def _gorun(self, kimden):
+            """Çizilmiş pencereyi göster, öbürünü ancak ondan sonra gizlet."""
+            try:
+                self.kok.update_idletasks()
+            finally:
+                self.kok.attributes("-alpha", 1.0)     # ne olursa olsun görünmez kalmasın
+            self.kok.attributes("-topmost", True)      # yoksa öbürü kapanınca başka programların arkasında kalıyor
+            self.kok.lift()
+            self.kok.focus_force()
+            self.kok.after(3000, lambda: self.kok.attributes("-topmost", bool(bot.ayar.get("hep_ustte", True))))
+            if kimden in (1, 2, 3, 4) and kimden != ana.KOPYA:
+                self.kok.after(80, ana.hesap_soyle, kimden, {"is": "gizlen"})
+
+        def _tazele_simdi(self):
+            self._tur -= self._tur % 5
+            try:
+                self._tazele()
+            except tk.TclError:
+                pass
+
+        def tusla_kapat(self):
+            if self.kok.state() != "withdrawn":        # arkada gizli duran hesap kısayolla yanlışlıkla kapanmasın
+                self.cikis()
+
         def cikis(self):
+            try:                                       # neden kapandığı belli olsun
+                import traceback
+                with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "oto_atak_kapanis.txt"), "a", encoding="utf-8") as f:
+                    f.write("%s hesap %d %s: %s\n" % (time.strftime("%d.%m %H:%M:%S"), ana.KOPYA, self.kok.state(),
+                                                      " < ".join(x.name for x in reversed(traceback.extract_stack()[-6:-1]))))
+            except (OSError, tk.TclError):
+                pass
             self._boy_sakla()
             self.uygula()
             bot.kapat = True
+            try:
+                acikti = self.kok.state() != "withdrawn"
+            except tk.TclError:
+                acikti = True
+            for n in range(1, 5):                      # görünen pencere kapatılınca arkadaki hesaplar da kapansın
+                if n != ana.KOPYA and acikti:
+                    ana.hesap_soyle(n, {"is": "kapat"})
             try:
                 os.remove(self._dosya(ana.KOPYA))
             except OSError:
