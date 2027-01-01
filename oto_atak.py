@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "3.3.1"
+SURUM = "3.3.2"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -9229,6 +9229,55 @@ def oto_basla(bot, pencere) -> None:
             g.kapat()
 
 
+_COKME_F = None
+
+
+def cokme_izle() -> str:
+    """Program çökerse nedeni oto_atak_cokme_N.txt dosyasına yazılsın. Önceki sefer düzgün kapanmadıysa bunu anlatan yazıyı döndürür."""
+    global _COKME_F
+    import faulthandler
+    import traceback
+    yol, isaret = (os.path.join(_KLASOR, "oto_atak_%s_%d.txt" % (x, KOPYA)) for x in ("cokme", "acik"))
+    onceki = ""
+    try:
+        if os.path.exists(isaret):
+            with open(isaret, encoding="utf-8") as f:
+                acilis = f.read().strip()
+            son = ""
+            try:
+                with open(yol, encoding="utf-8", errors="replace") as f:
+                    son = f.read().rsplit("=== ", 1)[-1].partition("\n")[2].strip()
+            except OSError:
+                pass
+            onceki = "Geçen sefer (%s açılışı) program beklenmedik kapanmış. %s" % (
+                acilis, "Nedeni: " + " | ".join(x.strip() for x in son.splitlines()[:6])[:400] if son else
+                "Hata kaydı yok: bilgisayar kapandıysa ya da program görev yöneticisinden kapatıldıysa normaldir.")
+        if os.path.exists(yol) and os.path.getsize(yol) > 200000:
+            os.remove(yol)
+        simdi = time.strftime("%d.%m %H:%M:%S")
+        with open(isaret, "w", encoding="utf-8") as f:
+            f.write(simdi)
+        _COKME_F = open(yol, "a", encoding="utf-8", buffering=1)
+        _COKME_F.write("=== %s v%s\n" % (simdi, SURUM))
+        faulthandler.enable(_COKME_F)
+    except (OSError, RuntimeError, ValueError):
+        return onceki
+    gorulen = set()
+
+    def yaz(tur, deger, iz, nerede):
+        try:
+            t = "".join(traceback.format_exception(tur, deger, iz))
+            if hash(t) not in gorulen and len(gorulen) < 50:       # aynı hata dosyayı doldurmasın
+                gorulen.add(hash(t))
+                _COKME_F.write("%s %s\n%s" % (time.strftime("%H:%M:%S"), nerede, t))
+        except Exception:
+            pass
+    sys.excepthook = lambda a, b, c: yaz(a, b, c, "program")
+    threading.excepthook = lambda x: yaz(x.exc_type, x.exc_value, x.exc_traceback, "arka iş")
+    tk.Tk.report_callback_exception = lambda _k, a, b, c: yaz(a, b, c, "pencere")
+    return onceki
+
+
 def main() -> None:
     if "--guncelleme-yok" not in sys.argv and kendini_guncelle():
         import subprocess
@@ -9258,7 +9307,18 @@ def main() -> None:
                                "Açık olan pencereyi kullan (görev çubuğuna bak).")
         k.destroy()
         return
+    onceki = cokme_izle()
     bot = OtoAtak()
+    if onceki:
+        bot.log(onceki)
+    else:
+        try:                               # son kapanış nasıl oldu (kısayol tuşuna yanlışlıkla basılmış olabilir)
+            with open(os.path.join(_KLASOR, "oto_atak_kapanis.txt"), encoding="utf-8") as f:
+                son = [x.strip() for x in f.read().splitlines()[-40:] if " hesap %d " % KOPYA in x][-1]
+            bot.log("Son kapanış %s: %s." % (son[:14], "%s tuşuna basıldı" % K_KAPAT[0] if "tusla_kapat" in son else
+                                            "öndeki pencere kapatıldığı için" if "hesap_mesaj" in son else "pencere çarpıdan kapatıldı"))
+        except (OSError, IndexError, ValueError):
+            pass
     bot.log("Oto Atak v%s açıldı. Cihaz kodu: %s" % (SURUM, cihaz_kodu()))
     if kalan is not None:
         bot.log("E-pin süresi: %s kaldı." % ("%d gün" % int(kalan) if kalan >= 1 else "%d saat" % max(1, int(kalan * 24))))
@@ -9373,6 +9433,10 @@ def main() -> None:
     dinleyici.daemon = True
     dinleyici.start()
     pencere.kok.mainloop()
+    try:                                   # buraya gelindiyse pencere düzgün kapatıldı
+        os.remove(os.path.join(_KLASOR, "oto_atak_acik_%d.txt" % KOPYA))
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":
