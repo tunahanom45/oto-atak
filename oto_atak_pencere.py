@@ -516,6 +516,7 @@ def ac(ana, bot, kalan):
             E(S, g, "Kor bulmacasını bu hesap çözsün", "onay", a, "kor_bulmaca", "Grupta tek hesapta açık olsun")
             E(S, g, "Bulmacadan önce canavarları kes", "onay", a, "kule_once_kes", "Kadim Kule bulmaca katlarında")
             E(S, g, "En çok kaç dakika kessin", "sayi", a, "kule_kes_dk", "Kat süresi 5 dakika")
+            E(S, g, "Azrail'i kesmeden çık", "onay", a, "azrail_atla", "10. kata gelince çıkar, yeni tura girer. Kat Mührü kasarken aç", "azrail atla mühür kule 10. kat")
             E(S, g, "Grup liderinin peşinden git", "onay", a, "lider_takip", "Yalnızca boss'a vur açıkken çalışır")
             g = "Boss saldırıları"
             E(S, g, "Zindanda boss saldırılarından kaç", "onay", a, "kacis", "Yerdeki uyarı işaretlerinden çıkar", "kırmızı alan dodge")

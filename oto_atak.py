@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "3.3.3"
+SURUM = "3.3.4"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -201,6 +201,7 @@ VARSAYILAN = {
     "zindan_cik": True,            # saldırı modunda da: Azrail / Karademir ölünce kuleden kendiliğinden çık
     "kule_kadim": True,            # kule modu: Kadim Kule'ye gir
     "kule_once_kes": True,         # Kadim Kule bulmaca katlarında bulmacadan önce kattaki canavarları kes
+    "azrail_atla": False,          # Kadim Kule: 10. kata gelince Azrail'e vurmadan çık, yeni tura gir (mühür kasarken)
     "kule_kes_dk": 2.0,            # ... en çok bu kadar dakika (kat süresi 5 dk; bulmacaya vakit kalsın)
     "kule_kor": True,              # kule modu: Kor Kulesi'ne gir (ikisi açıksa hangisi hazırsa sırayla)
     "kule_magara": True,
@@ -3668,6 +3669,7 @@ class OtoAtak:
         self._cik_bas_t = 0.0
         self._kule_cikis_t = 0.0
         self._kule_ayril_t = 0.0
+        self._atla_t = self._atla_son = 0.0                # Azrail atlanarak çıkış (son istek, son çıkış)
         self._azrail_bos_t = self._azrail_yaz_t = 0.0      # 10. katta Azrail'siz (boş) odada geçen süre
         self._oda_t, self._oda_son = 0.0, "yok"            # kulede hedef kendi odasında mı
         self._kule_orta_t = 0.0
@@ -4608,6 +4610,18 @@ class OtoAtak:
             time.sleep(0.5)
             return True
         self._kule_azrail_sayildi = False
+        if bulmaca == "boss" and self.ayar.get("azrail_atla") and not self._kg:
+            self._kule_durum = "10. kat · Azrail atlanıyor, kuleden çıkılıyor"
+            if simdi >= self._atla_t:
+                self._atla_t = simdi + 5
+                if simdi - self._atla_son > 20:
+                    self.log("10. kata gelindi: Azrail kesilmeden çıkılıyor, yeni tura girilecek.")
+                    if self._atla_son and simdi - self._atla_son < 150:      # grup arkadaşı hâlâ 10. katta: oyun yine oraya sokuyor
+                        self._giris_yasak["tower"] = simdi + 180
+                    self._atla_son = simdi
+                self.arka.istek("Runtime.evaluate", {"expression": KULE_AYRIL_JS, "returnByValue": True})
+            time.sleep(0.5)
+            return True
         if self._azrail_yok(d, k, simdi):
             time.sleep(0.5)
             return True
