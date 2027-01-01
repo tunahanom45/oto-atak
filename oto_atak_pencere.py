@@ -86,6 +86,7 @@ def ikon(ad, renk, b, zem):
 
 def kutu_resmi(w, h, r, ic, kenar, dis):
     """Yuvarlak köşeli küçük kutu (düğme, yazı kutusu, çubuk ucu) resmi."""
+    w, h, r = max(1, w), max(1, h), max(0, r)          # pencere açılırken bir an çok küçük olabiliyor: eksi ölçü hata veriyordu
     k = ("k", w, h, r, ic, kenar, dis)
     if k not in _resimler:
         n = 4
@@ -640,7 +641,7 @@ def ac(ana, bot, kalan):
                 c.tikla(12, y, w - 24, 28, lambda n=n: self.hesap_gec(n), ad)
                 y += 31
             y += 6
-            ad_boy = min(40, (h - 100 - y) / len(SAYFALAR))
+            ad_boy = max(12, min(40, (h - 100 - y) / len(SAYFALAR)))
             for ad, i in SAYFALAR:
                 s, u = ad == self.sayfa, c.uz == ad
                 ic = "#2a1c12" if s else "#1a1d26" if u else YAN
@@ -1296,6 +1297,8 @@ def ac(ana, bot, kalan):
             g = str(a.get("boy_kucuk" if kucuk else "boy_buyuk") or "")
             if not re.fullmatch(r"\d+x\d+", g):
                 g = "%dx%d" % (en, boy)
+            m = KUCUK_BOY if kucuk else (780, 545)     # kayıtlı boy bozuksa (simge durumundayken kaydedilmiş gibi) en küçük boya çek
+            g = "%dx%d" % tuple(max(x, int(n)) for x, n in zip(m, g.split("x")))
             yer = re.fullmatch(r"\+(-?\d+)\+(-?\d+)", str(a.get("yer_kucuk" if kucuk else "yer_buyuk") or ""))
             # kayıtlı yer artık ekranda değilse (ikinci ekran çıkarıldıysa) yeri boş bırak
             if yer:
