@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from pynput import keyboard
 
-SURUM = "3.3.2"
+SURUM = "3.3.3"
 GUNCELLEME_ADRES = "https://raw.githubusercontent.com/tunahanom45/oto-atak/main/"
 # GitHub'ın önbelleksiz adresi (raw adresi yeni dosyaları 5 dakikaya kadar gecikmeli verebiliyor)
 GUNCELLEME_API = "https://api.github.com/repos/tunahanom45/oto-atak/contents/"
@@ -1157,9 +1157,33 @@ KULE_JS = r"""
     window.__oaOyun = G;
   }
   if (!G) return JSON.stringify({oyun: false});
+  const kulede = !!(G.layout && G.layout.def && G.layout.def.id === 'tower'), oda = p => Math.floor(p.x / 2560) + 10 * Math.floor(p.y / 2560);
+  const ayni = e => !kulede || oda(e) === oda({x: G.px, y: G.py});
   return JSON.stringify({oyun: true, harita: G.layout && G.layout.def ? G.layout.def.id : '', px: G.px, py: G.py,
     kule: S.kule || null, yas: S.kuleAt ? performance.now() - S.kuleAt : 0, bag: !!(S.ws && S.ws.readyState === 1),
-    canavar: (() => { let n = 0; if (G.ents) for (const e of G.ents.values()) if (e.kind === 2 && e.hp > 0 && Math.hypot(e.x - G.px, e.y - G.py) < 1300) n++; return n; })()});
+    canavar: (() => { let n = 0; if (G.ents) for (const e of G.ents.values()) if (e.kind === 2 && e.hp > 0 && Math.hypot(e.x - G.px, e.y - G.py) < 1300 && ayni(e)) n++; return n; })(),
+    oda: kulede && G.ents ? [...G.ents.values()].filter(e => e.kind === 2 && e.hp > 0 && ayni(e)).length : null});
+})()
+"""
+# Kadim Kule'nin katları yan yana odalar (40 x 40 kare): duvarın arkasındaki katın canavarı hedef seçilebiliyor ama
+# vurulamıyor. Hedef başka odadaysa bırakır, kendi odasındaki en yakın canlı canavarı seçer.
+KULE_ODA_JS = r"""
+(() => {
+  const G = window.__oaOyun;
+  if (!G || !G.ents || !G.layout || !G.layout.def) return 'yok';
+  if (G.layout.def.id !== 'tower') return 'baska';
+  const oda = p => Math.floor(p.x / 2560) + 10 * Math.floor(p.y / 2560), ben = oda({x: G.px, y: G.py});
+  const t = G.targetId ? G.ents.get(G.targetId) : null;
+  if (t && t.kind === 2 && t.hp > 0 && oda(t) === ben) return 'tamam';
+  let en = null, ed = Infinity;
+  for (const e of G.ents.values()) {
+    if (e.kind !== 2 || !(e.hp > 0) || oda(e) !== ben) continue;
+    const m = Math.hypot(e.x - G.px, e.y - G.py); if (m < ed) { ed = m; en = e; }
+  }
+  if (en) { try { G.setTarget(en.id); } catch (e) { G.targetId = en.id; } return 'secildi'; }
+  if (G.targetId) { try { G.setTarget(0); } catch (e) { G.targetId = 0; } }
+  G.autoAttack = false; G.walkToTarget = false;
+  return 'bos';
 })()
 """
 # Oyuncuya saldırmama: hedef bir oyuncuysa hedefi bırak. Oyunda Tab yalnızca canavar seçer; saldırı tuşu ise
@@ -1955,8 +1979,10 @@ YAKLAS_JS = r"""
   if (d <= menzil) return 'ok';
   // Tab uzaktakini seçtiyse: daha yakın canlı canavar varsa onu seç
   let en = null, ed = Infinity;
+  const kulede = !!(G.layout && G.layout.def && G.layout.def.id === 'tower'), oda = p => Math.floor(p.x / 2560) + 10 * Math.floor(p.y / 2560);
   for (const m of G.ents.values()) {
     if (m.kind !== 2 || (m.hp !== undefined && m.hp <= 0) || m.dead) continue;
+    if (kulede && oda(m) !== oda({x: G.px, y: G.py})) continue;
     const md = G.reachDist(m);
     if (md < ed) { ed = md; en = m; }
   }
@@ -1992,9 +2018,11 @@ BOSS_HEDEF_JS = r"""
     return JSON.stringify({ok: true, kule: true, durum: 'bekle', bilgi: bilgi, harita: harita});
   }
   let en = null;
+  const oda = p => Math.floor(p.x / 2560) + 10 * Math.floor(p.y / 2560);
   for (const e of G.ents.values()) {
     if (e.kind !== 2 || !(e.hp > 0)) continue;
     if (Math.hypot(e.x - G.px, e.y - G.py) > 1600) continue;
+    if (harita === 'tower' && oda(e) !== oda({x: G.px, y: G.py})) continue;      // yan odanın canavarı
     if (!en || (e.maxHp || 0) > (en.maxHp || 0)) en = e;
   }
   if (!en) return JSON.stringify({ok: true, kule: true, durum: 'yok', harita: harita, px: G.px, py: G.py,
@@ -3640,6 +3668,8 @@ class OtoAtak:
         self._cik_bas_t = 0.0
         self._kule_cikis_t = 0.0
         self._kule_ayril_t = 0.0
+        self._azrail_bos_t = self._azrail_yaz_t = 0.0      # 10. katta Azrail'siz (boş) odada geçen süre
+        self._oda_t, self._oda_son = 0.0, "yok"            # kulede hedef kendi odasında mı
         self._kule_orta_t = 0.0
         self._kule_koy_t = time.monotonic()
         self._kule_son_giris = ""
@@ -4402,6 +4432,39 @@ class OtoAtak:
         u = self.arka.istek("Runtime.evaluate", {"expression": KULE_JS, "returnByValue": True})
         return json.loads((u.get("result") or {}).get("value") or "{}")
 
+    def _azrail_yok(self, d, k, simdi) -> bool:
+        """10. kata Azrail kesildikten sonra varan hesap: oyun katı tamam saymıyor, karakter boş odada 15 dk bekliyor.
+        Oda 12 sn boş kalırsa kuleden çık. True: çıkılıyor."""
+        if k.get("done") or k.get("puzzle") != "boss" or int(d.get("oda") or 0) > 0 or d.get("oda") is None:
+            self._azrail_bos_t = 0.0
+            return False
+        if not self._azrail_bos_t:
+            self._azrail_bos_t = simdi
+        if simdi - self._azrail_bos_t < 12:
+            return False
+        self._kule_durum = "10. kat boş (Azrail önceden kesilmiş) · kuleden çıkılıyor"
+        if simdi >= self._kule_ayril_t:
+            self._kule_ayril_t = simdi + 8
+            if simdi - self._azrail_yaz_t > 120 or not self._azrail_yaz_t:
+                self._azrail_yaz_t = simdi
+                self.log("10. kata varıldığında Azrail kesilmişti: boş odada beklenmiyor, kuleden çıkılıyor.")
+            self.arka.istek("Runtime.evaluate", {"expression": KULE_AYRIL_JS, "returnByValue": True})
+        return True
+
+    def _oda_adim(self) -> bool:
+        """Kadim Kule'de hedef yalnız kendi odasından seçilsin. True: odada canavar yok (bu tur saldırma)."""
+        simdi = time.monotonic()
+        if simdi >= self._oda_t:
+            try:
+                u = self.arka.istek("Runtime.evaluate", {"expression": KULE_ODA_JS, "returnByValue": True})
+                self._oda_son = str((u.get("result") or {}).get("value") or "yok")
+            except Exception:
+                self._oda_son = "yok"
+            self._oda_t = simdi + (0.3 if self._oda_son in ("tamam", "secildi", "bos") else 2.0)
+            if self._oda_son in ("secildi", "bos"):
+                self._hud_zaman = self._ht_zaman = 0.0
+        return self._oda_son == "bos"
+
     def _kule_git(self, x: float, y: float) -> None:
         # oyun, hedef seçiliyken / otomatik saldırı açıkken hedefe yürümeyi moveTarget'a tercih eder (dalgadan kalan
         # hedef karakteri bulmacada kilitliyordu): yürümeyi devralırken bunları da bırak (elle yürüyünce oyunun yaptığı gibi)
@@ -4545,6 +4608,9 @@ class OtoAtak:
             time.sleep(0.5)
             return True
         self._kule_azrail_sayildi = False
+        if self._azrail_yok(d, k, simdi):
+            time.sleep(0.5)
+            return True
         if bulmaca in ("kill", "key", "boss"):
             # yeni kata girince önce odanın ortasına yürü (giriş kapısında kalınca uzaktaki canavarlara yetişilmiyor)
             if self._kule_orta_kat != f and not self.ayar.get("sadece_boss"):
@@ -5829,6 +5895,8 @@ class OtoAtak:
         harita, simdi = d.get("harita"), time.monotonic()
         if harita == "tower":
             k = d.get("kule") or {}
+            if self._azrail_yok(d, k, simdi):
+                return True
             if not (k.get("done") and k.get("puzzle") == "boss"):
                 self._cik_bas_t = 0.0
                 return False
@@ -7757,6 +7825,11 @@ class OtoAtak:
 
             # 2) ibreli çubuk: açılınca yeşilin ortasına denk gelen anı hesapla, o ana kadar saldırmaya devam et, tam anında bas
             if self._ibre_ara and self.arka is not None and self._ibre_adim():
+                continue
+
+            # Kadim Kule: duvarın arkasındaki katın canavarını hedef alma
+            if self.arka is not None and a.get("mod") in ("saldiri", "kule") and not self._boss_vur and not self._ozel_hedef and self._oda_adim():
+                time.sleep(0.1)
                 continue
 
             # 3) toplama: sırayla birkaç hedef seç, her birine bir kez vurup üstüne çek
